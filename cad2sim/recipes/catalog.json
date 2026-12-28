@@ -1,0 +1,133 @@
+{
+  "catalog_version": "1.0.0",
+  "capabilities": [
+    {
+      "capability_id": "equipment_combo_candidate_recognition",
+      "version": "1.0.0",
+      "name_zh": "设备组合候选识别与等数块拆分",
+      "kind": "geometry_recognition",
+      "module": "cad2sim.core.spatial:detect_equipment_candidates",
+      "tool_id": "inspect_drawing",
+      "state": "published",
+      "scope": "general",
+      "requires": ["entities"],
+      "source_summary": "按块名和包围框尺寸形成候选，提供编号叠图和例外排除。设备角色与邻接关系需另行核对。",
+      "applicable_when": "CAD 图纸包含重复块实例或成组设备，需要快速形成待核对候选清单。",
+      "not_applicable_when": "无块结构的纯散线草图；不能凭实例数量直接跳过人工确认。",
+      "parameters": ["entities", "min_repeat_count"],
+      "rebind_required": ["equipment_roles", "port_directions"],
+      "fixtures": ["equal_count_blocks_split", "synthetic_diverter_rework_layout", "synthetic_warehouse_mutex_layout"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    },
+    {
+      "capability_id": "dual_line_role_binding_and_strategy",
+      "version": "1.0.0",
+      "name_zh": "通用角色绑定与可插拔调度策略",
+      "kind": "plugin_strategy",
+      "module": "cad2sim.core.roles:resolve_dual_line_roles",
+      "tool_id": "resolve_roles",
+      "state": "published",
+      "scope": "general",
+      "requires": ["layout", "role_aliases"],
+      "source_summary": "将任意厂区设备命名映射为标准角色与必需支线端口，缺失必需端口时明确拒绝，不依赖硬编码设备名。",
+      "applicable_when": "新厂区设备命名不同，但具备供料、加工/码垛、暂存或缓存等通用角色结构。",
+      "not_applicable_when": "未声明设备角色或缺少端口连接关系的草图。",
+      "parameters": ["layout", "role_aliases"],
+      "rebind_required": ["station_ids", "branch_ports"],
+      "fixtures": ["renamed_stations_layout", "missing_port_rejection"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    },
+    {
+      "capability_id": "q04_required_sequence_check",
+      "version": "1.0.0",
+      "name_zh": "逐箱必经工序与顺序独立审查",
+      "kind": "quality_check",
+      "module": "cad2sim.quality.checks:check_required_sequence",
+      "tool_id": "run_checks",
+      "state": "published",
+      "scope": "general",
+      "requires": ["events", "required_sequence"],
+      "source_summary": "独立于仿真引擎自报结果，逐箱核验是否按顺序经过扫码、称重、复核等必经工序，物料总数不变仍能定位漏工序。",
+      "applicable_when": "存在箱级/件级事件流且工艺要求必经工位序列。",
+      "not_applicable_when": "仅存在汇总统计而无箱级事件流时返回 unverified。",
+      "parameters": ["required_sequence", "order_id"],
+      "rebind_required": ["resource_ids"],
+      "fixtures": ["missing_weigh_rejection", "rework_bounded_exit"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    },
+    {
+      "capability_id": "q06_order_tail_closure_check",
+      "version": "1.0.0",
+      "name_zh": "订单尾托闭合与余料交接独立审查",
+      "kind": "quality_check",
+      "module": "cad2sim.quality.checks:check_order_tail_closure",
+      "tool_id": "run_checks",
+      "state": "published",
+      "scope": "general",
+      "requires": ["events", "order_id", "tail_policy"],
+      "source_summary": "按指定订单核查封托和交接，缺少托箱证据时返回 unverified。跨单混托不适用此检查。",
+      "applicable_when": "按订单交付且存在整托/尾托交接规则的场景。",
+      "not_applicable_when": "连续流无订单边界场景。",
+      "parameters": ["order_id", "tail_policy", "expected_boxes"],
+      "rebind_required": ["order_id", "tail_policy"],
+      "fixtures": ["full_12_of_6", "partial_10_of_6", "missing_tail_event", "mixed_orders"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    },
+    {
+      "capability_id": "audit_order_handover",
+      "version": "1.0.0",
+      "name_zh": "订单全过程与尾托交接复核配方",
+      "kind": "recipe",
+      "module": "cad2sim/recipes/audit_order_handover.json",
+      "tool_id": "run_recipe",
+      "state": "published",
+      "scope": "general",
+      "requires": ["get_events", "run_checks", "inspect_issue"],
+      "source_summary": "将事件查询、Q04/Q06 审查与首例异常定位固化为声明式组合配方，可直接复用已有 run_id。",
+      "applicable_when": "需要针对单批/单笔订单复核必经工序与尾托闭合。",
+      "not_applicable_when": "尚未产生运行事件时无法核验。",
+      "parameters": ["order_id", "required_sequence", "tail_policy", "expected_boxes", "run_id"],
+      "rebind_required": ["order_id", "required_sequence"],
+      "fixtures": ["audit_order_handover_pass", "audit_order_handover_missing_evidence"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    },
+    {
+      "capability_id": "compare_fleet_configs",
+      "version": "1.0.0",
+      "name_zh": "两种资源/车队配置非破坏对比配方",
+      "kind": "recipe",
+      "module": "cad2sim/recipes/compare_fleet_configs.json",
+      "tool_id": "run_recipe",
+      "state": "published",
+      "scope": "general",
+      "requires": ["get_context", "run_simulation"],
+      "source_summary": "用两次 trial=true 试算对比不同资源配置，保持当前确认版修订号不变。",
+      "applicable_when": "需要在不改模型的前提下对比不同车队数量、速度或工位节拍。",
+      "not_applicable_when": "工程尚未确认模型修订版时不可运行。",
+      "parameters": ["baseline_overrides", "candidate_overrides", "engine_id", "strategy", "seed"],
+      "rebind_required": ["candidate_overrides"],
+      "fixtures": ["compare_fleet_configs_trial_isolation"],
+      "distribution": "shared",
+      "sensitive_data_checked": true
+    }
+  ],
+  "non_promoted_private_rules": [
+    {
+      "rule_name": "特定图纸块名直接映射表",
+      "reason": "块名仅属于单一设计院/单一厂区系列图纸，跨厂区直接套用会造成错配，仅允许保留在项目私有工作区。"
+    },
+    {
+      "rule_name": "绝对坐标与固定托位编号",
+      "reason": "绝对坐标随图纸原点与比例变化，禁止进入通用能力库，复用时必须重新绑定局部几何证据。"
+    },
+    {
+      "rule_name": "客户特定车次、批量与 SKU 估计层规",
+      "reason": "属于客户项目业务数据，禁止随空白工具包分发，新项目必须从各自业务表格导入并核账。"
+    }
+  ]
+}

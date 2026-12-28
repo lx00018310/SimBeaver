@@ -1,0 +1,66 @@
+{
+  "recipe_id": "compare_fleet_configs",
+  "version": "1.0.0",
+  "title_zh": "两种资源/车队配置非破坏对比",
+  "description_zh": "以单次试算（trial=true）分别运行基准配置与对比配置，不修改当前确认版模型，返回并排指标与差异。",
+  "state": "published",
+  "requires_tools": ["get_context", "run_simulation"],
+  "parameters": {
+    "project_id": {"type": "string", "required": false},
+    "engine_id": {"type": "string", "required": false, "default": "engine-native"},
+    "strategy": {"type": "string", "required": false, "default": "fifo-default"},
+    "seed": {"type": "integer", "required": false, "default": 1},
+    "baseline_overrides": {"type": "object", "required": false, "default": {}},
+    "candidate_overrides": {"type": "object", "required": true}
+  },
+  "preconditions": [
+    "工程已存在确认版模型（confirmed_revision 非空）",
+    "两种配置仅通过 overrides 区分，绝不写回模型或覆盖历史运行"
+  ],
+  "max_iterations": 5,
+  "steps": [
+    {
+      "step_id": "snapshot_context",
+      "tool_id": "get_context",
+      "args": {
+        "project_id": "${params.project_id}"
+      },
+      "on_failure": "stop"
+    },
+    {
+      "step_id": "run_baseline_trial",
+      "tool_id": "run_simulation",
+      "args": {
+        "project_id": "${params.project_id}",
+        "engine_id": "${params.engine_id}",
+        "strategy": "${params.strategy}",
+        "seed": "${params.seed}",
+        "overrides": "${params.baseline_overrides}",
+        "trial": true
+      },
+      "on_failure": "stop"
+    },
+    {
+      "step_id": "run_candidate_trial",
+      "tool_id": "run_simulation",
+      "args": {
+        "project_id": "${params.project_id}",
+        "engine_id": "${params.engine_id}",
+        "strategy": "${params.strategy}",
+        "seed": "${params.seed}",
+        "overrides": "${params.candidate_overrides}",
+        "trial": true
+      },
+      "on_failure": "stop"
+    }
+  ],
+  "checks": [
+    "确认版修订号在试算前后保持不变",
+    "允许零提升或负提升，不预设性能增幅"
+  ],
+  "outputs": [
+    "steps.snapshot_context.data.confirmed_revision",
+    "steps.run_baseline_trial.data.kpis",
+    "steps.run_candidate_trial.data.kpis"
+  ]
+}

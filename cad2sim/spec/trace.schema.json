@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.dev/spec/trace.schema.json",
+  "title": "CAD2Sim TraceIR",
+  "type": "object",
+  "required": ["version", "profile", "strategy", "duration_s", "kpis", "conveyor_capacities", "frames"],
+  "properties": {
+    "version": {"type": "string"},
+    "profile": {"type": "string"},
+    "strategy": {"type": "string"},
+    "seed": {"type": "integer"},
+    "duration_s": {"type": "number", "minimum": 0},
+    "geometry_check": {
+      "type": "object",
+      "required": ["layout_key", "basis", "verified_segments", "estimated_segments", "routes", "checked_trips"],
+      "properties": {
+        "layout_key": {"type": "string"},
+        "basis": {"enum": ["model_only", "cad", "annotation", "derived"]},
+        "drawing": {"type": ["string", "null"]},
+        "unit_mm": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "unit_m": {"type": "number", "exclusiveMinimum": 0},
+        "stations": {"type": "integer", "minimum": 0},
+        "bound_stations": {"type": "integer", "minimum": 0},
+        "bound_racks": {"type": "integer", "minimum": 0},
+        "bound_ids": {"type": "array", "items": {"type": "string"}},
+        "covered_belts": {"type": "array", "items": {"type": "string"}},
+        "covered_edges": {"type": "array", "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string"}}},
+        "coincident_transfers": {"type": "integer", "minimum": 0},
+        "verified_segments": {"type": "integer", "minimum": 0},
+        "estimated_segments": {"type": "integer", "minimum": 0},
+        "routes": {"type": "integer", "minimum": 0},
+        "checked_trips": {"type": "integer", "minimum": 0}
+      }
+    },
+    "kpis": {
+      "type": "object",
+      "required": ["delivered_boxes", "target_boxes", "completed_orders", "total_orders", "throughput_bph", "agv_utilization", "palletizer_utilization", "depalletizer_utilization"],
+      "properties": {
+        "delivered_boxes": {"type": "integer", "minimum": 0},
+        "target_boxes": {"type": "integer", "minimum": 0},
+        "completed_orders": {"type": "integer", "minimum": 0},
+        "total_orders": {"type": "integer", "minimum": 0},
+        "throughput_bph": {"type": "number", "minimum": 0},
+        "agv_utilization": {"type": "number", "minimum": 0, "maximum": 1},
+        "palletizer_utilization": {"type": "number", "minimum": 0, "maximum": 1},
+        "depalletizer_utilization": {"type": "number", "minimum": 0, "maximum": 1},
+        "bottleneck": {"type": "string"},
+        "wait_breakdown": {"type": "object"},
+        "conservation_ok": {"type": "boolean"}
+      }
+    },
+    "conveyor_capacities": {"type": "object"},
+    "frames": {"type": "array"},
+    "item_traces": {"type": "object"}
+  }
+}

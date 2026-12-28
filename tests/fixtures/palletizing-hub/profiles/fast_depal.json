@@ -1,0 +1,9 @@
+{
+  "equipment": {
+    "depalletizer_bpm": 75,
+    "palletizer_bpm": 16
+  },
+  "agv": {
+    "count": 8
+  }
+}

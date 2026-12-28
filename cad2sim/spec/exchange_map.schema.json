@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pallet exchange routes in CAD model space (mm, y up)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["drawing", "nodes_mm", "links", "slots"],
+  "properties": {
+    "elevations": {
+      "description": "CAD 2.5D 标高分组，缺少依据时保留俯视核图",
+      "type": "array", "maxItems": 64,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["ids", "height_mm", "source"],
+        "properties": {
+          "ids": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "height_mm": {"type": "number", "exclusiveMinimum": 0},
+          "source": {"type": "string", "pattern": "\\S", "maxLength": 256}
+        }
+      }
+    },
+    "drawing": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "nodes_mm": {
+      "type": "object", "required": ["home", "dock", "drop", "empty"], "maxProperties": 2000,
+      "additionalProperties": {
+        "type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2
+      }
+    },
+    "slots": {
+      "type": "object", "minProperties": 1, "maxProperties": 32,
+      "additionalProperties": {
+        "type": "array", "items": {"type": "string"}, "minItems": 2, "maxItems": 2, "uniqueItems": true
+      }
+    },
+    "links": {
+      "type": "array", "minItems": 1, "maxItems": 5000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["a", "b", "estimated"],
+        "properties": {
+          "a": {"type": "string"}, "b": {"type": "string"}, "estimated": {"type": "boolean"}
+        }
+      }
+    },
+    "bounds_mm": {
+      "description": "xmin, ymin, xmax, ymax",
+      "type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4
+    }
+  }
+}

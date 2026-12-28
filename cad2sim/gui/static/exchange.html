@@ -1,0 +1,152 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAD2Sim · 单车换盘研究</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf1f4;color:#172e43;font:14px/1.55 "Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}header{background:#122d42;color:white}header>div,main{max-width:1540px;margin:auto;padding:0 3vw}header>div,.row,nav,.controls{display:flex;align-items:center;gap:12px}header>div{min-height:68px;flex-wrap:wrap}header strong{font-size:19px;letter-spacing:.8px}small,.muted{color:#62788b;font-size:12px}header small{color:#adcad8}nav{margin-left:auto}button,select,input{font:inherit;accent-color:#008879}select,button{border-radius:7px;border:1px solid #cfdae2;background:white;color:#153449;padding:7px 12px;cursor:pointer}button:hover{background:#ebf8f5}nav button{color:#c4d7e2;background:none;border:0}nav button.on,nav button:hover{background:#27495f;color:white}.primary{background:#027c72;color:white;border:0;font-weight:600}.primary:hover{background:#006657}.grow{flex:1;min-width:0}.row{justify-content:space-between;flex-wrap:wrap}main{padding-bottom:24px}.top{margin:18px 0 14px}h1{font-size:21px;margin:0}h2{font-size:15px;margin:0}h3{font-size:13px;margin:4px 0}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.card,article{background:#fff;border:1px solid #dae3e8;border-radius:11px}.card{padding:13px 19px}.card b{font:600 27px/1.4 'Segoe UI',sans-serif;display:block;letter-spacing:-.6px}.green{color:#047e70}.red{color:#bc462b}.board{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:13px;margin:13px 0}article{padding:16px 18px;min-width:0}.stage{background:#f7fafc;border:1px solid #e4edf2;border-radius:9px;margin-top:10px;overflow:hidden}.stage svg{display:block;width:100%;max-height:392px}.tag{border-radius:6px;background:#def4ee;padding:4px 9px;color:#037263;font-size:12px}.controls{margin-top:12px;flex-wrap:wrap}.controls button,.controls select{padding:6px 11px}.controls label{display:flex;gap:5px;align-items:center}.controls input[type=range]{width:100%;min-width:120px;cursor:pointer}#clock{font:600 17px 'Consolas'}#chart{display:block;width:100%;height:128px;cursor:crosshair;touch-action:none}.big{font-size:25px;font-weight:600;color:#037f74}.rail{margin:10px 0;background:#e6edf1;height:7px;border-radius:5px;overflow:hidden;display:flex}.rail span{display:block;height:100%;background:#089382}.metric{display:flex;justify-content:space-between;margin:8px 0}.rule{border-top:1px solid #e7ecef;margin:15px 0}.note{background:#f3f7fa;border-radius:8px;padding:10px 12px;font-size:13px;color:#445f74;margin-top:12px}#status{font-size:17px;font-weight:600}section[hidden]{display:none}.scroll{overflow:auto}table{width:100%;white-space:nowrap;border-collapse:collapse;text-align:right;font-size:13px}th,td{padding:9px 11px;border-bottom:1px solid #e6edf2}th{background:#f0f5f8;font-weight:500;color:#506379}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:#f4faf9}td button{border:0;background:none;color:#057c73;padding:1px 3px}#matrix td{cursor:pointer;padding:6px;text-align:center;border:3px solid white}#matrix th{text-align:center;padding:5px}.sub{margin:16px 0 0}.pill{display:inline-block;padding:3px 8px;border:1px solid #dae3e8;border-radius:5px;font-size:12px}#cad{width:100%;display:block}.grid2{display:grid;grid-template-columns:1.4fr 1fr;gap:12px}.brand{background:#007e77;border-radius:8px;padding:7px}footer{font-size:12px;color:#677e8f;margin:13px 0}a{color:#007d72}
+@media(max-width:1050px){.board{grid-template-columns:minmax(0,1fr) 268px}.card{padding:10px}.controls{gap:6px}.card b{font-size:22px}header>div{padding-top:8px;padding-bottom:8px}.grid2{grid-template-columns:1fr}}
+@media(max-width:820px){.board{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}nav{margin:0;gap:2px}nav button{padding:6px}.card:last-child{grid-column:span 2}.top{margin-top:10px}.controls input[type=range]{flex-basis:100%}article{padding:12px}.row{gap:6px}}
+button[aria-pressed=true]{color:#006c62;border-color:#76b5ae;background:#e7f6f3}
+.stage{position:relative;background:#f7fafc}
+.stage svg,.stage canvas{width:100%;height:clamp(430px,53vh,710px);max-height:none;display:block}
+.stage canvas{position:absolute;inset:0}
+#map{position:relative;touch-action:none;cursor:grab;user-select:none}
+#map:active{cursor:grabbing}
+#scale{position:absolute;left:14px;bottom:12px;text-align:center;border:solid #334f68;border-width:0 1px 2px;font:12px/18px monospace;white-space:nowrap;background:#ffffffbf;pointer-events:none}
+#coord{position:absolute;bottom:8px;right:10px;background:#ffffffcf;pointer-events:none}
+#editor{margin:0 0 12px;background:#fff;padding:12px 16px;border:1px solid #b6d6d4;border-radius:10px}
+summary{cursor:pointer;font-weight:600;color:#026b65}
+summary small{font-weight:400}
+#general{display:grid;grid-template-columns:repeat(auto-fit,minmax(146px,1fr));gap:12px;margin:15px 0}
+#editor label{color:#446074;font-size:13px}
+input[type=number]{display:block;font-size:15px;width:100%;padding:7px;border:1px solid #c9d7e0;border-radius:6px;color:#1b364b}
+#distances input{width:100px;margin-left:auto}
+#editor .controls{position:sticky;bottom:0;padding:10px 0;background:white;z-index:2}
+#message,#change{color:#9c5019;font-size:13px}
+#change:not(:empty){display:block;margin-bottom:12px}
+#scenario{max-width:100%}
+.metric{gap:8px}.metric b,#run{overflow-wrap:anywhere}
+@media(max-width:820px){nav{flex-wrap:wrap}.stage svg,.stage canvas{height:340px}#general{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<header><div><svg class="brand" width="37" height="37" viewBox="0 0 24 24"><path fill="none" stroke="white" stroke-width="2" d="M2 7l10-5 10 5-10 5zM2 7v10l10 5 10-5V7M12 12v10M7 5l10 5v5"/></svg>
+<strong>CAD2Sim</strong><small>AMR 单车效率研究　/　离线仿真</small>
+<nav><button class="on">运行回放</button><button>工况对比</button><!--nav--></nav></div></header>
+<main>
+<section><div class="row top"><div><h1 id="heading"></h1><small id="condition"></small></div><div class="row"><span class="tag" id="audited"></span><select id="scenario" aria-label="选择工况"></select></div></div>
+<details id="editor">
+<summary>调整参数与重新仿真　<small>生产节拍、速度、取放、充电、工位距离与转弯</small></summary>
+<div id="general"></div>
+<details id="pathEdit"><summary>各段距离与转弯时间　<small>按工位单独设置</small></summary>
+<div class="scroll"><table><thead><tr><th>产线与区段</th><th>1 位 / m</th><th>2 位 / m</th><th>图上量距 1 / 2 位 · m</th><th>转弯 / s</th></tr></thead><tbody id="distances"></tbody></table></div></details>
+<p class="muted">按图量距沿已绑定的通道折线计算，含推算段。进出桩独立计时。每段包含行驶、转弯、取放及冗余。充放电按每分钟电量百分点计算，容量仅用于换算电能。</p>
+<div class="controls"><button id="calculate" class="primary">重新仿真</button><button id="measure">按图量距填入</button><button id="reset">撤销未算修改</button><button id="download">下载已算参数</button><span role="status" id="message"></span></div>
+<small>仅在本页试算，刷新会清除。下载参数可交给 Agent 复算并审查。</small>
+</details>
+<span id="change" role="status"></span>
+<div id="cards" class="cards"></div>
+<div class="board"><article>
+<div class="row"><h2>CAD 作业区</h2><small id="basis"></small><b id="clock"></b></div>
+<div class="controls"><button id="plan">俯视核图</button><button id="relief">2.5D</button><small id="geometry"></small></div>
+<details id="heightNotes"><summary>标高依据</summary><div id="evidence"></div></details>
+<div class="controls"><button id="work">作业区</button><button id="whole">全图</button><button id="closer" aria-label="放大">＋</button><button id="farther" aria-label="缩小">−</button>
+<label><input type="checkbox" id="routes" checked>路径</label><label><input type="checkbox" id="overlay" checked>工位与车辆</label><small>拖动画布 · 滚轮缩放</small></div>
+<div class="stage"><canvas id="paper"></canvas><svg id="map"></svg><span id="scale"></span><small id="coord"></small></div>
+<small><b style="color:#148276">━━</b> 图上参考线　<b style="color:#b26220">┄┄</b> 推算段　<b style="color:#165bc2">━━</b> 当前行程　·　车辆图标仅标位置</small>
+<div class="controls"><button id="play" class="primary">▶ 播放</button><button id="prev">上一段</button><button id="next">下一段</button><input class="grow" id="seek" type="range" step=".01" min="0" aria-label="回放进度"><select id="speed" aria-label="播放倍速"><option>1</option><option>10</option><option selected>30</option><option>120</option><option>600</option><option>1800</option></select>×<button id="end">班末</button></div>
+</article>
+<article><div class="row"><h2>当前状态</h2><span id="tag" class="tag"></span></div>
+<div class="row"><div id="status"></div><span class="big" id="soc"></span></div><div class="rail"><span id="battery"></span></div>
+<div id="live"></div><div class="rule"></div><h2>全程时间分配</h2><div class="rail" id="bar"></div><div id="parts"></div>
+<div class="note" id="finding"></div></article></div>
+<article><div class="row"><h2>电池荷电状态 <small>　SOC %　·　点击曲线定位</small></h2><small id="energy"></small></div><svg viewBox="0 0 1200 135" preserveAspectRatio="none" id="chart"></svg></article>
+<article class="sub"><div class="row"><h2>作业明细</h2><small id="run"></small></div><div class="scroll"><table id="events"></table></div></article>
+</section>
+<section hidden><div class="top"><h1>工况对比</h1><small>点击工况名称进入回放。作业率仅统计五段任务。</small></div><article class="scroll"><table id="compare"></table></article>
+<!--comparison--></section>
+<!--sections-->
+<footer>CAD2Sim　·　项目独立回放　/　离线工程估算，未接入设备。电量反映电池侧能量，不含电网及充电桩损耗。</footer>
+</main>
+<script type="application/json" id="payload">__PAYLOAD__</script>
+<script>
+const {geo:G,cases:D,initial,schema}=JSON.parse(document.getElementById('payload').textContent)
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const $=id=>document.getElementById(id),fmt=(n,p=1)=>n==null?"—":Number(n).toFixed(p), names={charge:'在桩充电',taper:'收尾充电',full:'满电待命',wait:'等待叫车',dock:'进桩对接',undock:'离桩接单',pickup:'前往取满盘',drop:'送满至输送机',empty:'前往取空盘',refill:'补空盘',return:'回等待点',depleted:'电量耗尽'};
+const clock=n=>[Math.floor(n/3600),Math.floor(n/60)%60,Math.floor(n)%60].map(x=>String(x).padStart(2,'0')).join(':');
+const row=(a,b)=>'<div class="metric"><span class="muted">'+a+'</span><b>'+b+'</b></div>';
+const box=(x,y,w,h,c,s='#c1d1db',r=5)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'" stroke="'+s+'" rx="'+r+'"/>';
+const txt=(x,y,t,c='#28475d',size=14,w=500)=>'<text text-anchor="middle" x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+c+'" font-weight="'+w+'">'+t+'</text>';
+const path=(points,stroke,width=2,dash='')=>'<polyline points="'+points.map(v=>v.join(',')).join(' ')+'" stroke="'+stroke+'" stroke-width="'+width+'" stroke-dasharray="'+dash+'" fill="none" stroke-linejoin="round" stroke-linecap="round"/>';
+let cur,ev,jobs,K,T,t=0,playing=false,ix=0
+/*solver*/
+/*map*/
+/*editor*/
+function floorIndex(arr,key,target){let l=0,r=arr.length;while(l<r){let mid=(l+r)>>1;if(arr[mid][key]<=target)l=mid+1;else r=mid}return l}
+function liveDraw(time){
+t=Math.min(T,Math.max(0,time));$('seek').value=t;$('clock').textContent=clock(t)
+let last=ix;ix=Math.max(0,floorIndex(ev,0,t)-1)
+let e=ev[ix],a=e[2],j=jobs[e[3]-1],f=Math.min(1,(t-e[0])/(e[1]-e[0])),pct=e[4]+f*(e[5]-e[4])
+$('vehicle').innerHTML=$('overlay').checked?vehicle(e):''
+$('soc').textContent=fmt(pct)+'%';$('battery').style.width=pct+'%';$('battery').style.background=pct<20?'#d66347':'#0d9685'
+$('status').textContent=t===T?'统计截止':names[a];$('tag').textContent=j?j[0]+'-'+j[1]:'单车共享'
+let made=floorIndex(jobs,2,t),dropped=floorIndex(cur.drops,5,t),refilled=floorIndex(cur.refills,7,t)
+$('live').innerHTML=row('已产 / 送达 / 补空',made+' / '+dropped+' / '+refilled)+row('未送达（含在途）',(made-dropped)+' 托')+row('全程平均送达',fmt(K.delivered*3600/T,2)+' 托/时')+row('当前任务',j?'#'+e[3]+' · '+esc(j[0])+'-'+j[1]:'—')
+$('occupancy').innerHTML=occupancy()
+$('marker').setAttribute('transform','translate('+(46+t/T*1136)+',0)')
+if(last!==ix){
+$('events').innerHTML='<thead><tr>'+['时间段','动作','任务','工位','时长 / 秒','起始 SOC','结束 SOC'].map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+ev.slice(Math.max(ix-2,0),ix+4).map(r=>{let z=jobs[r[3]-1];return '<tr style="'+(r===e?'background:#e6f7f4;font-weight:600':'')+'">'+[clock(r[0])+' – '+clock(r[1]),names[r[2]],r[3]||'—',z?esc(z[0])+'-'+z[1]:'—',fmt(r[1]-r[0],2),fmt(r[4],2)+'%',fmt(r[5],2)+'%'].map(s=>'<td>'+s+'</td>').join('')+'</tr>'}).join('')+'</tbody>'
+}}
+function chart(){
+let min=Math.min(45,Math.floor(K.min_pct/5)*5,cur.scenario.trigger_pct),max=ev.reduce((m,e)=>Math.max(m,Math.ceil(e[5]/5)*5),Math.max(55,cur.scenario.trigger_pct))
+let y=v=>110-(v-min)*99/(max-min),x=time=>46+time/T*1136
+let m=''
+for(let v of [...new Set([min,cur.scenario.trigger_pct,max])])m+=textLine(v)
+function textLine(v){return path([[46,y(v)],[1182,y(v)]],v===cur.scenario.trigger_pct?'#f29c48':'#dce7ec',1,'5 4')+txt(21,y(v)+4,v+'%','#6c8090',12)}
+for(let i=0;i<=8;i++)m+=txt(46+142*i,131,T<3600?clock(i*T/8):fmt(i*T/28800,T%28800?2:0)+'h','#637889',12)
+m+=path([[46,y(cur.scenario.initial_pct)],...ev.map(e=>[x(e[1]),y(e[5])])],'#08897e',1.6)
+$('chart').innerHTML=m+'<g id="marker"><path stroke="#152f48" stroke-width="1.5" d="M0 0v115"/><circle r="4" cy="5" fill="#152f48"/></g>'
+}
+function selectCase(key){
+pause();cur=D[key];$('scenario').value=key;ev=cur.events;jobs=cur.jobs;K=cur.kpi;T=cur.scenario.duration_s;$('seek').max=T;ix=-1
+cur.lines=new Map(cur.scenario.lines.map(l=>[l.name,l]))
+cur.byLine=new Map(cur.scenario.lines.map(l=>[l.name,jobs.filter(j=>j[0]===l.name)]))
+cur.drops=jobs.filter(j=>j[5]!=null)
+cur.refills=jobs.filter(j=>j[7]!=null)
+$('change').textContent=''
+$('basis').textContent=isMeasured(cur.scenario)?'计时按图上分工位量距':'计时按工况里程 · 路径按图定位'
+form(cur.scenario)
+let c=cur.scenario,s=K.seconds,mins=T/60
+$('heading').textContent=(Math.round(T/36)/100)+' 小时换盘仿真　/　'+cur.title
+$('condition').textContent='1 台车 · '+stations.length+' 工位　均速 '+c.speed_mps+' m/s　移载 '+c.transfer_s+' s/次　进出桩 '+c.dock_s+' s/程　冗余 '+fmt(c.margin*100,0)+'%'
+$('audited').textContent=cur.audit.status==='pass'?'事件核对通过':'本地试算'
+$('cards').innerHTML=[['产出 / 送达 · 托',K.produced+' / '+K.delivered,'已补空 '+K.refilled+' 次'],['车辆作业率',fmt(K.busy_pct,2)+'%','五段任务 '+fmt(K.busy_pct*mins/100)+' min'],['最长等车',fmt(K.max_wait_s)+' s','平均 '+fmt(K.mean_wait_s)+' s'],['双位占满停线',K.stops+' 次',fmt(K.blocked_line_s/60)+' 线分钟'],['最低电量',fmt(K.min_pct,2)+'%','期末 '+fmt(K.end_pct,2)+'%']].map(([a,b,f],i)=>'<div class="card"><small>'+a+'</small><b class="'+(i>=3?(K.stops?'red':'green'):'')+'">'+b+'</b><small>'+f+'</small></div>').join('')
+let parts=[['换盘作业',K.busy_pct*T/100,'#057f78'],['在桩充电',s.charge+s.taper,'#57bca8'],['对接与离桩',s.dock+s.undock,'#e19b48'],['待命',s.wait+s.full,'#9fb6c7'],['电量耗尽',s.depleted,'#c8543c']].filter(x=>x[1]>0)
+$('bar').innerHTML=parts.map(([n,v,z])=>'<span style="background:'+z+';width:'+100*v/T+'%"></span>').join('')
+$('parts').innerHTML=parts.map(([n,v,z])=>row('<i style="color:'+z+'">●</i> '+n,fmt(v/60)+' min')).join('')
+$('finding').textContent=K.depleted_at!=null?'第 '+clock(K.depleted_at)+' 电量耗尽，后续停止派车。':('期末未送达 '+K.pending+' 托，电量净变化 '+fmt(K.end_pct-c.initial_pct,2)+' 个百分点。')
+$('energy').textContent='电池侧消耗 '+fmt(K.consumed_wh/1000,3)+' kWh　补入 '+fmt(K.charged_wh/1000,3)+' kWh　虚线为 '+c.trigger_pct+'% 回充门限'
+$('run').textContent=cur.run_id+'　·　'+ev.length+' 段'
+chart();const first=ev.find(e=>e[2]==='drop');liveDraw(first?(first[0]+first[1])/2:0)
+}
+function tab(n){document.querySelectorAll('section').forEach((s,i)=>s.hidden=i!==n);document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('on',n===i));pause();window.scrollTo(0,0)}
+let lastFrame=0
+let frame
+function pause(){cancelAnimationFrame(frame);playing=false;$('play').textContent='▶ 播放'}
+function tick(ts){if(!playing)return
+if(ts-lastFrame>=32){liveDraw(t+Math.min(100,ts-lastFrame)/1000*Number($('speed').value));lastFrame=ts}if(t>=T)pause();else frame=requestAnimationFrame(tick)}
+$('play').onclick=()=>{if(playing){pause();return}if(t>=T)liveDraw(0);playing=true;$('play').textContent='Ⅱ 暂停';lastFrame=performance.now();frame=requestAnimationFrame(tick)}
+$('seek').oninput=e=>{pause();liveDraw(Number(e.target.value))}
+$('chart').onclick=e=>{pause();let r=$('chart').getBoundingClientRect();liveDraw(((e.clientX-r.left)/r.width*1200-46)/1136*T)}
+$('end').onclick=()=>{pause();liveDraw(T)}
+$('prev').onclick=()=>{pause();liveDraw(ev[Math.max(0,ix-1)][0])}
+$('next').onclick=()=>{pause();liveDraw(ev[ix][1])}
+$('scenario').onchange=e=>selectCase(e.target.value)
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>tab(i))
+function comparison(){
+$('scenario').innerHTML=Object.entries(D).map(([k,d])=>'<option value="'+k+'">'+esc(d.title)+'</option>').join('')
+$('compare').innerHTML='<thead><tr>'+['工况','时长 / h','产出','送达','托 / 时','补空','作业率','停线次数','最低电量','末值','耗电 kWh','耗尽时刻'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+Object.entries(D).map(([key,d])=>{
+let k=d.kpi;return '<tr><td><button data-key="'+key+'">'+esc(d.title)+'</button></td>'+[fmt(d.scenario.duration_s/3600,2),k.produced,k.delivered,fmt(k.delivered*3600/d.scenario.duration_s,2),k.refilled,fmt(k.busy_pct)+'%',k.stops,fmt(k.min_pct,2)+'%',fmt(k.end_pct,2)+'%',fmt(k.consumed_wh/1000,3),k.depleted_at!=null?clock(k.depleted_at):'—'].map(v=>'<td>'+v+'</td>').join('')+'</tr>'}).join('')+'</tbody>'
+$('compare').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab(0);selectCase(b.dataset.key)})
+}
+comparison()
+drawSite()
+selectCase(initial)
+/*extra*/
+</script></html>

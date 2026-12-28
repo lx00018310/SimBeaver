@@ -1,0 +1,75 @@
+{
+  "recipe_id": "audit_order_handover",
+  "version": "1.0.0",
+  "title_zh": "订单全过程与尾托交接复核",
+  "description_zh": "基于已有运行结果（或指定 run_id）独立复核逐箱必经工序与订单尾托清尾，绝不隐式改模型，缺证时返回 unverified。",
+  "state": "published",
+  "requires_tools": ["get_events", "run_checks", "inspect_issue"],
+  "parameters": {
+    "project_id": {"type": "string", "required": false},
+    "run_id": {"type": "string", "required": false},
+    "order_id": {"type": "string", "required": true},
+    "required_sequence": {"type": "array", "required": false, "default": []},
+    "order_boxes": {"type": "integer", "required": false},
+    "boxes_per_pallet": {"type": "integer", "required": false},
+    "delivered_pallets": {"type": "integer", "required": false},
+    "stranded_cases": {"type": "integer", "required": false},
+    "allow_cross_order_mix": {"type": "boolean", "required": false, "default": false}
+  },
+  "preconditions": [
+    "已存在至少一次有效运行结果，或显式指定 run_id",
+    "事件流包含该订单的箱级或交接记录；缺少交付托盘证据时返回 unverified"
+  ],
+  "max_iterations": 5,
+  "steps": [
+    {
+      "step_id": "fetch_order_events",
+      "tool_id": "get_events",
+      "args": {
+        "project_id": "${params.project_id}",
+        "run_id": "${params.run_id}",
+        "order_id": "${params.order_id}",
+        "limit": 2000
+      },
+      "on_failure": "stop"
+    },
+    {
+      "step_id": "run_order_checks",
+      "tool_id": "run_checks",
+      "args": {
+        "project_id": "${params.project_id}",
+        "run_id": "${params.run_id}",
+        "order_id": "${params.order_id}",
+        "expected_loads": "${params.order_boxes}",
+        "required_sequence": "${params.required_sequence}",
+        "order_tail_closure": {
+          "order_boxes": "${params.order_boxes}",
+          "boxes_per_pallet": "${params.boxes_per_pallet}",
+          "delivered_pallets": "${params.delivered_pallets}",
+          "stranded_cases": "${params.stranded_cases}",
+          "allow_cross_order_mix": "${params.allow_cross_order_mix}"
+        }
+      },
+      "on_failure": "report_unverified"
+    },
+    {
+      "step_id": "inspect_first_issue",
+      "tool_id": "inspect_issue",
+      "args": {
+        "project_id": "${params.project_id}",
+        "run_id": "${params.run_id}",
+        "checks_report": "${steps.run_order_checks.data}"
+      },
+      "on_failure": "skip"
+    }
+  ],
+  "checks": [
+    "Q04 逐箱必经工序与顺序",
+    "Q06 订单尾托闭合与余料交接"
+  ],
+  "outputs": [
+    "steps.fetch_order_events.data.events",
+    "steps.run_order_checks.data.summary",
+    "steps.inspect_first_issue.data"
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cad2sim:spec:recipe.schema.json",
+  "title": "CAD2Sim Declarative Composite Tool / Recipe",
+  "type": "object",
+  "required": ["recipe_id", "version", "title_zh", "parameters", "steps", "max_iterations"],
+  "additionalProperties": false,
+  "properties": {
+    "recipe_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "title_zh": {"type": "string", "minLength": 1},
+    "description_zh": {"type": "string"},
+    "state": {"type": "string", "enum": ["project_local", "candidate", "verified", "published", "deprecated"]},
+    "requires_tools": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "parameters": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "enum": ["string", "number", "integer", "boolean", "array", "object"]},
+          "required": {"type": "boolean"},
+          "default": {},
+          "unit": {"type": "string"}
+        }
+      }
+    },
+    "preconditions": {"type": "array", "items": {"type": "string"}},
+    "max_iterations": {"type": "integer", "minimum": 1, "maximum": 100},
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["step_id", "tool_id", "args"],
+        "additionalProperties": false,
+        "properties": {
+          "step_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "tool_id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+          "args": {"type": "object"},
+          "when": {"type": "string"},
+          "on_failure": {"type": "string", "enum": ["stop", "skip", "report_unverified"]}
+        }
+      }
+    },
+    "checks": {"type": "array", "items": {"type": "string"}},
+    "outputs": {"type": "array", "items": {"type": "string"}}
+  }
+}

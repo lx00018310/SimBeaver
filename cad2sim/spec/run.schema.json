@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cad2sim:spec:run.schema.json",
+  "title": "CAD2Sim Simulation Run Record",
+  "type": "object",
+  "required": [
+    "run_id",
+    "project_id",
+    "model_revision",
+    "engine",
+    "engine_version",
+    "strategy",
+    "profile",
+    "seed",
+    "duration_s",
+    "input_digest",
+    "status",
+    "created_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9._-]+$"},
+    "project_id": {"type": "string", "minLength": 1},
+    "model_revision": {"type": "string", "minLength": 1},
+    "engine": {"type": "string", "minLength": 1},
+    "engine_version": {"type": "string", "minLength": 1},
+    "strategy": {"type": "string", "minLength": 1},
+    "profile": {"type": "string", "minLength": 1},
+    "overrides": {"type": "object"},
+    "seed": {"type": "integer"},
+    "duration_s": {"type": "number", "minimum": 0},
+    "input_digest": {"type": "string", "minLength": 8},
+    "status": {"type": "string", "enum": ["ok", "failed", "aborted", "timeout"]},
+    "kpis": {"type": "object"},
+    "checks_summary": {"type": "object"},
+    "artifacts": {"type": "array", "items": {"type": "object"}},
+    "uncovered_assumptions": {"type": "array", "items": {"type": "string"}},
+    "created_at": {"type": "string", "minLength": 1}
+  }
+}

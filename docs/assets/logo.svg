@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="CAD2Sim logo">
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#F4F8FA" stroke="#D8E4EC" stroke-width="2"/>
+  <g transform="translate(24, 21) scale(2.5)">
+    <path d="M16 2 30 10 16 18 2 10Z" fill="#11A598"/>
+    <path d="M2 13 14.5 20V32L2 25Z" fill="#09766E"/>
+    <path d="M30 13 17.5 20V32L30 25Z" fill="#123C54"/>
+  </g>
+</svg>

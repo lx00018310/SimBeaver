@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>CAD2Sim · 离线仿真全结果报告</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#eef3f7;--card:#ffffff;--ink:#182a3a;--muted:#5c6f82;--line:#d8e2ea;--green:#08776c;--soft:#e5f5f1;--accent:#1062cd;--amber:#b45309;--amber-bg:#fef3c7;--red:#b91c1c;--red-bg:#fee2e2}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
+header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:0 2px 8px #0b243d0a}
+.brand{display:flex;align-items:center;gap:9px;font:700 18px "Segoe UI",sans-serif;letter-spacing:-.5px;white-space:nowrap}
+.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:5px;color:var(--green);background:var(--soft);padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap}
+.badge.neutral{color:var(--muted);background:#f1f5f9}
+.badge.warn{color:var(--amber);background:var(--amber-bg)}
+.badge.fail{color:var(--red);background:var(--red-bg)}
+.anchors{margin-left:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.anchors a{text-decoration:none;color:var(--muted);font-size:13px;font-weight:600;padding:6px 11px;border-radius:7px;transition:.15s}
+.anchors a:hover{background:var(--soft);color:var(--green)}
+main{max-width:1680px;margin:0 auto;padding:16px 20px 44px;display:grid;gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 6px #09223e06;min-width:0}
+.pad{padding:18px 20px}
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h2{font-size:16px}h3{font-size:14px;color:var(--ink)}
+.muted,small{color:var(--muted);font-size:12px}small{display:block}
+button,select,input{font:inherit;border:1px solid #cad6df;color:inherit;background:#fff;border-radius:7px;padding:7px 11px;min-width:0}
+button{cursor:pointer;font-weight:600;white-space:nowrap;line-height:20px;font-size:13px;transition:.15s}
+button:hover{border-color:#6b9eaa;background:#f1f9f8}
+button:disabled{opacity:.45;pointer-events:none}
+button.primary{background:var(--green);border-color:var(--green);color:#fff}
+button.primary:hover{background:#075f57}
+input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;border:0}
+.scene{overflow:hidden}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+.stats>div{padding:11px 18px;border-right:1px solid var(--line)}
+.stats>div:last-child{border-right:0}
+.stats b{font:600 22px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.stage{position:relative;height:min(68vh,740px);min-height:420px;display:grid;place-items:center;overflow:hidden;background:radial-gradient(#cedae4 0.7px,transparent 0.8px) center / 18px 18px,#fafcfd}
+#simCanvas{width:min(100%,calc((min(68vh,740px) - 16px)*1.9512));max-height:100%;aspect-ratio:1600/820;touch-action:none}
+.zoom{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:2}
+.zoom button{width:34px;padding:6px}#planView{width:auto;padding-inline:12px}
+#geometryStatus{position:absolute;top:12px;left:12px;max-width:58%;background:#ffffffed;padding:6px 10px;border-radius:6px;font-size:12px;border:1px solid var(--line);z-index:2}
+.legend{position:absolute;bottom:10px;left:14px;display:flex;gap:14px;font-size:12px;color:var(--muted);background:#ffffffeb;border-radius:6px;padding:5px 10px;pointer-events:none}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}
+#info{position:absolute;bottom:44px;left:14px;background:#fff;padding:14px 16px;border:1px solid var(--line);border-radius:10px;box-shadow:0 4px 24px #0c31571a;min-width:220px;z-index:3}
+.actions{border-top:1px solid var(--line);padding:12px 18px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#play{height:36px;width:42px;padding:4px;font-size:16px}
+#time{font:13px Consolas,monospace;white-space:nowrap}
+#speed{padding:6px 8px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.kpi-box{background:#f7fafc;border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+.kpi-box .lbl{font-size:12px;color:var(--muted)}
+.kpi-box .val{font:700 20px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin-top:2px}
+.util-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px}
+.util-item{background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:11px 14px}
+.util-head{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:6px}
+.bar-track{height:9px;background:#e2e8f0;border-radius:999px;overflow:hidden}
+.bar-fill{height:100%;border-radius:999px;background:var(--green)}
+.two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid #e7edf1;vertical-align:top}
+th{background:#f5f8fa;font-weight:600;white-space:nowrap}
+td{overflow-wrap:anywhere}
+.kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px}
+.kv-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:13px}
+.warn-list{display:grid;gap:6px;margin-top:10px}
+.warn-item{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:7px;padding:7px 11px;font-size:12px}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.toolbar input{min-width:220px;padding:6px 10px;font-size:13px}
+.group{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.empty{color:var(--muted);font-size:13px;padding:8px 0}
+[hidden]{display:none!important}
+@media(max-width:900px){
+  header{padding:8px 12px}
+  main{padding:10px 12px 32px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .stage{height:58vh;min-height:320px}
+  .two-col{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="28" height="30" viewBox="0 0 32 34" fill="none"><path d="M16 2 30 10 16 18 2 10Z" fill="#11a598"/><path d="M2 13 14.5 20v12L2 25Z" fill="#09766e"/><path d="M30 13 17.5 20v12L30 25Z" fill="#123c54"/></svg>
+    <span id="projectTitle">CAD2Sim</span>
+  </div>
+  <div class="meta">
+    <span class="badge" id="modeLabel">仿真回放</span>
+    <span class="badge neutral" id="runMeta">离线单文件</span>
+  </div>
+  <nav class="anchors">
+    <a href="#sec-stage">回放与核图</a>
+    <a href="#sec-kpi">KPI与利用率</a>
+    <a href="#sec-audit">审查与核验</a>
+    <a href="#sec-routes">路径与容量</a>
+    <a href="#sec-orders">订单明细</a>
+    <a href="#sec-params">参数与依据</a>
+  </nav>
+</header>
+
+<main>
+  <section id="sec-stage" class="card scene">
+    <div class="stats" id="stats"></div>
+    <div class="stage">
+      <canvas id="simCanvas"></canvas>
+      <div id="geometryStatus" hidden></div>
+      <div class="zoom">
+        <button id="planView">俯视核图</button>
+        <button id="minus" title="缩小">−</button>
+        <button id="home" title="重置视角">◎</button>
+        <button id="plus" title="放大">＋</button>
+      </div>
+      <div class="legend">
+        <span><i style="background:#e5a338"></i>供料</span>
+        <span><i style="background:#42bbce"></i>输送</span>
+        <span><i style="background:#8c5ad2"></i>码垛</span>
+        <span><i style="background:#149068"></i>成品回库</span>
+      </div>
+      <div id="info" hidden></div>
+    </div>
+    <div class="actions">
+      <button class="primary" id="play" title="播放或暂停">▶</button>
+      <input id="seek" type="range" min="0" value="0" step="any">
+      <button id="cutoff" hidden>班末</button>
+      <span id="time">00:00:00 / 00:00:00</span>
+      <select id="speed" title="播放速度">
+        <option>1×</option>
+        <option>5×</option>
+        <option selected>30×</option>
+        <option>120×</option>
+        <option>600×</option>
+      </select>
+    </div>
+  </section>
+
+  <section id="sec-kpi" class="card pad">
+    <div class="sec-head">
+      <h2>KPI 总览与设备利用率</h2>
+      <span class="muted" id="basisLine"></span>
+    </div>
+    <div class="kpi-grid" id="kpiCards"></div>
+    <div class="util-grid" id="utilBars"></div>
+    <div id="batchWrap"></div>
+    <div id="compareWrap" style="margin-top:14px"></div>
+  </section>
+
+  <section id="sec-audit" class="card pad">
+    <div class="sec-head">
+      <h2>独立质量审查、几何核验与需求台账</h2>
+      <span class="badge" id="auditSummaryBadge"></span>
+    </div>
+    <div class="two-col">
+      <div>
+        <h3 style="margin-bottom:8px">运行审计与几何核验</h3>
+        <div id="auditTable"></div>
+        <div id="geometryDetail" style="margin-top:12px"></div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px">业务需求台账与待答问题</h3>
+        <div id="businessChecks"></div>
+        <div id="ledgerTable" style="margin-top:10px"></div>
+        <div id="questionTable" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sec-routes" class="card pad">
+    <div class="sec-head">
+      <h2>工艺路径、工序配置与输送段容量</h2>
+    </div>
+    <div class="two-col">
+      <div>
+        <h3 style="margin-bottom:8px">SKU 路线与工序节拍</h3>
+        <div class="table-wrap" id="routesTable"></div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px">输送段长度与容量</h3>
+        <div class="table-wrap" id="capacityTable"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="sec-orders" class="card pad">
+    <div class="sec-head">
+      <h2>订单执行明细 <span class="muted" id="orderCount"></span></h2>
+      <div class="toolbar">
+        <input id="orderSearch" type="search" placeholder="按订单号或 SKU 过滤…">
+        <button id="orderToggle" hidden>展开全部</button>
+      </div>
+    </div>
+    <div class="table-wrap" id="ordersTable"></div>
+  </section>
+
+  <section id="sec-params" class="card pad">
+    <div class="sec-head">
+      <h2>生效参数、源资料清单与假设说明</h2>
+    </div>
+    <div class="two-col">
+      <div>
+        <h3 style="margin-bottom:8px">生效仿真参数</h3>
+        <div class="kv-grid" id="paramsGrid"></div>
+        <p class="muted" style="margin-top:12px" id="scopeNote"></p>
+        <div class="warn-list" id="warnList"></div>
+      </div>
+      <div>
+        <h3 style="margin-bottom:8px">已登记源资料与假设依据</h3>
+        <div class="table-wrap" id="sourcesTable"></div>
+        <div class="table-wrap" id="assumptionsTable" style="margin-top:12px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!--__RENDERER_25D__-->
+<!--__DATA_BOOTSTRAP__-->
+<script>
+// Binary searches over reservations allow random seeks without integrating prior frames.
+function upper(rows,t,get=x=>x) {
+  let a=0,b=rows.length;
+  while(a<b){ const m=(a+b)>>1; if(get(rows[m])<=t) a=m+1; else b=m }
+  return a
+}
+function pathPoint(points,ratio) {
+  const lengths=points.slice(1).map(([x,y],i)=>Math.hypot(x-points[i][0],y-points[i][1]))
+  let left=Math.max(0, Math.min(1,ratio))*lengths.reduce((a,b)=>a+b,0)
+  for(let i=0;i<lengths.length;i++){
+    if(left<=lengths[i] && lengths[i]){
+      const [x,y]=points[i], dx=points[i+1][0]-x, dy=points[i+1][1]-y
+      return {x:x+dx*left/lengths[i],y:y+dy*left/lengths[i],dx,dy}
+    }
+    left-=lengths[i]
+  }
+  const [x,y]=points.at(-1)
+  return {x,y}
+}
+function timeline({trace:q,layout:l,params}) {
+  const nodes=new Map(l.road_network.nodes.map(n=>[n.id,[n.x,n.y]]))
+  const routes=q.topology.routes, done=[],pals=new Map(),depals=new Map(),buffer=new Map()
+  const dual=q.dispatch?.feed
+  const at=(events,t)=>events[upper(events,t,x=>x[0])-1]
+  const record=(node,time,qty)=>{
+    if(!buffer.has(node))buffer.set(node,[])
+    buffer.get(node).push([time,qty])
+  }
+  const stations=new Map()
+  for(const r of routes)for(const op of r.operations||[]){
+    const key=JSON.stringify(op.point)
+    if(!stations.has(key)) stations.set(key,{point:op.point,ops:[]})
+    const station=stations.get(key)
+    if(!station.ops.some(o=>o.after===op.after&&o.name===op.name))station.ops.push(op)
+  }
+  let horizon=0
+  for(const s of l.stations){
+    if(s.kind==='palletizer') pals.set(s.id,{picks:[],racks:(s.racks||[null]).map(()=>({filled:[],cleared:[]}))})
+    if(s.kind==='depalletizer') depals.set(s.id,{moves:[],feed:[[],[]]})
+  }
+  for (const m of q.movements){
+    const [entry,pick,end,r,line,slot,rack]=m
+    if(m[7]!==null)done.push(m[7])
+    const route=routes[r]
+    if(!route?.pal)continue
+    horizon=Math.max(horizon,pick-entry)
+    const pal=pals.get(route.pal),dep=depals.get(route.depal)
+    pal.picks.push(m)
+    pal.racks[rack].filled.push(end)
+    dep.moves.push(m)
+    dep.feed[slot].push([entry,-1])
+  }
+  done.sort((a,b)=>a-b)
+  for(const {picks} of pals.values()) picks.sort((a,b)=>a[1]-b[1])
+  for(const v of q.vehicles) for(const trip of v.trips){
+    if(dual){
+      const [kind,slot]=trip.loaded.at(-1).split(':')
+      if(['dispatch','wip'].includes(kind)) record(kind+':'+slot,trip.end,trip.boxes)
+      const source=trip.loaded[0]
+      if(/^(dispatch|wip):/.test(source)) record(source,trip.pickup,0)
+      if(trip.mission==='wip_store') {
+        const [,r,k]=source.split(':')
+        pals.get('R'+(+r+1)).racks[k].cleared.push(trip.pickup)
+      }
+      if(trip.mission==='wip_return') {
+        const [,r,k]=trip.loaded.at(-1).split(':')
+        pals.get('R'+(+r+1)).racks[k].filled.push(...Array(trip.boxes).fill(trip.end))
+      }
+      continue
+    }
+    if(trip.mission!=='supply') continue
+    for(const [id,dep] of depals){
+      const slot=q.topology.docks[id].indexOf(trip.loaded.at(-1))
+      if(slot>=0) dep.feed[slot].push([trip.end,trip.boxes])
+    }
+  }
+  for(const dep of depals.values()) for(const events of dep.feed) {
+    events.sort((a,b)=>a[0]-b[0])
+    for(let i=1;i<events.length;i++) events[i][1]+=events[i-1][1]
+  }
+  for(const r of q.racks)pals.get(r.pal).racks[r.rack].cleared.push(r.end)
+  for(const pal of pals.values()) for(const rack of pal.racks){rack.filled.sort((a,b)=>a-b);rack.cleared.sort((a,b)=>a-b)}
+  for(const events of buffer.values())events.sort((a,b)=>a[0]-b[0])
+  const pitch=params.physical.item_pitch_m
+  return t=>{
+    const issued=upper(q.movements,t,m=>m[0])
+    const delivered=upper(done,t)
+    const frame={t,delivered,in_transit:issued-delivered,remaining:q.kpis.target_boxes-issued,stations:{},depalletizers:{},cartons:[],vision_active:{}}
+    if(q.topology.mode==='conveyor'){
+      frame.cells=[...stations.values()].map(s=>({...s,active:[],paused:s.ops.some(op=>op.pauses.some(([a,b])=>a<=t&&t<b))}))
+    }
+    if(dual){
+      frame.zones={zone_dispatch:[],zone_wip:[],zone_shelf:at(q.dispatch.shelf,t)?.[1]||0}
+      for(const [key,events] of buffer){
+        const [kind,slot]=key.split(':')
+        frame.zones['zone_'+kind][slot]=at(events,t)?.[1]||0
+      }
+    }
+    frame.agvs=q.vehicles.map((v,index)=>{
+      const trip=v.trips[upper(v.trips,t,x=>x.start)-1]
+      const busy=!!trip && t<trip.end,loaded=busy && t>=trip.pickup
+      const from=loaded?trip.pickup:trip?.start, to=loaded?trip.end:trip?.pickup
+      const path=busy?(loaded?trip.loaded:trip.empty):[trip?trip.loaded.at(-1):v.home]
+      const pos=pathPoint(path.map(n=>nodes.get(n)),busy?(t-from)/Math.max(.0001,to-from-(loaded?trip.drop_dock??trip.dock:trip.dock)):0)
+      return {...pos,id:v.id,index,busy,mission:trip?.mission,carrying_board:loaded,cargo:loaded?trip.boxes:0,
+        state:busy?(loaded?'载货':'空驶'):'待命',trip_label:busy?({supply:'供料',finished:'回库',transfer:'搬运',prefetch:'预拉',dispatch_transfer:'缓存短驳',wip_store:'半托暂存',wip_return:'半托召回',source_return:'余料回库',empty_supply:'补空托'})[trip.mission]:'待命'}
+    })
+    if(q.topology.mode==='agv') return frame
+    const front=new Map()
+    const start=upper(q.movements,t-(horizon||Math.max(...routes.map(r=>r.travel)))-.001,m=>m[0])
+    for(let i=start;i<issued;i++) {
+      const [entry,pick,,k]=q.movements[i]
+      if(t>=pick)continue
+      const r=routes[k]
+      if(r.steps){
+        const elapsed=t-entry
+        const step=r.steps[upper(r.steps,elapsed,s=>s[0])-1]
+        const [from,to,a,b,work]=step
+        const pt=pathPoint([a,b],(elapsed-from)/(to-from))
+        const cell=work&&frame.cells.find(c=>c.point[0]===b[0]&&c.point[1]===b[1])
+        if(cell)cell.active.push({work,phase:(elapsed-from)/(to-from)})
+        frame.cartons.push({...pt,work,slot:cell?cell.active.length-1:0})
+        for(const v of l.vision_portals||[])if(Math.hypot(pt.x-v.x,pt.y-v.y)<550)frame.vision_active[v.id]=true
+        continue
+      }
+      const depart=dual?q.movements[i][8]:entry
+      const staging=dual?r.staging_s*params.physical.conveyor_speed_mps:0
+      const progress=t<depart?staging*Math.min(1,(t-entry)/r.staging_s):staging+(t-depart)/r.travel*(r.length_m-staging)
+      const dist=Math.min(front.get(k)??r.length_m,progress)
+      front.set(k,dist-pitch)
+      const c=pathPoint(r.points,dist/r.length_m)
+      frame.cartons.push(c)
+      for(const v of l.vision_portals||[])if(Math.hypot(c.x-v.x,c.y-v.y)<550) frame.vision_active[v.id]=true
+    }
+    for(const [id,p] of pals){
+      const m=p.picks[upper(p.picks,t,m=>m[1])-1]
+      const busy=!!m&&m[2]>t
+      const counts=p.racks.map(r=>{
+        const last=r.cleared[upper(r.cleared,t)-1]??-1
+        return upper(r.filled,t)-upper(r.filled,last)
+      })
+      frame.stations[id]={busy,pickPoint:busy?routes[m[3]].points.at(-1):null,done:p.racks.reduce((n,r)=>n+upper(r.filled,t),0),
+        sku:busy?q.lines[m[4]].sku:'',active_slot:m?.[6]??0,rack_boxes:counts,
+        waiting_racks:counts.map(n=>n>=params.physical.finished_pallet_boxes),arm_phase:busy?(t-m[1])/(m[2]-m[1]):0}
+    }
+    for(const [id,d] of depals){
+      const m=d.moves[upper(d.moves,t,m=>m[0])]
+      if(dual){
+        const side=Number(id.at(-1))-3
+        const [,slots=[],empty]=at(q.dispatch.feed[side],t)||[]
+        const lift=at(q.dispatch.lifts[side],t)
+        const phase=lift&&t<lift[1]?(t-lift[0])/(lift[1]-lift[0]):0
+        const [a=[],b=[]]=slots
+        frame.depalletizers[id]={arm_phase:phase,carrying:phase>0,slot:lift?.[3],pallets:a,infeed_pallets:a.length,
+          a_boxes:a[0]||0,b_boxes:b[0]||0,b_loaded:!!b.length,empty_stack:empty}
+        continue
+      }
+      const phase=m?1-(m[0]-t)/q.depal_s:0
+      const [a,b]=d.feed.map(f=>f[upper(f,t,e=>e[0])-1]?.[1]||0)
+      frame.depalletizers[id]={arm_phase:Math.max(0,phase),carrying:phase>.1&&phase<.65,slot:m?.[5],
+        infeed_pallets:+!!a,a_boxes:a,b_boxes:b,b_loaded:!!b}
+    }
+    return frame
+  }
+}
+
+const $=id=>document.getElementById(id)
+const esc=s=>String(s??'').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const num=n=>(n||0).toLocaleString('zh-CN')
+const percent=n=>(100*(n||0)).toFixed(1)+'%'
+const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">无记录</div>'
+const kv=rows=>rows.map(([k,v])=>'<div class="kv-row"><span class="muted">'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('')
+function clock(t){
+  return [Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')+(t<120&&t%1?'.'+Math.floor(t*10)%10:'')
+}
+
+const modeNames={conveyor:'连续输送',agv:'AGV 搬运',palletizing:'拆垛与码垛'}
+const scopeText='配零按成品回库交接计数，关闭成品取托时按交托完成计数。连续输送按线尾到达计数，搬运按卸货完成计数。车辆按有向路网运行，未模拟车间避碰。'
+const fieldList=[
+  ['shift_hours','班次 / 小时'],
+  ['demand.target_pick_boxes','目标 / 箱'],
+  ['physical.conveyor_speed_mps','线速 / m/s'],
+  ['physical.item_pitch_m','箱距 / m'],
+  ['equipment.depalletizer_bpm','拆垛 / 箱每分'],
+  ['equipment.palletizer_bpm','码垛 / 箱每分'],
+  ['physical.source_pallet_boxes','整板 / 箱'],
+  ['physical.finished_pallet_boxes','成品每托 / 箱'],
+  ['agv.count','AGV / 台'],
+  ['agv.speed_mps','车速 / m/s'],
+  ['agv.dock_seconds','对接 / 秒'],
+  ['equipment.empty_pallet_swap_s','换托 / 秒']
+]
+
+let state,playing=false,cursor=0,sample=null,last=0,allOrders=[],orderExpanded=false
+
+const renderer=new GenericPlantRenderer($('simCanvas'),item=>{
+  $('info').innerHTML='<div class="group"><b>'+esc(item.title)+'</b><button id="closeInfo">×</button></div>'+kv(item.kv)
+  $('info').hidden=false
+  $('closeInfo').onclick=()=>$('info').hidden=true
+})
+renderer.onRepaint=()=>paint()
+
+function setPlaying(v){
+  playing=v
+  $('play').textContent=v?'Ⅱ':'▶'
+}
+
+function paint(){
+  if(!sample)return
+  const f=sample(cursor)
+  renderer.render(state.layout,f,cursor,state.underlay,state.geometry_check)
+  $('seek').value=cursor
+  $('time').textContent=clock(cursor)+' / '+clock(state.trace.replay_s)
+  const values=[
+    num(f.delivered),
+    num(f.in_transit),
+    num(f.remaining),
+    f.cells?f.cells.reduce((a,c)=>a+c.active.length,0):f.agvs.filter(v=>v.busy).length+' / '+f.agvs.length
+  ]
+  $('stats').querySelectorAll('b').forEach((b,i)=>b.textContent=values[i])
+}
+
+function renderOrders(){
+  const q=($('orderSearch').value||'').trim().toLowerCase()
+  const filtered=q?allOrders.filter(o=>String(o.order_id||'').toLowerCase().includes(q)||String(o.sku||'').toLowerCase().includes(q)):allOrders
+  const limit=orderExpanded?filtered.length:50
+  const shown=filtered.slice(0,limit)
+  $('orderCount').textContent='（共 '+filtered.length+' 条'+(filtered.length>shown.length?'，当前显示前 '+shown.length+' 条':'')+'）'
+  $('orderToggle').hidden=filtered.length<=50
+  $('orderToggle').textContent=orderExpanded?'收起至前 50 条':'展开全部 '+filtered.length+' 条'
+  $('ordersTable').innerHTML=table(
+    ['订单','SKU','计划箱数','完成箱数','首次放行 / 秒','班内完成 / 秒','清尾完成 / 秒'],
+    shown.map(o=>[o.order_id,o.sku,o.boxes,o.delivered,o.start_s,o.end_s?.toFixed?.(2)??o.end_s,o.full_end_s?.toFixed?.(2)??o.full_end_s])
+  )
+}
+
+function renderAll(data){
+  state=data
+  const q=state.trace,k=q.kpis,g=state.geometry_check
+  document.title=(state.project?.name||'CAD2Sim')+' · 离线仿真全结果报告'
+  $('projectTitle').textContent=state.project?.name||state.layout?.drawing||'CAD2Sim'
+  $('modeLabel').textContent=modeNames[q.topology.mode]||q.topology.mode||'仿真'
+  $('runMeta').textContent=[q.run_id||'离线快照',q.model_revision?'rev '+String(q.model_revision).slice(0,8):'',q.profile||'',q.strategy||''].filter(Boolean).join(' · ')
+
+  $('stats').innerHTML=['已完成 / 箱','在途 / 箱','待放行 / 箱',q.topology.mode==='conveyor'?'加工中 / 箱':'忙碌 AGV']
+    .map(label=>'<div><small>'+label+'</small><b>0</b></div>').join('')
+
+  renderer.plan=false
+  $('planView').textContent='俯视核图'
+  if(g){
+    $('geometryStatus').hidden=false
+    $('geometryStatus').textContent=(state.underlay?.entities?(g.basis==='derived'?'封存线稿':'CAD 叠图'):g.drawing?'原图无可绘线条':'仅模型')+
+      ' · 绑定工位 '+g.bound_stations+'/'+g.stations+(g.bound_racks?' · 绑定托位 '+g.bound_racks:'')+
+      ' · 原图覆盖 '+g.verified_segments+' 段 · 待核 '+g.estimated_segments+' 段（俯视虚线） · 设备高度与车体示意'
+  }
+
+  $('seek').max=q.replay_s||0
+  $('cutoff').hidden=!(q.replay_s>q.shift_s)
+  $('speed').selectedIndex=q.replay_s<120?0:2
+  cursor=0
+  sample=timeline(state)
+  setPlaying(true)
+
+  // KPI cards & utilization bars
+  const d=state.params.demand||{}
+  const basis=(d.orders?.length?'订单明细 · '+d.orders.length+' 行':'按目标量生成计划批次')+' · '+(state.layout.annotation?'绑定标注 '+state.layout.annotation:(state.layout.drawing||state.project?.name||''))
+  $('basisLine').textContent=basis
+  const kpiItems=[
+    ['目标箱数',num(k.target_boxes)+' 箱'],
+    ['班内完成',num(k.delivered_boxes)+' 箱'],
+    ['平均产能',num(k.throughput_bph)+' 箱/h'],
+    ['完成率',k.completion_pct+'%'],
+    [q.dispatch?.batches?'全部清尾用时':'仿真用时',clock(q.replay_s)],
+    ['已完成订单',k.completed_orders+' / '+k.total_orders],
+    ['守恒核对',k.conservation_ok?'通过':'异常']
+  ]
+  if(q.topology.mode==='palletizing') kpiItems.push(['已码垛箱数',num(k.packed_boxes)+' 箱'])
+  $('kpiCards').innerHTML=kpiItems.map(([lbl,val])=>'<div class="kpi-box"><div class="lbl">'+esc(lbl)+'</div><div class="val">'+esc(val)+'</div></div>').join('')
+
+  const utils=[
+    ['AGV 综合利用率',k.agv_utilization],
+    ['拆垛机利用率',k.depalletizer_utilization],
+    ['码垛机利用率',k.palletizer_utilization]
+  ].filter(([,v])=>v!==undefined&&v!==null)
+  $('utilBars').innerHTML=utils.map(([name,v])=>{
+    const pct=Math.max(0,Math.min(100,+(v*100).toFixed(1)))
+    const color=pct>85?'#b45309':'var(--green)'
+    return '<div class="util-item"><div class="util-head"><span>'+esc(name)+'</span><span>'+pct.toFixed(1)+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:'+color+'"></div></div></div>'
+  }).join('')
+
+  if(q.dispatch?.batches?.length){
+    $('batchWrap').innerHTML='<h3 style="margin:12px 0 8px">班次与批次统计</h3><div class="table-wrap">'+
+      table(['批次','车次','配零订单','配零箱数','用时','完成时刻','备货窗口'],
+        q.dispatch.batches.map(b=>[b.batch,b.vehicles,b.orders,num(b.pick_boxes),clock(b.elapsed_seconds),clock(b.finish_seconds),b.window_hours+' h · '+(b.within_window?'达标':'超时')])
+      )+'</div><div class="kv-grid" style="margin-top:10px">'+
+      kv([['成品托数',num(q.dispatch.finished_pallets_total)],['预拉命中',q.dispatch.dispatch_buffer_hits],['半托中转',q.dispatch.wip_buffer_moves]])+'</div>'
+  }
+  if(state.profile_comparison?.length){
+    $('compareWrap').innerHTML='<h3 style="margin:12px 0 8px">多工况方案对比</h3><div class="table-wrap">'+
+      table(['方案','完成箱数','箱 / 小时','完成率'],
+        state.profile_comparison.map(r=>[r.profile,num(r.delivered_boxes),num(r.throughput_bph),r.completion_pct+'%'])
+      )+'</div>'
+  }
+
+  // Audits, Geometry, Ledger
+  const audits=q.audits||[]
+  const bchecks=q.business_checks||[]
+  const checkStatus=c=>c?.result?.status??c?.status??'unknown'
+  const checkDetail=c=>{
+    const r=c?.result||c||{}
+    if(r.reason)return r.reason
+    if(r.first_violation)return typeof r.first_violation==='string'?r.first_violation:JSON.stringify(r.first_violation)
+    if(r.check_id)return r.check_id+(r.checked_loads!==undefined?'（核验 '+r.checked_loads+' 件）':'')
+    return r.message||r.evidence||'—'
+  }
+  const allOk=audits.every(a=>a.ok!==false)&&bchecks.every(b=>checkStatus(b)!=='fail')&&(k.conservation_ok!==false)
+  $('auditSummaryBadge').textContent=allOk?'审查通过':'存在待关注项'
+  $('auditSummaryBadge').className='badge '+(allOk?'':'warn')
+  $('auditTable').innerHTML=table(
+    ['审查插件','结论','问题数','摘要'],
+    audits.map(a=>[a.plugin,a.ok?'通过':'失败',(a.issues||[]).length,(a.issues||[]).map(i=>typeof i==='string'?i:(i.message||JSON.stringify(i))).join('；')||'无异常'])
+  )
+  if(g){
+    const geoRows=[
+      ['几何基准',g.basis||'—'],
+      ['绑定工位 / 总工位',(g.bound_stations??0)+' / '+(g.stations??0)],
+      ['绑定托位',g.bound_racks??0],
+      ['原图覆盖段 / 待核虚线段',(g.verified_segments??0)+' / '+(g.estimated_segments??0)],
+      ['零距离接点',g.coincident_transfers??0]
+    ]
+    if(g.checked_trips!==undefined) geoRows.push(['核对行程数',g.checked_trips])
+    if(g.drawing) geoRows.push(['原图指纹',String(g.drawing).slice(0,16)])
+    $('geometryDetail').innerHTML=kv(geoRows)
+  }
+  $('businessChecks').innerHTML=bchecks.length
+    ?table(['需求检查','检查方法','结论','说明'],bchecks.map(c=>[c.req_id||c.id||c.name,c.result?.check_id||c.check_method||'—',checkStatus(c),checkDetail(c)]))
+    :'<div class="empty">本次运行未附带额外业务条款实证记录</div>'
+  const ledger=state.ledger||{requirements:[],questions:[]}
+  $('ledgerTable').innerHTML=ledger.requirements?.length
+    ?'<h3 style="margin:8px 0 6px">需求台账（'+ledger.requirements.length+'）</h3>'+table(['编号','原文','状态','目标字段'],ledger.requirements.map(r=>[r.req_id,r.original_text,r.status,r.target_field||'—']))
+    :''
+  $('questionTable').innerHTML=ledger.questions?.length
+    ?'<h3 style="margin:8px 0 6px">确认问题记录（'+ledger.questions.length+'）</h3>'+table(['编号','问题','状态','答复'],ledger.questions.map(x=>[x.question_id,x.prompt,x.status,x.answer??'—']))
+    :''
+
+  // Routes & Conveyor Capacities
+  $('routesTable').innerHTML=table(
+    ['SKU / 线路','输送段序列','工序配置','直通耗时 / 秒'],
+    (q.topology.routes||[]).map(r=>[
+      (r.skus&&r.skus.length)?r.skus.join('、'):(r.pal?r.depal+' → '+r.pal:'默认路径'),
+      (r.segments||[]).join(' → ')||'—',
+      (r.operations||[]).map(o=>o.name+' '+o.seconds+'s×'+(o.parallel||1)).join('、')||'直通',
+      r.travel!==undefined?Number(r.travel).toFixed(2):'—'
+    ])
+  )
+  $('capacityTable').innerHTML=table(
+    ['输送段','名称','长度 / 米','容量 / 箱'],
+    Object.entries(q.conveyor_capacities||{}).map(([id,c])=>[id,c.name||id,c.length_m,c.capacity_items])
+  )
+
+  // Orders
+  allOrders=Object.values(q.item_traces||{})
+  renderOrders()
+
+  // Params, sources & warnings
+  $('paramsGrid').innerHTML=kv(fieldList.flatMap(([key,label])=>{
+    const v=key.split('.').reduce((o,p)=>o?.[p],state.params)
+    return v===undefined?[]:[[label,v]]
+  }))
+  $('scopeNote').textContent=scopeText
+  const warnings=[...(state.warnings||[]),...(state.params.assumptions||[]).filter(a=>a.source==='assumed').map(a=>'假设参数 '+a.key+'='+a.value+'（'+(a.note||'assumed')+'）')]
+  $('warnList').innerHTML=warnings.map(w=>'<div class="warn-item">'+esc(w)+'</div>').join('')
+  $('sourcesTable').innerHTML=table(
+    ['资料路径','插件','角色'],
+    (state.sources||[]).map(s=>[s.path,s.plugin||'auto',s.role||'primary'])
+  )
+  $('assumptionsTable').innerHTML=(state.params.assumptions||[]).length
+    ?'<h3 style="margin:10px 0 6px">参数来源明细</h3>'+table(['参数键','数值','来源','说明'],state.params.assumptions.map(a=>[a.key,a.value,a.source||'assumed',a.note||'—']))
+    :''
+
+  paint()
+}
+
+$('orderSearch').oninput=()=>renderOrders()
+$('orderToggle').onclick=()=>{orderExpanded=!orderExpanded;renderOrders()}
+$('cutoff').onclick=()=>{setPlaying(false);cursor=state.trace.shift_s;paint()}
+$('play').onclick=()=>{if(cursor>=state.trace.replay_s)cursor=0;setPlaying(!playing)}
+$('seek').oninput=e=>{
+  cursor=+e.target.value
+  if(+e.target.max-cursor<.00001)cursor=+e.target.max
+  setPlaying(false)
+  paint()
+}
+$('planView').onclick=()=>{
+  renderer.plan=!renderer.plan
+  renderer.fit=renderer._computeFit(state.layout)
+  $('planView').textContent=renderer.plan?'2.5D 回放':'俯视核图'
+  $('home').click()
+}
+$('plus').onclick=()=>renderer.zoomAt(800,410,1.3)
+$('minus').onclick=()=>renderer.zoomAt(800,410,1/1.3)
+$('home').onclick=()=>{renderer.camera={scale:1,tx:0,ty:0};renderer.bgKey=null;paint()}
+
+function tick(now){
+  if(playing&&sample){
+    cursor=Math.min(state.trace.replay_s,cursor+Math.min(.12,(now-last)/1000)*parseInt($('speed').value))
+    if(cursor>=state.trace.replay_s)setPlaying(false)
+    paint()
+  }
+  last=now
+  requestAnimationFrame(tick)
+}
+
+if(window.__CAD2SIM_DATA__){
+  renderAll(window.__CAD2SIM_DATA__)
+}
+requestAnimationFrame(tick)
+</script>
+</body>
+</html>

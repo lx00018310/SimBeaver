@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.dev/spec/process.schema.json",
+  "title": "CAD2Sim ProcessIR",
+  "type": "object",
+  "required": ["version", "name", "material_hierarchy", "stages", "flows"],
+  "properties": {
+    "version": {"type": "string"},
+    "name": {"type": "string"},
+    "domain": {"type": "string"},
+    "material_hierarchy": {
+      "type": "array",
+      "items": {"type": "string"},
+      "minItems": 1
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "kind": {"type": "string"},
+          "station_group": {"type": "string"},
+          "resource": {"type": "string"}
+        }
+      }
+    },
+    "flows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "transport"],
+        "properties": {
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "transport": {"type": "string"},
+          "unit": {"type": "string"},
+          "condition": {"type": "string"}
+        }
+      }
+    },
+    "strategy": {"type": "string"},
+    "rules": {"type": "object"}
+  }
+}

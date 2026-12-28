@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.dev/spec/plugin.schema.json",
+  "title": "CAD2Sim Plugin Manifest",
+  "type": "object",
+  "required": ["id", "name", "kind", "version", "entrypoint"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9._-]*$"},
+    "name": {"type": "string", "minLength": 1},
+    "kind": {
+      "type": "string",
+      "enum": ["input", "middleware", "strategy", "output", "engine", "check", "composite"]
+    },
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$"},
+    "entrypoint": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*:[A-Za-z_][A-Za-z0-9_]*$"},
+    "api_range": {"type": "string", "minLength": 1},
+    "provides": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "requires": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "tools": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "extensions": {"type": "array", "items": {"type": "string"}},
+    "settings_schema": {"type": "object"},
+    "builtin": {"type": "boolean"},
+    "trusted": {"type": "boolean"},
+    "description": {"type": "string"},
+    "status": {"type": "string", "enum": ["not_installed", "disabled", "ready", "missing_dependency", "incompatible", "failed"]},
+    "reason": {"type": "string"}
+  }
+}

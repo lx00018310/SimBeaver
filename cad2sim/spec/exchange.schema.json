@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Single vehicle pallet exchange study",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "duration_s",
+    "lines",
+    "speed_mps",
+    "transfer_s",
+    "margin",
+    "dock_s",
+    "battery_wh",
+    "initial_pct",
+    "trigger_pct",
+    "drain_pct_min",
+    "idle_pct_min",
+    "charge_pct_min",
+    "taper_pct",
+    "taper_pct_min"
+  ],
+  "properties": {
+    "duration_s": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 2678400
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "phase_s",
+          "period_s",
+          "legs"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^\\S(.*\\S)?$"
+          },
+          "phase_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 86400
+          },
+          "period_s": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 86400
+          },
+          "legs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "distance_m",
+                "turn_s"
+              ],
+              "properties": {
+                "distance_m": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "distance_2_m": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100000
+                },
+                "turn_s": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 3600
+                }
+              }
+            },
+            "minItems": 5,
+            "maxItems": 5
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 32
+    },
+    "speed_mps": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 100
+    },
+    "transfer_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+    },
+    "margin": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 5
+    },
+    "dock_s": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600
+    },
+    "battery_wh": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 100000000.0
+    },
+    "initial_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "trigger_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "drain_pct_min": {
+      "type": "number",
+      "minimum": 1e-05,
+      "maximum": 100
+    },
+    "idle_pct_min": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "charge_pct_min": {
+      "type": "number",
+      "minimum": 1e-05,
+      "maximum": 100
+    },
+    "taper_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "taper_pct_min": {
+      "type": "number",
+      "minimum": 1e-05,
+      "maximum": 100
+    }
+  }
+}

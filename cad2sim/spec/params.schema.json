@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.dev/spec/params.schema.json",
+  "title": "CAD2Sim ParamsIR",
+  "type": "object",
+  "required": ["version", "shift_hours", "physical", "equipment", "agv", "demand"],
+  "properties": {
+    "version": {"type": "string"},
+    "seed": {"type": "integer"},
+    "shift_hours": {"type": "number", "exclusiveMinimum": 0},
+    "physical": {
+      "type": "object",
+      "properties": {
+        "conveyor_speed_mps": {"type": "number", "exclusiveMinimum": 0},
+        "item_pitch_m": {"type": "number", "exclusiveMinimum": 0},
+        "source_pallet_boxes": {"type": "integer", "minimum": 1},
+        "boxes_per_layer": {"type": "integer", "minimum": 1},
+        "finished_pallet_boxes": {"type": "integer", "minimum": 1}
+      }
+    },
+    "equipment": {
+      "type": "object",
+      "properties": {
+        "depalletizer_bpm": {"type": "number", "exclusiveMinimum": 0},
+        "depalletizer_pick_positions": {"type": "integer", "minimum": 1},
+        "palletizer_bpm": {"type": "number", "exclusiveMinimum": 0},
+        "order_slots_per_palletizer": {"type": "integer", "minimum": 1},
+        "empty_pallet_swap_s": {"type": "number", "minimum": 0}
+      }
+    },
+    "agv": {
+      "type": "object",
+      "properties": {
+        "count": {"type": "integer", "minimum": 1},
+        "speed_mps": {"type": "number", "exclusiveMinimum": 0},
+        "dock_seconds": {"type": "number", "minimum": 0},
+        "enable_finished_pickup": {"type": "boolean"},
+        "enable_prefetch": {"type": "boolean"}
+      }
+    },
+    "demand": {
+      "type": "object",
+      "properties": {
+        "total_boxes": {"type": "integer", "minimum": 1},
+        "target_pick_boxes": {"type": "integer", "minimum": 1},
+        "orders": {"type": "array"},
+        "sku_profiles": {"type": "object"}
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "value", "source"],
+        "properties": {
+          "key": {"type": "string"},
+          "value": {},
+          "source": {"type": "string", "enum": ["cad", "measured", "doc", "assumed"]},
+          "note": {"type": "string"}
+        }
+      }
+    }
+  }
+}

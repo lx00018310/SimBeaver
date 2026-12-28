@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.dev/spec/layout.schema.json",
+  "title": "CAD2Sim LayoutIR",
+  "type": "object",
+  "required": ["version", "drawing", "unit_m", "bounds", "zones", "stations", "conveyors", "road_network"],
+  "properties": {
+    "version": {"type": "string"},
+    "drawing": {"type": "string"},
+    "unit_m": {"type": "number", "exclusiveMinimum": 0},
+    "bounds": {
+      "type": "object",
+      "required": ["x_min", "x_max", "y_min", "y_max"],
+      "properties": {
+        "x_min": {"type": "number"},
+        "x_max": {"type": "number"},
+        "y_min": {"type": "number"},
+        "y_max": {"type": "number"}
+      }
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "x_min", "x_max", "y_min", "y_max"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "kind": {"type": "string"},
+          "x_min": {"type": "number"},
+          "x_max": {"type": "number"},
+          "y_min": {"type": "number"},
+          "y_max": {"type": "number"},
+          "color": {"type": "string"},
+          "capacity": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "stations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "x", "y"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "kind": {"type": "string"},
+          "group": {"type": "string"},
+          "entity": {"type": "string", "description": "Bound equipment drawing entity or confirmed annotation ID."},
+          "rack_entities": {"type": "array", "uniqueItems": true, "items": {"type": "string"}, "description": "Drawing IDs in the same order as racks."},
+          "x": {"type": "number"},
+          "y": {"type": "number"},
+          "width": {"type": "number"},
+          "height": {"type": "number"},
+          "slots": {"type": "integer", "minimum": 1},
+          "dock_node": {"type": "string"}
+        }
+      }
+    },
+    "conveyors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "start", "end"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "kind": {"type": "string"},
+          "entity": {"type": "string", "description": "Linework ID covering the conveyor segment."},
+          "start": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+          "end": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+          "width": {"type": "number"},
+          "length_m": {"type": "number", "minimum": 0},
+          "from_station": {"type": "string"},
+          "to_station": {"type": "string"}
+        }
+      }
+    },
+    "road_network": {
+      "type": "object",
+      "required": ["nodes", "edges"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "x", "y"],
+            "properties": {
+              "id": {"type": "string"},
+              "x": {"type": "number"},
+              "y": {"type": "number"},
+              "leaf": {"type": "boolean"},
+              "home": {"type": "boolean"}
+            }
+          }
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": {"type": "string"},
+              "to": {"type": "string"},
+              "bidirectional": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "plant_detail": {
+      "type": "object",
+      "description": "Optional 1:1 millimeter-precision CAD sub-mechanism geometry (AS/RS, shelves, buffers, vision portals, AGV lanes, columns, racks, depalletizers)."
+    },
+    "agv_home_nodes": {
+      "type": "array",
+      "items": {"type": "string"}
+    }
+  }
+}

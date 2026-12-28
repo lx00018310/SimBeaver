@@ -1,0 +1,28 @@
+name: palletizing-hub
+preset: logistics-palletizing
+active_profile: baseline
+strategy: palletizing-priority
+sources:
+- path: sources/layout_v1.dxf
+  plugin: cad-dxf
+  role: diff_base
+- path: sources/layout_v2.dxf
+  plugin: cad-dxf
+  role: primary
+- path: sources/plant_detail.json
+  plugin: preset-json
+  role: annotation
+  for_sha256: 88f15d4b301cc7bbc3cbe97cdcc96cfbf35086d76899e5c62f69513c9d5445a5
+- path: sources/process.md
+  plugin: doc-markdown
+  role: primary
+- path: sources/orders_sku.xlsx
+  plugin: doc-excel
+  role: primary
+plugins:
+  enabled: []
+  disabled: []
+  settings: {}
+reviewed_source: 9d7f9922573a22d2dd91465897b4958deeb41e76329fc9626d3e9d7344c4e429
+design:
+  unit_mm: 1

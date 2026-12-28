@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cad2sim:spec:check.schema.json",
+  "title": "CAD2Sim Independent Quality Check Result",
+  "type": "object",
+  "required": [
+    "check_id",
+    "version",
+    "group",
+    "status",
+    "severity",
+    "applicable_scope",
+    "required_evidence",
+    "expected",
+    "actual",
+    "violation_count"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "check_id": {"type": "string", "pattern": "^[A-Z][0-9]{2}[._a-z0-9-]*$"},
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "group": {
+      "type": "string",
+      "enum": ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["pass", "fail", "warn", "unverified", "not_applicable"]
+    },
+    "severity": {"type": "string", "enum": ["info", "warn", "error", "blocker"]},
+    "applicable_scope": {"type": "string", "minLength": 1},
+    "required_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "missing_evidence": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "expected": {},
+    "actual": {},
+    "violation_count": {"type": "integer", "minimum": 0},
+    "first_violation": {"type": ["object", "null"]},
+    "coverage": {
+      "type": "object",
+      "properties": {
+        "checked": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 0}
+      }
+    },
+    "retest_command": {"type": "string"},
+    "reason": {"type": "string"}
+  }
+}

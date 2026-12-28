@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="58" viewBox="0 0 540 58" role="img" aria-label="CAD2Sim badges: version 0.1.0, Python 3.10+, Node 20+, 57 MCP Tools, MIT License, Windows, macOS, Linux, stdio MCP">
+  <style>
+    .t { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 11px; font-weight: 600; fill: #ffffff; text-anchor: middle; }
+    .td { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 11px; font-weight: 600; fill: #182a3a; text-anchor: middle; }
+  </style>
+  <!-- Row 1: version, python, node, tools, license -->
+  <g transform="translate(22, 2)">
+    <rect x="0" y="0" width="52" height="22" rx="4" fill="#475569"/><rect x="48" y="0" width="40" height="22" rx="4" fill="#08776c"/><rect x="48" y="0" width="6" height="22" fill="#08776c"/>
+    <text x="24" y="15" class="t">release</text><text x="68" y="15" class="t">v0.1.0</text>
+  </g>
+  <g transform="translate(116, 2)">
+    <rect x="0" y="0" width="50" height="22" rx="4" fill="#475569"/><rect x="46" y="0" width="44" height="22" rx="4" fill="#3776ab"/><rect x="46" y="0" width="6" height="22" fill="#3776ab"/>
+    <text x="23" y="15" class="t">python</text><text x="68" y="15" class="t">3.10+</text>
+  </g>
+  <g transform="translate(212, 2)">
+    <rect x="0" y="0" width="42" height="22" rx="4" fill="#475569"/><rect x="38" y="0" width="34" height="22" rx="4" fill="#2e8555"/><rect x="38" y="0" width="6" height="22" fill="#2e8555"/>
+    <text x="19" y="15" class="t">node</text><text x="55" y="15" class="t">20+</text>
+  </g>
+  <g transform="translate(290, 2)">
+    <rect x="0" y="0" width="40" height="22" rx="4" fill="#475569"/><rect x="36" y="0" width="64" height="22" rx="4" fill="#1062cd"/><rect x="36" y="0" width="6" height="22" fill="#1062cd"/>
+    <text x="18" y="15" class="t">MCP</text><text x="68" y="15" class="t">57 tools</text>
+  </g>
+  <g transform="translate(396, 2)">
+    <rect x="0" y="0" width="52" height="22" rx="4" fill="#475569"/><rect x="48" y="0" width="34" height="22" rx="4" fill="#182a3a"/><rect x="48" y="0" width="6" height="22" fill="#182a3a"/>
+    <text x="24" y="15" class="t">license</text><text x="65" y="15" class="t">MIT</text>
+  </g>
+  <!-- Row 2: platforms & interfaces -->
+  <g transform="translate(96, 32)">
+    <rect x="0" y="0" width="76" height="22" rx="4" fill="#0078d6"/>
+    <text x="38" y="15" class="t">Windows</text>
+  </g>
+  <g transform="translate(178, 32)">
+    <rect x="0" y="0" width="68" height="22" rx="4" fill="#111827"/>
+    <text x="34" y="15" class="t">macOS</text>
+  </g>
+  <g transform="translate(252, 32)">
+    <rect x="0" y="0" width="60" height="22" rx="4" fill="#eab308"/>
+    <text x="30" y="15" class="td">Linux</text>
+  </g>
+  <g transform="translate(318, 32)">
+    <rect x="0" y="0" width="104" height="22" rx="4" fill="#08776c"/>
+    <text x="52" y="15" class="t">CLI + stdio MCP</text>
+  </g>
+</svg>

@@ -1,0 +1,16 @@
+# Cloud-only development workflow specification (not tracked in remote repo)
+CLOUD_DEV_WORKFLOW.md
+__pycache__/
+*.py[cod]
+*.egg-info/
+.cad2sim/
+.pytest_cache/
+dist/
+build/
+
+node_modules/
+.venv/
+
+# 仓内所有生成的仿真项目均放入 workspaces/，不纳入版本控制
+workspaces/*
+!workspaces/.gitkeep
