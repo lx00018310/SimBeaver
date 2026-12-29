@@ -296,8 +296,10 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "experiments_and_optimization",
         "title_zh": "冻结实验管理与多方案自动寻优",
-        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。",
+        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。",
         "tools": (
+            "list_strategies",
+            "validate_strategy",
             "create_experiment",
             "propose_candidates",
             "run_experiment",
@@ -1484,6 +1486,57 @@ class ToolCatalog:
 
         self.register(
             {
+                "tool_id": "list_strategies",
+                "version": "1.0.0",
+                "provider": "cad2sim.plugins",
+                "kind": "standard",
+                "title_zh": "列出可用调度策略与决策钩子能力矩阵",
+                "description_zh": "只读列出内置策略与当前工程私有扩展策略的版本、支持引擎、支持决策钩子、参数契约与代码摘要。",
+                "scope": "workspace",
+                "side_effect": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "engine_mode": {"type": "string"},
+                        "hook": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_list_strategies,
+        )
+
+        self.register(
+            {
+                "tool_id": "validate_strategy",
+                "version": "1.0.0",
+                "provider": "cad2sim.plugins",
+                "kind": "check",
+                "title_zh": "校验调度策略声明与拓扑适用性",
+                "description_zh": "按工程当前确认拓扑或指定 engine_mode 只读校验策略 ID、参数契约与决策钩子支持矩阵，不注册且不执行任意代码。",
+                "scope": "workspace",
+                "side_effect": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["strategy"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "strategy": {"type": "string", "minLength": 1},
+                        "strategy_params": {"type": "object"},
+                        "rule_overrides": {"type": "object"},
+                        "engine_mode": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_validate_strategy,
+        )
+
+        self.register(
+            {
                 "tool_id": "create_experiment",
                 "version": "1.0.0",
                 "provider": "cad2sim.core",
@@ -2293,6 +2346,139 @@ class ToolCatalog:
             diag,
             run_id=trace.get("run_id"),
             effective_revision=trace.get("model_revision"),
+        )
+
+    def _handle_list_strategies(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.strategies.policies import (
+            ALL_HOOKS,
+            ENGINE_HOOK_MATRIX,
+            list_all_strategies,
+        )
+
+        hub = None
+        if ctx.get("hub") is not None or (ctx.get("pm") is not None and (args.get("project_id") or ctx.get("project_id"))):
+            hub = self._resolve_hub(args, ctx)
+
+        class _StubHub:
+            def __init__(self, reg):
+                self.registry = reg
+
+        items = list_all_strategies(hub if hub is not None else _StubHub(self.registry))
+        em = args.get("engine_mode")
+        hk = args.get("hook")
+        if em:
+            items = [it for it in items if em in (it.get("supported_engines") or [])]
+        if hk:
+            items = [it for it in items if hk in (it.get("supported_hooks") or [])]
+        return ok_response(
+            f"共 {len(items)} 个可用调度策略",
+            {
+                "strategies": items,
+                "hooks": list(ALL_HOOKS),
+                "engine_hook_matrix": ENGINE_HOOK_MATRIX,
+            },
+        )
+
+    def _handle_validate_strategy(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.strategies.policies import (
+            ENGINE_HOOK_MATRIX,
+            StrategyViolationError,
+            check_rule_hook_support,
+            infer_engine_mode,
+            resolve_strategy_instance,
+            strategy_code_digest,
+        )
+
+        hub = None
+        if ctx.get("hub") is not None or (ctx.get("pm") is not None and (args.get("project_id") or ctx.get("project_id"))):
+            hub = self._resolve_hub(args, ctx)
+
+        class _StubHub:
+            def __init__(self, reg):
+                self.registry = reg
+
+        eff_hub = hub if hub is not None else _StubHub(self.registry)
+        strategy_id = args["strategy"]
+        strategy_params = dict(args.get("strategy_params") or {})
+        rule_overrides = dict(args.get("rule_overrides") or {})
+
+        # Resolve topology process/layout
+        if hub is not None and hub.ws.read_ir("process"):
+            layout = hub.ws.read_ir("layout") or {}
+            process = dict(hub.ws.read_ir("process") or {})
+            params = hub.ws.resolve_params()
+            mode = args.get("engine_mode") or infer_engine_mode(process)
+        else:
+            mode = args.get("engine_mode") or "dual_line_shipping"
+            if mode not in ENGINE_HOOK_MATRIX:
+                return error_response("failed", f"未知引擎模式: {mode}", "invalid_engine_mode")
+            layout = {}
+            params = {}
+            if mode == "dual_line_shipping":
+                process = {"rules": {"scheduler": "dual_line", "loading_fleet": 2}}
+            elif mode == "dual_line":
+                process = {"rules": {"scheduler": "dual_line"}}
+            else:
+                process = {"mode": mode, "rules": {}}
+        if rule_overrides:
+            process = dict(process)
+            process["rules"] = dict(process.get("rules") or {}, **rule_overrides)
+
+        # Schema check if registered builtin plugin
+        st = self.registry.plugin_status(strategy_id)
+        if st["status"] == "ready":
+            cls = self.registry._plugins[strategy_id]
+            if cls.manifest.kind != "strategy":
+                return error_response("failed", f"插件 {strategy_id} 不是策略插件", "not_a_strategy")
+            if strategy_params and cls.manifest.settings_schema:
+                try:
+                    jsonschema.validate(instance=strategy_params, schema=cls.manifest.settings_schema)
+                except jsonschema.ValidationError as exc:
+                    return error_response(
+                        "failed",
+                        f"策略参数不合法: {exc.message}",
+                        "invalid_strategy_params",
+                        data={"valid": False, "strategy": strategy_id, "engine_mode": mode},
+                    )
+        try:
+            inst = resolve_strategy_instance(eff_hub, strategy_id, strategy_params, process=process)
+        except StrategyViolationError as exc:
+            return error_response(
+                "failed",
+                str(exc),
+                "strategy_not_found",
+                data={"valid": False, "strategy": strategy_id, "engine_mode": mode},
+            )
+
+        rule_ok, rule_reason = check_rule_hook_support(process)
+        if not rule_ok:
+            return error_response(
+                "unsupported",
+                rule_reason,
+                "unsupported_hook",
+                data={"valid": False, "supported": False, "strategy": strategy_id, "engine_mode": mode, "reason": rule_reason},
+            )
+        if hasattr(inst, "check_support"):
+            ok_s, s_reason = inst.check_support(layout, process, params)
+            if not ok_s:
+                return error_response(
+                    "unsupported",
+                    s_reason,
+                    "unsupported_strategy_hook",
+                    data={"valid": False, "supported": False, "strategy": strategy_id, "engine_mode": mode, "reason": s_reason},
+                )
+        return ok_response(
+            f"策略 {strategy_id} 在拓扑 {mode} 下校验通过",
+            {
+                "valid": True,
+                "supported": True,
+                "strategy": strategy_id,
+                "version": inst.manifest.version,
+                "code_digest": strategy_code_digest(inst),
+                "engine_mode": mode,
+                "hook_support": ENGINE_HOOK_MATRIX.get(mode, {}),
+                "effective_hook_policies": inst.get_hook_policies() if hasattr(inst, "get_hook_policies") else {},
+            },
         )
 
     def _handle_create_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:

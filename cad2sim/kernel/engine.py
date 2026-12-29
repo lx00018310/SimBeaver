@@ -15,10 +15,12 @@ from cad2sim.kernel.topology import check_params, compile_routes, require
 
 
 class Fleet:
-    def __init__(self, layout, topology, cfg, speed_factor):
+    def __init__(self, layout, topology, cfg, speed_factor, *, dispatch_policy="default", hook_recorder=None):
         self.router = DirectedRoadRouter(layout)
         self.speed = cfg["speed_mps"] * speed_factor
         self.dock = cfg["dock_seconds"]
+        self.dispatch_policy = str(dispatch_policy or "default")
+        self.hook_recorder = hook_recorder
         homes = self.router.home_nodes or [topology["origin"]]
         self.vehicles = [
             dict(id=f"AGV-{i + 1}", home=homes[i % len(homes)], trips=[]) for i in range(cfg["count"])
@@ -30,7 +32,38 @@ class Fleet:
             last = vehicle["trips"][-1] if vehicle["trips"] else None
             return last["end"] if last else 0, last["loaded"][-1] if last else vehicle["home"]
 
-        vehicle = min(self.vehicles, key=lambda v: available(v)[0])
+        default_vehicle = min(self.vehicles, key=lambda v: available(v)[0])
+        if self.dispatch_policy == "nearest_reachable":
+            vehicle = min(
+                self.vehicles,
+                key=lambda v: (
+                    max(available(v)[0], request) > request,
+                    self.router.distance_m(available(v)[1], start),
+                    available(v)[0],
+                    v["id"],
+                ),
+            )
+            reason = "nearest_reachable"
+        elif self.dispatch_policy == "earliest_completion":
+            def _est_end(v):
+                free, loc = available(v)
+                _, app_m = self.router.route(loc, start)
+                _, load_m = self.router.route(start, end)
+                return (max(free, request) + (app_m + load_m) / self.speed + 2 * self.dock, v["id"])
+            vehicle = min(self.vehicles, key=_est_end)
+            reason = "earliest_completion"
+        else:
+            vehicle = default_vehicle
+            reason = "default"
+        if self.hook_recorder is not None and len(self.vehicles) > 1:
+            self.hook_recorder.record(
+                "agv_dispatch",
+                time_s=request,
+                default_choice=default_vehicle["id"],
+                chosen=vehicle["id"],
+                reason=reason,
+                feasible_count=len(self.vehicles),
+            )
         free, location = available(vehicle)
         empty, approach_m = self.router.route(location, start)
         loaded, loaded_m = self.router.route(start, end)
@@ -52,7 +85,9 @@ class Fleet:
         return vehicle["trips"][-1]
 
 
-def _orders(demand, strategy, batch_size, topology):
+def _orders(demand, strategy, batch_size, topology, *, hook_recorder=None):
+    from cad2sim.plugins.strategies.policies import StrategyViolationError, verify_order_permutation
+
     rows = [o for o in demand.get("orders", []) if o.get("flow", "pick") == "pick"]
     if not rows:
         n = demand["target_pick_boxes"]
@@ -60,8 +95,25 @@ def _orders(demand, strategy, batch_size, topology):
             dict(order_id=f"计划-{i // batch_size + 1}", sku="未分品项", boxes=min(n - i, batch_size))
             for i in range(0, n, batch_size)
         ]
-    ranked = strategy.rank_orders(rows, {"routes": topology["routes"]})
-    return sorted(ranked, key=lambda o: o.get("release_minute", 0))
+    default_order = sorted(rows, key=lambda o: (o.get("release_minute", 0), o.get("order_id", "")))
+    try:
+        ranked = strategy.rank_orders([dict(r) for r in rows], {"routes": list(topology["routes"])})
+    except StrategyViolationError:
+        raise
+    except Exception as exc:
+        raise StrategyViolationError(f"rank_orders 执行异常: {exc}") from exc
+    ranked = verify_order_permutation(rows, ranked)
+    final_rows = sorted(ranked, key=lambda o: o.get("release_minute", 0))
+    if hook_recorder is not None and len(rows) > 1:
+        hook_recorder.record(
+            "admission",
+            time_s=0.0,
+            default_choice=[r["order_id"] for r in default_order[:5]],
+            chosen=[r["order_id"] for r in final_rows[:5]],
+            reason=f"rank_orders:{strategy.manifest.id}",
+            feasible_count=len(rows),
+        )
+    return final_rows
 
 
 def _loads(rows, physical, demand, parallel=1):
@@ -193,12 +245,30 @@ def _schedule_line(rows, topology, params, fleet, caps, factor, strategy, shift)
             heappush(pending, (time, d, slot, batch, index))
             continue
         if order not in assignments and len(candidates) > 1:
+            from cad2sim.plugins.strategies.policies import StrategyViolationError
+
             states = []
             for t, _, _, pid, _ in candidates:
-                state = pals[pid]
+                state = dict(pals[pid])
                 state["queue_boxes"] = max(0, round((t - time) / pal_s))
                 states.append(state)
-            chosen = strategy.choose_palletizer(row["sku"], states, {"t": time})
+            valid_pids = {s["id"] for s in states}
+            default_pid = min(states, key=lambda s: (s["queue_boxes"], s["id"]))["id"]
+            try:
+                chosen = strategy.choose_palletizer(row["sku"], states, {"t": time})
+            except Exception as exc:
+                raise StrategyViolationError(f"choose_palletizer 执行异常: {exc}") from exc
+            if chosen not in valid_pids:
+                raise StrategyViolationError(f"choose_palletizer 返回非法设备编号: {chosen!r}")
+            if getattr(fleet, "hook_recorder", None) is not None:
+                fleet.hook_recorder.record(
+                    "palletizer",
+                    time_s=time,
+                    default_choice=default_pid,
+                    chosen=chosen,
+                    reason=f"choose_palletizer:{strategy.manifest.id}",
+                    feasible_count=len(states),
+                )
             candidates = [c for c in candidates if c[3] == chosen]
         start, release, i, pal, rack = min(candidates)
         if release - depal_s > time + 1e-8:
@@ -246,8 +316,18 @@ def run_simulation(
     seed = params.get("seed", 0)
     factor = Random(seed).triangular(1 - service_noise, 1 + service_noise, 1) if service_noise else 1
     phy = params["physical"]
+    from cad2sim.plugins.strategies.policies import HookRecorder, check_rule_hook_support
+
     rules = process.get("rules", {})
+    ok_rule, unsup_msg = check_rule_hook_support(process)
+    if not ok_rule:
+        raise ValueError(unsup_msg)
+    if hasattr(strategy, "check_support"):
+        ok_strat, strat_msg = strategy.check_support(layout, process, params)
+        if not ok_strat:
+            raise ValueError(strat_msg)
     dual = rules.get("scheduler") == "dual_line"
+    non_dual_rec = None if dual else HookRecorder(mode)
     if not dual:
         if strategy.manifest.id == "continuous":
             raise ValueError("拆垛连续优先仅适用于双线调度")
@@ -256,9 +336,19 @@ def run_simulation(
             strategy,
             phy.get("finished_pallet_boxes", params["demand"].get("target_pick_boxes")),
             topology,
+            hook_recorder=non_dual_rec,
         )
     caps = compute_conveyor_capacities(layout, phy["item_pitch_m"]) if mode != "agv" else {}
-    fleet = None if mode == "conveyor" or dual else Fleet(layout, topology, params["agv"], factor)
+    agv_pol = rules.get("agv_dispatch_policy") or (
+        strategy.get_hook_policies().get("agv_dispatch_policy", "default")
+        if hasattr(strategy, "get_hook_policies")
+        else "default"
+    )
+    fleet = (
+        None
+        if mode == "conveyor" or dual
+        else Fleet(layout, topology, params["agv"], factor, dispatch_policy=agv_pol, hook_recorder=non_dual_rec)
+    )
     moves, racks = [], []
     depal_s = pal_s = 0
     dispatch = {}
@@ -266,7 +356,7 @@ def run_simulation(
         from cad2sim.kernel.dispatch import schedule
 
         rows, moves, racks, vehicles, dispatch = schedule(
-            layout, params, rules, topology, strategy.manifest.id, service_noise
+            layout, params, rules, topology, strategy.manifest.id, service_noise, strategy_obj=strategy
         )
         depal_s = 60 / params["equipment"]["depalletizer_bpm"]
         pal_s = 60 / params["equipment"]["palletizer_bpm"]
@@ -391,6 +481,7 @@ def run_simulation(
         duration_s=duration,
         replay_s=max(duration, done[-1], dispatch["all_orders_finish_seconds"]) if dual else duration,
         dispatch=dispatch,
+        hook_stats=dispatch.get("hook_stats") if dual else (non_dual_rec.summary() if non_dual_rec else {}),
         kpis=kpis,
         conveyor_capacities=caps,
         frames=frames,

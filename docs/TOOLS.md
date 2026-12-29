@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **72** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **74** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -15,7 +15,7 @@
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
-| 10 | **冻结实验管理与多方案自动寻优** | 6 | 冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。 |
+| 10 | **冻结实验管理与多方案自动寻优** | 8 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。 |
 | 11 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
@@ -135,12 +135,14 @@
 | `explain_wait` | 解释物件或资源等待原因 | `run` | `read_only` | `target_id` | 可用 | 基于运行事件流分析阻塞、缺料、故障、等空托或互斥段等待，严格区分事件实证与推测线索。 |
 | `inspect_issue` | 定位运行首个异常与上下文事件 | `run` | `read_only` | `checks_report` | 可用 | 按运行事件与检查结论定位首个异常对象、发生时刻与前后上下文事件。 |
 
-## 10. 冻结实验管理与多方案自动寻优（6）
+## 10. 冻结实验管理与多方案自动寻优（8）
 
-> **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。
+> **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
+| `list_strategies` | 列出可用调度策略与决策钩子能力矩阵 | `workspace` | `read_only` | — | 可用 | 只读列出内置策略与当前工程私有扩展策略的版本、支持引擎、支持决策钩子、参数契约与代码摘要。 |
+| `validate_strategy` | 校验调度策略声明与拓扑适用性 | `workspace` | `read_only` | `strategy` | 可用 | 按工程当前确认拓扑或指定 engine_mode 只读校验策略 ID、参数契约与决策钩子支持矩阵，不注册且不执行任意代码。 |
 | `create_experiment` | 创建冻结对照实验 | `revision` | `write_draft` | — | 可用 | 冻结当前已确认工程版本、工况、需求台账与输入快照，创建隔离的私有实验台账，不修改正式设计或主交付物。 |
 | `propose_candidates` | 提案并校验实验候选方案 | `project` | `write_draft` | `experiment_id`, `proposals` | 可用 | 按固定资源层（A）与获准资源层（B）校验候选方案、按规范配置去重并记录拒绝理由，不执行仿真且不修改确认设计。 |
 | `run_experiment` | 在预算内隔离执行实验候选 | `project` | `simulate` | `experiment_id` | 可用 | 以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。 |

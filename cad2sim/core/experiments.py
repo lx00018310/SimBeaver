@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import jsonschema
+
 from cad2sim import __version__
 from cad2sim.core import model
 from cad2sim.core.ir import deep_merge
@@ -434,6 +436,11 @@ def validate_candidate_proposal(
         cls = hub.registry._plugins[strategy_id]
         if cls.manifest.kind != "strategy":
             return False, f"插件 {strategy_id} 不是策略插件", {}
+        if strategy_params and cls.manifest.settings_schema:
+            try:
+                jsonschema.validate(instance=strategy_params, schema=cls.manifest.settings_schema)
+            except jsonschema.ValidationError as exc:
+                return False, f"策略参数不符合契约（{strategy_id}）: {exc.message}", {}
         strat_version = cls.manifest.version
         strat_digest = model.digest([cls.manifest.to_dict(), strategy_params])
 
@@ -1043,7 +1050,40 @@ def execute_single_attempt_pure(
             snapshot, spec, candidate, scenario_id, seed
         )
         # Resolve strategy (builtin or controlled experiment strategy)
-        from cad2sim.plugins.strategies.policies import resolve_strategy_instance
+        from cad2sim.plugins.strategies.policies import (
+            check_rule_hook_support,
+            resolve_strategy_instance,
+        )
+
+        rule_ok, rule_unsup = check_rule_hook_support(process)
+        if not rule_ok:
+            wall = round(time.perf_counter() - t0, 4)
+            return (
+                {
+                    "attempt_id": attempt_id,
+                    "candidate_id": candidate["candidate_id"],
+                    "scenario_id": scenario_id,
+                    "seed": int(seed),
+                    "run_id": None,
+                    "status": "unsupported",
+                    "wall_seconds": wall,
+                    "internal_solves": 0,
+                    "trace_digest": None,
+                    "audit_ref": None,
+                    "physically_valid": None,
+                    "business_feasible": None,
+                    "evidence_sufficient": None,
+                    "metrics": {},
+                    "hook_stats": {},
+                    "error": rule_unsup,
+                    "retry_of": retry_of,
+                    "started_at": started_at,
+                    "finished_at": _now_iso(),
+                },
+                None,
+                None,
+                None,
+            )
 
         strat_obj = resolve_strategy_instance(
             hub,
@@ -1471,6 +1511,8 @@ def run_experiment_queue(
         if not stop_reason and queue:
             # Cap queue to remaining candidate budget
             rem_cands = max(0, int(budget["max_candidates"]) - int(state["budget_used"]["candidates_evaluated"]))
+            if len(queue) > rem_cands:
+                stop_reason = "budget_exhausted"
             batch_cids = queue[:rem_cands]
             all_tasks: list[tuple[str, dict[str, Any], str, int]] = []
             for cid in batch_cids:
@@ -1479,6 +1521,8 @@ def run_experiment_queue(
                     all_tasks.append((cid, cand, sc_id, sd))
 
             rem_solves = max(0, int(budget["max_solves"]) - int(state["budget_used"]["solves"]))
+            if len(all_tasks) > rem_solves:
+                stop_reason = "budget_exhausted"
             all_tasks = all_tasks[:rem_solves]
             if all_tasks:
                 per_timeout = float(budget.get("per_attempt_timeout_s", 300.0))
@@ -1689,8 +1733,21 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
                     requeued.append(cid)
                 continue
             try:
-                ws.read_json(tr_p)
+                tr_loaded = ws.read_json(tr_p)
                 ws.read_json(aud_p)
+                expected_td = att.get("trace_digest")
+                if expected_td:
+                    actual_td = model.digest(
+                        {
+                            "run_id": tr_loaded.get("run_id"),
+                            "kpis": tr_loaded.get("kpis"),
+                            "duration_s": tr_loaded.get("duration_s"),
+                            "replay_s": tr_loaded.get("replay_s"),
+                            "movements_len": len(tr_loaded.get("movements") or []),
+                        }
+                    )
+                    if actual_td != expected_td:
+                        raise ValueError("trace_digest mismatch")
             except Exception:
                 # Isolate corrupted files
                 q_dir = edir / "artifacts" / "quarantine"

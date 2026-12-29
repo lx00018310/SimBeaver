@@ -90,7 +90,40 @@ class MiddlewarePlugin(BasePlugin):
 
 
 class StrategyPlugin(BasePlugin):
-    """Pluggable scheduling/routing policy consumed by the DES kernel."""
+    """Pluggable scheduling/routing policy consumed by the DES kernel.
+
+    All hooks receive read-only state snapshots and feasible candidate lists; the kernel
+    validates returned choices and enforces physical constraints, clocks, and conservation.
+    """
+
+    supported_engines: tuple[str, ...] = ("dual_line_shipping", "dual_line", "palletizing", "conveyor", "agv")
+    supported_hooks: tuple[str, ...] = ("admission", "palletizer")
+    deterministic: bool = True
+    failure_behavior: str = "fail_attempt_no_fallback"
+
+    @classmethod
+    def strategy_capabilities(cls) -> dict[str, Any]:
+        return {
+            "id": cls.manifest.id,
+            "name": cls.manifest.name,
+            "version": cls.manifest.version,
+            "supported_engines": list(cls.supported_engines),
+            "supported_hooks": list(cls.supported_hooks),
+            "parameters_schema": dict(cls.manifest.settings_schema or {}),
+            "deterministic": bool(cls.deterministic),
+            "failure_behavior": cls.failure_behavior,
+            "builtin": bool(cls.manifest.builtin),
+            "trusted": bool(cls.manifest.trusted),
+        }
+
+    def check_support(
+        self,
+        layout: dict[str, Any],
+        process: dict[str, Any],
+        params: dict[str, Any],
+    ) -> tuple[bool, str]:
+        """Explicitly declare whether this strategy supports the given scenario/topology."""
+        return True, ""
 
     def rank_orders(self, orders: list[dict[str, Any]], context: dict[str, Any]) -> list[dict[str, Any]]:
         return list(orders)
@@ -102,6 +135,10 @@ class StrategyPlugin(BasePlugin):
         context: dict[str, Any],
     ) -> str | None:
         return palletizers[0]["id"] if palletizers else None
+
+    def get_hook_policies(self) -> dict[str, Any]:
+        """Return optional declarative decision policies for dual-line & AGV hooks."""
+        return {}
 
 
 class OutputPlugin(BasePlugin):

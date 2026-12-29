@@ -81,7 +81,9 @@ EXPECTED_64_TOOLS = {
     "trace_load",
     "explain_wait",
     "inspect_issue",
-    # 10. 冻结实验管理与多方案自动寻优 (6)
+    # 10. 冻结实验管理与多方案自动寻优 (8)
+    "list_strategies",
+    "validate_strategy",
     "create_experiment",
     "propose_candidates",
     "run_experiment",

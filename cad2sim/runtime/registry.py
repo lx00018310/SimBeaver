@@ -261,6 +261,7 @@ def create_default_registry() -> PluginRegistry:
     from cad2sim.plugins.outputs.web_25d import Web25dPlugin
     from cad2sim.plugins.strategies.fifo_default import ContinuousStrategy, FifoDefaultStrategy
     from cad2sim.plugins.strategies.palletizing_priority import PalletizingPriorityStrategy
+    from cad2sim.plugins.strategies.policies import CompositePolicyStrategy
 
     reg = PluginRegistry()
     for cls in (
@@ -275,6 +276,7 @@ def create_default_registry() -> PluginRegistry:
         FifoDefaultStrategy,
         ContinuousStrategy,
         PalletizingPriorityStrategy,
+        CompositePolicyStrategy,
         NativeEnginePlugin,
         OpenFlow3DEnginePlugin,
         Web25dPlugin,

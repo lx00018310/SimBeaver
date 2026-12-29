@@ -132,6 +132,8 @@ def _main(argv: list[str] | None = None) -> int:
             "list_plugins",
             "engine_capabilities",
             "list_checks",
+            "list_strategies",
+            "validate_strategy",
             "list_capabilities",
             "list_recipes",
         }

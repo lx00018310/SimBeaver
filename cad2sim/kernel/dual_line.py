@@ -138,6 +138,10 @@ class AGVFleet:
         service_factor=1.0,
         fixed_times=None,
         on_idle=None,
+        dispatch_policy="default",
+        aging_scale_s=30.0,
+        hook_recorder=None,
+        custom_agv_fn=None,
     ):
         self.clock = clock
         self.capacity = capacity
@@ -148,6 +152,10 @@ class AGVFleet:
         self.service_factor = service_factor
         self.fixed_times = dict(fixed_times or {})
         self.on_idle = on_idle
+        self.dispatch_policy = str(dispatch_policy or "default")
+        self.aging_scale_s = float(aging_scale_s or 30.0)
+        self.hook_recorder = hook_recorder
+        self.custom_agv_fn = custom_agv_fn
         self.ports = None
         self.log = [[] for _ in range(capacity)]
         self.units = [
@@ -210,11 +218,80 @@ class AGVFleet:
 
     def dispatch_tasks(self):
         while self.queue and self.busy < self.capacity:
-            _, _, entered, task = heapq.heappop(self.queue)
-            trip, pickup_node, dropoff_node, complete, args, on_picked, carrying = task
             idle_units = [u for u in self.units if not u.busy]
-            unit = min(idle_units, key=lambda u: (self.router.distance_m(u.node, pickup_node), u.index))
             now = self.clock.now
+            if self.dispatch_policy == "default" and self.custom_agv_fn is None:
+                _, _, entered, task = heapq.heappop(self.queue)
+                trip, pickup_node, dropoff_node, complete, args, on_picked, carrying = task
+                unit = min(idle_units, key=lambda u: (self.router.distance_m(u.node, pickup_node), u.index))
+                if self.hook_recorder is not None and (self.queue or len(idle_units) > 1):
+                    self.hook_recorder.record(
+                        "agv_dispatch",
+                        time_s=now,
+                        default_choice=(trip, unit.agv_id),
+                        chosen=(trip, unit.agv_id),
+                        reason="default",
+                        feasible_count=(len(self.queue) + 1) * len(idle_units),
+                    )
+            else:
+                from cad2sim.plugins.strategies.policies import select_agv_dispatch
+
+                ordered_q = sorted(self.queue, key=lambda item: (item[0], item[1]))
+                queued_snaps = []
+                for prio, seq, ent, t_obj in ordered_q:
+                    t_trip, t_pick, t_drop, _, _, _, t_carry = t_obj
+                    dists = [self.router.distance_m(u.node, t_pick) for u in idle_units]
+                    est_fin = []
+                    for u in idle_units:
+                        _, _, d_s, dp_s, l_s, dd_s = self._trip_timings(t_trip, u.node, t_pick, t_drop)
+                        pw = max(0.0, self.ports.get(t_pick, 0.0) - (now + d_s)) if (self.ports is not None and t_pick == "asrs_out") else 0.0
+                        arr = now + d_s + dp_s + pw + l_s
+                        dw = max(0.0, self.ports.get(t_drop, 0.0) - arr) if (self.ports is not None and t_drop.startswith("loading:")) else 0.0
+                        est_fin.append(now + d_s + dp_s + pw + l_s + dd_s + dw)
+                    queued_snaps.append(
+                        {
+                            "priority": prio,
+                            "seq": seq,
+                            "trip": t_trip,
+                            "pickup": t_pick,
+                            "dropoff": t_drop,
+                            "wait_s": max(0.0, now - ent),
+                            "boxes": (t_carry or {}).get("boxes", 0),
+                            "distances_m": dists,
+                            "est_finish_s": est_fin,
+                        }
+                    )
+                unit_snaps = [
+                    {"unit_index": u.index, "agv_id": u.agv_id, "node": u.node}
+                    for u in idle_units
+                ]
+                def_u_idx = min(
+                    range(len(idle_units)),
+                    key=lambda j: (queued_snaps[0]["distances_m"][j], idle_units[j].index),
+                )
+                (chosen_t_idx, chosen_u_idx), reason = select_agv_dispatch(
+                    self.dispatch_policy,
+                    queued_snaps,
+                    unit_snaps,
+                    (0, def_u_idx),
+                    aging_scale_s=self.aging_scale_s,
+                    custom_fn=self.custom_agv_fn,
+                )
+                chosen_item = ordered_q[chosen_t_idx]
+                self.queue.remove(chosen_item)
+                heapq.heapify(self.queue)
+                _, _, entered, task = chosen_item
+                trip, pickup_node, dropoff_node, complete, args, on_picked, carrying = task
+                unit = idle_units[chosen_u_idx]
+                if self.hook_recorder is not None and (len(ordered_q) > 1 or len(idle_units) > 1):
+                    self.hook_recorder.record(
+                        "agv_dispatch",
+                        time_s=now,
+                        default_choice=(queued_snaps[0]["trip"], idle_units[def_u_idx].agv_id),
+                        chosen=(trip, unit.agv_id),
+                        reason=reason,
+                        feasible_count=len(ordered_q) * len(idle_units),
+                    )
             self.wait_seconds += now - entered
             deadhead_path, loaded_path, deadhead_s, dock_pick_s, loaded_s, dock_drop_s = self._trip_timings(
                 trip, unit.node, pickup_node, dropoff_node
@@ -554,9 +631,26 @@ class Robot:
 
 class LineSimulation:
     def __init__(
-        self, config, orders, plant, rng=None, *, batches=None, algorithm="default", spread_by_batch=None
+        self,
+        config,
+        orders,
+        plant,
+        rng=None,
+        *,
+        batches=None,
+        algorithm="default",
+        spread_by_batch=None,
+        hook_recorder=None,
+        custom_hooks=None,
     ):
         self.config = config
+        self.hook_recorder = hook_recorder
+        self.custom_hooks = dict(custom_hooks or {})
+        self.admission_policy = str(config.get("admission_policy", "default"))
+        self.sku_policy = str(config.get("sku_policy", "default"))
+        self.palletizer_policy = str(config.get("palletizer_policy", "default"))
+        self.agv_dispatch_policy = str(config.get("agv_dispatch_policy", "default"))
+        self.agv_aging_scale_s = float(config.get("agv_aging_scale_s", 30.0))
         if algorithm not in ORDER_ALGORITHMS:
             raise ValueError("未知组单算法")
         self.algorithm = algorithm
@@ -617,6 +711,10 @@ class LineSimulation:
                 "wip_return": self.agv_time["source_return"],
             },
             on_idle=self.on_agv_idle,
+            dispatch_policy=self.agv_dispatch_policy,
+            aging_scale_s=self.agv_aging_scale_s,
+            hook_recorder=self.hook_recorder,
+            custom_agv_fn=self.custom_hooks.get("agv_dispatch"),
         )
         # Layer removal is intermittent. The staging belt accepts the instantaneous
         # carton burst at its physical pitch/speed, not the average depalletizing rate.
@@ -716,8 +814,18 @@ class LineSimulation:
             self.agv.ports = ports
             offset = self.agv.capacity
             for name in ("loading", "direct"):
-                fleet = AGVFleet(self.clock, config[name + "_fleet"], self.router,
-                                 config["agv_speed_mps"], config["agv_dock_seconds"], service_factor=agv_factor)
+                fleet = AGVFleet(
+                    self.clock,
+                    config[name + "_fleet"],
+                    self.router,
+                    config["agv_speed_mps"],
+                    config["agv_dock_seconds"],
+                    service_factor=agv_factor,
+                    dispatch_policy=self.agv_dispatch_policy,
+                    aging_scale_s=self.agv_aging_scale_s,
+                    hook_recorder=self.hook_recorder,
+                    custom_agv_fn=self.custom_hooks.get("agv_dispatch"),
+                )
                 fleet.ports = ports
                 for u in fleet.units:
                     u.agv_id = f"AGV-{offset + 1}"
@@ -995,7 +1103,7 @@ class LineSimulation:
             return False
         fed_skus = self.active_skus() | {sku for lane in self.lanes for sku in lane.draining}
         no_new_orders = (
-            (self.shipping and not self.shipping.free)
+            (self.shipping and not self.shipping.delayed and not self.shipping.free)
             or (not self.orders)
             or (self.batches and self.batch_remaining <= 0)
             or (self.orders[0].release_second > self.clock.now)
@@ -1083,16 +1191,90 @@ class LineSimulation:
 
     def choose_admission(self, candidates, free):
         loads = [0] * len(self.robots)
+        robot_skus = [set() for _ in self.robots]
         for assignment in self.slots.values():
             loads[assignment.robot_index] += assignment.order.boxes - assignment.packed
+            robot_skus[assignment.robot_index].update(
+                sku for sku, q in assignment.unassigned.items() if q > 0
+            )
         # Fill an empty robot before assigning a second order to any robot.
         occupied = {i for i, _ in self.slots}
-        free = [slot for slot in free if slot[0] not in occupied] or free
+        free_eff = [slot for slot in free if slot[0] not in occupied] or free
         if self.algorithm == "default":
-            return 0, min(free, key=lambda slot: (loads[slot[0]] * self.robot_time[slot[0]], slot))
-        if self.algorithm == "palletizing":
-            return self.choose_palletizing_admission(candidates, free, self.remaining_by_robot(), loads)
-        return self.choose_continuous_admission(candidates, free, self.remaining_by_robot(), loads)
+            def_idx = 0
+            def_slot = min(free_eff, key=lambda slot: (loads[slot[0]] * self.robot_time[slot[0]], slot))
+        elif self.algorithm == "palletizing":
+            def_idx, def_slot = self.choose_palletizing_admission(
+                candidates, free_eff, self.remaining_by_robot(), loads
+            )
+        else:
+            def_idx, def_slot = self.choose_continuous_admission(
+                candidates, free_eff, self.remaining_by_robot(), loads
+            )
+
+        custom_adm = self.custom_hooks.get("admission")
+        custom_pal = self.custom_hooks.get("palletizer")
+        chosen_idx, adm_reason = def_idx, "default"
+        if self.admission_policy != "default" or custom_adm is not None:
+            from cad2sim.plugins.strategies.policies import select_admission
+
+            cand_snaps = [
+                {
+                    "index": i,
+                    "order_id": o.order_id,
+                    "release_second": o.release_second,
+                    "boxes": o.boxes,
+                    "demand": dict(o.demand),
+                }
+                for i, o in enumerate(candidates)
+            ]
+            disp_skus = Counter()
+            for entry in self.dispatch_slots.values():
+                if entry.arrived and not entry.reserved:
+                    disp_skus[entry.sku] += entry.initial_boxes
+            chosen_idx, adm_reason = select_admission(
+                self.admission_policy,
+                cand_snaps,
+                def_idx,
+                active_skus=self.active_skus(),
+                dispatch_skus=disp_skus,
+                custom_fn=custom_adm,
+                state_snapshot={"now_s": self.clock.now, "active_skus": sorted(self.active_skus())},
+            )
+        if self.hook_recorder is not None and len(candidates) > 1:
+            self.hook_recorder.record(
+                "admission",
+                time_s=self.clock.now,
+                default_choice=candidates[def_idx].order_id,
+                chosen=candidates[chosen_idx].order_id,
+                reason=adm_reason,
+                feasible_count=len(candidates),
+            )
+
+        chosen_slot, pal_reason = def_slot, "default"
+        if self.palletizer_policy != "default" or custom_pal is not None:
+            from cad2sim.plugins.strategies.policies import select_palletizer_slot
+
+            chosen_slot, pal_reason = select_palletizer_slot(
+                self.palletizer_policy,
+                free_eff,
+                dict(candidates[chosen_idx].demand),
+                loads,
+                self.robot_time,
+                robot_skus,
+                def_slot,
+                custom_fn=custom_pal,
+            )
+        if self.hook_recorder is not None and len(free_eff) > 1:
+            self.hook_recorder.record(
+                "palletizer",
+                time_s=self.clock.now,
+                default_choice=f"R{def_slot[0] + 1}:{def_slot[1]}",
+                chosen=f"R{chosen_slot[0] + 1}:{chosen_slot[1]}",
+                reason=pal_reason,
+                feasible_count=len(free_eff),
+            )
+        return chosen_idx, chosen_slot
 
     def choose_continuous_admission(self, candidates, free, demand, loads):
         """Fill the lightest available robot and avoid concentrating SKU demand."""
@@ -1428,7 +1610,7 @@ class LineSimulation:
         if (
             self.batches
             and self.batch_remaining == 0
-            and (not self.shipping or not self.shipping.active)
+            and (not self.shipping or (not self.shipping.active and not self.shipping.pending_batch))
             and not self.slots
             and not self.locked_slots
             and not self.wip_slots
@@ -1442,7 +1624,7 @@ class LineSimulation:
             ):
                 # Idle SKU locks are cleared below before checking the boundary again.
                 pass
-            elif not self.agv.busy and not self.agv.queue and self.batch_index < len(self.batches):
+            elif all(not f.busy and not f.queue for f in self.fleets.values()) and self.batch_index < len(self.batches):
                 batch = self.batches[self.batch_index]
                 elapsed = self.clock.now - self.batch_start
                 self.batch_results.append(
@@ -1463,7 +1645,7 @@ class LineSimulation:
                 else:
                     self.finished_time = self.clock.now
         # 先检查是否需要将长期缺料阻塞的半成品移入 21 位中转缓存区，腾出组装位
-        if not self.shipping or self.shipping.free:
+        if not self.shipping or self.shipping.delayed or self.shipping.free:
             self.check_wip_offload()
         # 若有空闲组装位，优先检查是否应召回中转缓存区中的半成品托
         while True:
@@ -1477,8 +1659,14 @@ class LineSimulation:
                 break
         admitted = 0
         initial_plan = deque()
+        use_custom_adm = (
+            self.admission_policy != "default"
+            or self.palletizer_policy != "default"
+            or "admission" in self.custom_hooks
+            or "palletizer" in self.custom_hooks
+        )
         while self.orders and (not self.batches or self.batch_remaining > 0):
-            if self.shipping and not self.shipping.free:
+            if self.shipping and not self.shipping.delayed and not self.shipping.free:
                 break
             free = [
                 (r, rack)
@@ -1501,7 +1689,8 @@ class LineSimulation:
                     self.clock.after(at - self.clock.now, self.wake_release, at)
                 break
             if (
-                self.algorithm != "default"
+                not use_custom_adm
+                and self.algorithm != "default"
                 and not self.slots
                 and not self.locked_slots
                 and not self.wip_slots
@@ -1520,7 +1709,7 @@ class LineSimulation:
                 index, slot = self.choose_admission(candidates, free)
             order = self.orders[index]
             del self.orders[index]
-            if self.shipping:
+            if self.shipping and not self.shipping.delayed:
                 self.shipping.admit(order.order_id)
             if self.batches:
                 self.batch_remaining -= 1
@@ -1621,7 +1810,7 @@ class LineSimulation:
             self.pump_lane(side)
         # 调度缓存区预拉与半成品超时唤醒
         self.try_prefetch_dispatch_buffer()
-        if not self.shipping or self.shipping.free:
+        if not self.shipping or self.shipping.delayed or self.shipping.free:
             self.schedule_wip_check()
         if cleared and not self.slots:
             self.schedule_dispatch()
@@ -1744,7 +1933,49 @@ class LineSimulation:
         skus = self.available_skus(demand)
         if not skus:
             return None
-        return max(skus, key=lambda sku: self.sku_sets_score(self.lane_sets({(side, station): sku}), demand))
+        scores = {sku: self.sku_sets_score(self.lane_sets({(side, station): sku}), demand) for sku in skus}
+        default_sku = max(skus, key=lambda sku: scores[sku])
+        custom_sku_fn = self.custom_hooks.get("sku")
+        chosen, reason = default_sku, "default"
+        if self.sku_policy != "default" or custom_sku_fn is not None:
+            from cad2sim.plugins.strategies.policies import select_sku
+
+            disp_reused = Counter()
+            disp_any = Counter()
+            for entry in self.dispatch_slots.values():
+                if entry.arrived and not entry.reserved:
+                    disp_any[entry.sku] += entry.initial_boxes
+                    if entry.reused:
+                        disp_reused[entry.sku] += entry.initial_boxes
+            robot_sku_demand = {s: sum(row[s] for row in demand) for s in skus}
+            robot_sku_count = {s: sum(1 for row in demand if row[s] > 0) for s in skus}
+            next_rank: dict[str, int] = {}
+            for pos, order in enumerate(self.orders):
+                for s in order.demand:
+                    if s not in next_rank:
+                        next_rank[s] = pos
+            chosen, reason = select_sku(
+                self.sku_policy,
+                skus,
+                default_sku,
+                dispatch_reused_skus=disp_reused,
+                dispatch_any_skus=disp_any,
+                robot_sku_demand=robot_sku_demand,
+                robot_sku_count=robot_sku_count,
+                next_batch_need_rank=next_rank,
+                default_scores=scores,
+                custom_fn=custom_sku_fn,
+            )
+        if self.hook_recorder is not None and len(skus) > 1:
+            self.hook_recorder.record(
+                "sku",
+                time_s=self.clock.now,
+                default_choice=default_sku,
+                chosen=chosen,
+                reason=reason,
+                feasible_count=len(skus),
+            )
+        return chosen
 
     def sku_profile(self, sku):
         profile = self.config["sku_profiles"].get(sku)
@@ -2666,9 +2897,16 @@ class LineSimulation:
 
     def finished_wip_arrived(self, wip_idx, payload):
         _, _, _, order_id, finished_id, boxes, loaded, last = payload
+        if self.shipping and self.shipping.delayed:
+            self.shipping.on_wip_staged(order_id, wip_idx, payload)
+            return
         dock_count = len(self.loading_dock_pallets)
         dock_idx = self.shipping.active[order_id]["lane"] if self.shipping else self.next_loading_dock % dock_count
         self.next_loading_dock += 1
+        self._dispatch_wip_to_loading(wip_idx, payload, dock_idx)
+
+    def _dispatch_wip_to_loading(self, wip_idx, payload, dock_idx):
+        _, _, _, order_id, finished_id, boxes, loaded, last = payload
         self.wip_to_loading_moves += 1
         self.serve_agv(
             "wip_to_loading",
@@ -2786,6 +3024,32 @@ class LineSimulation:
     def run(self):
         self.start()
         self.clock.run()
+        if (
+            self.shipping
+            and self.shipping.delayed
+            and (
+                self.shipping.pending_batch
+                or self.shipping.active
+                or self.wip_finished_slots
+                or self.pending_wip_finished
+            )
+        ):
+            from cad2sim.plugins.strategies.policies import DeadlockError
+
+            wip_cap = len(self.layout["wip_buffer"]["slots"])
+            waiting_trucks = list(self.shipping.pending_batch)[:6]
+            chain = [
+                f"wip_occupied={len(self.wip_finished_slots) + len(self.wip_slots)}/{wip_cap}",
+                f"pending_wip_finished={len(self.pending_wip_finished)}",
+                f"locked_racks={len(self.locked_slots)}",
+                f"pending_trucks={waiting_trucks}",
+                f"lane_policy={self.shipping.policy}(kit_ratio={self.shipping.kit_ratio})",
+            ]
+            raise DeadlockError(
+                "延迟占线死锁：所有车均等待齐套放行且物理中转位已满，无法继续释放托位（禁止静默放宽规则） · "
+                + " -> ".join(chain),
+                wait_chain=chain,
+            )
         excess = [lane.returned_excess_boxes for lane in self.lanes]
         pulled = sum(lane.depalletized_boxes for lane in self.lanes)
         if self.finished_boxes != self.requested or pulled != self.finished_boxes + sum(excess):

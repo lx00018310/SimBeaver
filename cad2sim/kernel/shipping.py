@@ -1,4 +1,6 @@
-"""Order-bound shipping lanes for the dual-line event clock."""
+"""Order-bound shipping lanes for the dual-line event clock, supporting immediate and delayed lane occupancy."""
+
+from __future__ import annotations
 
 from collections import Counter, deque
 
@@ -35,18 +37,132 @@ class Shipping:
         self.free = deque(range(len(sim.loading_dock_boxes)))
         self.active = {}
         self.history = []
-        self.whole = {}
+        self.whole = deque()
         self.serial = 0
+
+        # Delayed lane occupancy state (7-event separation: release -> pick -> wip_stage -> lane_occupy -> direct_dispatch -> handover -> lane_release)
+        self.policy = str(sim.config.get("lane_release_policy", "immediate"))
+        self.kit_ratio = float(sim.config.get("lane_release_kit_ratio", 0.5))
+        self.max_wait_s = sim.config.get("lane_release_max_wait_s")
+        self.delayed = self.policy != "immediate"
+        self.pending_batch: list[str] = []
+        self.wip_staged_boxes: Counter[str] = Counter()
+        self.wip_staged_pallets: dict[str, list[tuple[int, tuple]]] = {}
+        self.first_staged_at: dict[str, float] = {}
+        self.lane_events: list[dict] = []
+        self._starvation_wakes: set[str] = set()
         self.next_batch()
 
     def next_batch(self):
-        self.whole = deque(
-            oid
-            for oid in self.sim.batches[self.sim.batch_index]["truck_ids"]
-            if oid not in self.picks
-        )
-        while self.free and self.whole:
-            self.admit(self.whole.popleft())
+        truck_ids = list(self.sim.batches[self.sim.batch_index]["truck_ids"])
+        self.whole = deque(oid for oid in truck_ids if oid not in self.picks)
+        if self.delayed:
+            self.pending_batch = list(truck_ids)
+            self.try_occupy_lanes()
+        else:
+            while self.free and self.whole:
+                self.admit(self.whole.popleft())
+
+    def _is_truck_eligible(self, oid: str) -> tuple[bool, str]:
+        pick_target = self.picks.get(oid, 0)
+        if pick_target <= 0:
+            return True, "pure_direct_truck_ready"
+        staged = self.wip_staged_boxes.get(oid, 0)
+        if staged <= 0:
+            return False, "no_pick_pallet_staged"
+        if staged >= pick_target:
+            return True, "all_pick_pallets_staged"
+
+        # Anti-starvation override only when explicitly configured
+        if self.max_wait_s is not None and oid in self.first_staged_at:
+            if self.sim.clock.now - self.first_staged_at[oid] >= float(self.max_wait_s) - 1e-9:
+                return True, f"max_wait_s({self.max_wait_s})_reached"
+
+        if self.policy == "first_pallet_ready":
+            return True, "first_pallet_ready"
+        if self.policy == "kit_ratio":
+            ratio = staged / pick_target
+            if ratio >= self.kit_ratio - 1e-9:
+                return True, f"kit_ratio({ratio:.2f}>={self.kit_ratio:.2f})"
+            return False, f"waiting_kit_ratio({ratio:.2f}<{self.kit_ratio:.2f})"
+        if self.policy == "sync_estimated":
+            direct_lots = self.manifest["direct"].get(oid, [])
+            direct_pallets = sum(lot["pallets"] for lot in direct_lots)
+            # Estimate direct transfer duration vs remaining pick production duration
+            speed = max(0.1, float(self.sim.config.get("agv_speed_mps", 1.2)))
+            dock = float(self.sim.config.get("agv_dock_seconds", 8.0))
+            direct_fleet = max(1, int(self.sim.config.get("direct_fleet", 1)))
+            # Approximate per-pallet direct cycle from asrs_out to lane 0
+            try:
+                dist_m = self.sim.router.distance_m("asrs_out", "loading:0")
+            except Exception:
+                dist_m = 40.0
+            est_direct_s = direct_pallets * (2.0 * dist_m / speed + 2.0 * dock) / direct_fleet
+            avg_robot_s = sum(self.sim.robot_time) / max(1, len(self.sim.robot_time))
+            est_rem_pick_s = max(0, pick_target - staged) * avg_robot_s
+            if est_rem_pick_s <= est_direct_s + 1e-6:
+                return True, f"sync_estimated(rem_pick={est_rem_pick_s:.1f}s<=direct={est_direct_s:.1f}s)"
+            return False, f"waiting_sync(rem_pick={est_rem_pick_s:.1f}s>direct={est_direct_s:.1f}s)"
+        return False, "unknown_policy"
+
+    def on_wip_staged(self, oid: str, wip_idx: int, payload: tuple) -> None:
+        """Called when a finished pick pallet arrives at physical WIP slot wip:<wip_idx>."""
+        boxes = payload[5]
+        self.wip_staged_boxes[oid] += boxes
+        if oid not in self.first_staged_at:
+            self.first_staged_at[oid] = self.sim.clock.now
+            if self.max_wait_s is not None and oid not in self._starvation_wakes:
+                self._starvation_wakes.add(oid)
+                self.sim.clock.after(float(self.max_wait_s), self._starvation_wake, oid)
+        if oid in self.active:
+            lane = self.active[oid]["lane"]
+            self.sim._dispatch_wip_to_loading(wip_idx, payload, lane)
+            return
+        self.wip_staged_pallets.setdefault(oid, []).append((wip_idx, payload))
+        self.try_occupy_lanes()
+
+    def _starvation_wake(self, oid: str) -> None:
+        self._starvation_wakes.discard(oid)
+        if oid in self.pending_batch:
+            self.try_occupy_lanes()
+
+    def try_occupy_lanes(self) -> None:
+        """Assign free loading lanes to eligible pending trucks in delayed lane-release modes."""
+        if not self.delayed:
+            return
+        while self.free and self.pending_batch:
+            eligible: list[tuple[str, str]] = []
+            for oid in self.pending_batch:
+                ok, reason = self._is_truck_eligible(oid)
+                if ok:
+                    eligible.append((oid, reason))
+            if not eligible:
+                break
+            # Default immediate choice would have been pending_batch[0]
+            default_oid = self.pending_batch[0]
+            # Prefer trucks with highest completion readiness (fully staged pick / pure direct first), then earliest staged, then original order
+            def _rank(item: tuple[str, str]):
+                oid, _ = item
+                pt = self.picks.get(oid, 0)
+                staged = self.wip_staged_boxes.get(oid, 0)
+                readiness = 1.0 if pt == 0 else min(1.0, staged / pt)
+                first_t = self.first_staged_at.get(oid, 0.0)
+                return (-round(readiness, 6), first_t, self.pending_batch.index(oid))
+
+            chosen_oid, chosen_reason = min(eligible, key=_rank)
+            if getattr(self.sim, "hook_recorder", None) is not None:
+                self.sim.hook_recorder.record(
+                    "lane_release",
+                    time_s=self.sim.clock.now,
+                    default_choice=default_oid,
+                    chosen=chosen_oid,
+                    reason=f"{self.policy}:{chosen_reason}",
+                    feasible_count=len(eligible),
+                )
+            self.pending_batch.remove(chosen_oid)
+            if chosen_oid in self.whole:
+                self.whole.remove(chosen_oid)
+            self.admit(chosen_oid)
 
     def admit(self, oid):
         sim = self.sim
@@ -65,6 +181,17 @@ class Shipping:
         }
         self.active[oid] = record
         self.history.append(record)
+        self.lane_events.append(
+            {
+                "event": "lane_occupied",
+                "time_s": round(sim.clock.now, 6),
+                "order_id": oid,
+                "lane": lane,
+                "policy": self.policy,
+                "staged_pick_boxes": self.wip_staged_boxes.get(oid, 0),
+                "pick_target": pick,
+            }
+        )
         rank = 0
         for lot in self.manifest["direct"].get(oid, []):
             for _ in range(lot["pallets"]):
@@ -86,6 +213,10 @@ class Shipping:
                     },
                 )
                 rank += 1
+        # Flush any pick pallets already staged in physical WIP slots for this truck
+        staged_list = self.wip_staged_pallets.pop(oid, [])
+        for wip_idx, payload in staged_list:
+            sim._dispatch_wip_to_loading(wip_idx, payload, lane)
 
     def receive(self, oid, kind, boxes):
         record = self.active[oid]
@@ -104,7 +235,17 @@ class Shipping:
             record["end"] = self.sim.clock.now
             del self.active[oid]
             self.free.append(lane)
-            if self.whole:
+            self.lane_events.append(
+                {
+                    "event": "lane_released",
+                    "time_s": round(self.sim.clock.now, 6),
+                    "order_id": oid,
+                    "lane": lane,
+                }
+            )
+            if self.delayed:
+                self.try_occupy_lanes()
+            elif self.whole:
                 self.admit(self.whole.popleft())
         self.sim.schedule_dispatch()
 
@@ -114,6 +255,7 @@ class Shipping:
         require(
             not self.active
             and not self.whole
+            and not self.pending_batch
             and len(self.history) == sum(b["vehicles"] for b in sim.batches),
             "车辆未全部装完",
         )
@@ -168,6 +310,7 @@ class Shipping:
         report["shipping"] = {
             "fleets": summary,
             "trucks": self.history,
+            "lane_release_policy": self.policy,
             "excluded": self.manifest["excluded"],
             "raw_pallets": len(out) - self.serial,
             "direct_pallets": self.serial,
