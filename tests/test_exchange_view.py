@@ -153,7 +153,7 @@ class ExchangeView(unittest.TestCase):
             del graph["elevations"]
             page = Path(response["data"]["path"])
             self.assertEqual(page.parent, pm.get_hub("test").ws.root)
-            self.assertEqual(page.name, f"{rid}-" + page.stem.split("-")[-1] + ".html")
+            self.assertEqual(page.name, "cad2sim_offline.html")
             html = page.read_text(encoding="utf8")
             self.assertIn("M20.0,-50.0 20.0,-30.0", html)
             self.assertIn("function simulateExchange", html)

@@ -1,5 +1,5 @@
 """PLAN-5 Batch 5 (P9 + P10) verification tests:
-- P9: Root cad2sim_compare.html & single-candidate cad2sim_<exp>_<cand>.html publishing, main HTML preservation,
+- P9: Shared offline comparison and candidate pages, main HTML preservation,
       byte-budget omission disclosure, pre-publish trace_digest tamper refusal, and offline Playwright verification
       on a Chinese + space path (zero JS/network errors, CAD alignment <= 0.1px, seek determinism, candidate switch).
 - P10: Strict separation of view/export vs adoption, propose_adoption -> confirm_change -> formal run_simulation ->
@@ -20,6 +20,7 @@ from tempfile import TemporaryDirectory
 from cad2sim.core import changes as changes_mod
 from cad2sim.core import experiments as exp
 from cad2sim.core import model
+from cad2sim.core.offline import unpack
 from cad2sim.pipeline import Cad2SimHub
 from cad2sim.plugins.outputs.compare_html import (
     deliver_experiment_compare,
@@ -105,23 +106,24 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             cand1_id = prop["accepted"][0]["candidate_id"]
             exp.run_experiment_queue(hub, eid, max_workers=1)
 
-            # 1. Publish compare HTML to project root & verify main HTML untouched
+            # 1. Publish compare HTML to project root & verify main replay bytes preserved
             pub_cmp = cat.call_tool("deliver_experiment", {"experiment_id": eid, "max_embed_mb": 40.0}, ctx)
             self.assertEqual(pub_cmp["status"], "ok", pub_cmp.get("summary"))
             cmp_path = Path(pub_cmp["data"]["html_path"])
-            self.assertEqual(cmp_path, root / "cad2sim_compare.html")
+            self.assertEqual(cmp_path, root / "cad2sim_offline.html")
             self.assertTrue(cmp_path.is_file())
-            self.assertEqual(main_html.read_bytes(), main_html_before)
+            self.assertEqual(unpack(main_html.read_bytes(), hub.ws.load_deliveries()[main_html.name])["html-bundle"][1], main_html_before)
             self.assertGreaterEqual(len(pub_cmp["data"]["embedded_candidates"]), 2)
 
-            # 2. Export single candidate HTML to root & verify main HTML untouched
+            # 2. Export single candidate HTML to root & verify main replay bytes preserved
             pub_one = cat.call_tool("deliver_candidate", {"experiment_id": eid, "candidate_id": cand1_id}, ctx)
             self.assertEqual(pub_one["status"], "ok", pub_one.get("summary"))
             one_path = Path(pub_one["data"]["html_path"])
             self.assertEqual(one_path.parent, root)
             self.assertTrue(one_path.name.startswith("cad2sim_") and one_path.name.endswith(".html"))
-            self.assertNotEqual(one_path.name, "cad2sim_offline.html")
-            self.assertEqual(main_html.read_bytes(), main_html_before)
+            self.assertEqual(one_path, cmp_path)
+            self.assertEqual(list(root.glob("*.html")), [cmp_path])
+            self.assertEqual(unpack(main_html.read_bytes(), hub.ws.load_deliveries()[main_html.name])["html-bundle"][1], main_html_before)
 
             # 3. Tight byte budget test: verify omitted_replay_candidates disclosed cleanly
             pub_tight = deliver_experiment_compare(hub, eid, max_embed_mb=0.01, conflict_policy="overwrite")
@@ -235,7 +237,7 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             cat.call_tool("deliver_experiment", {"experiment_id": eid}, ctx)
             cat.call_tool("deliver_candidate", {"experiment_id": eid, "candidate_id": adopt_cid}, ctx)
             self.assertEqual((root / "design.json").read_bytes(), orig_design_bytes)
-            self.assertEqual(main_html.read_bytes(), main_html_0)
+            self.assertEqual(unpack(main_html.read_bytes(), hub.ws.load_deliveries()[main_html.name])["html-bundle"][1], main_html_0)
 
             # 2. Invalid candidate adoption MUST be rejected
             bad_adopt = cat.call_tool("propose_adoption", {"experiment_id": eid, "candidate_id": invalid_cid}, ctx)
@@ -311,7 +313,7 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             self.assertEqual(arch["status"], "ok")
             self.assertEqual(arch["data"]["status"], "archived")
             self.assertTrue(arch["data"]["evidence_preserved"])
-            self.assertIn("cad2sim_compare.html", arch["data"]["referenced_root_deliveries"])
+            self.assertIn("cad2sim_offline.html", arch["data"]["referenced_root_deliveries"])
             self.assertTrue((exp.experiment_dir(hub.ws, eid) / "reproduction.json").is_file())
 
 

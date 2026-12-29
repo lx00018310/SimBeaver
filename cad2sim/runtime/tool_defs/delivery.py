@@ -54,6 +54,7 @@ class DeliveryHandlersMixin:
                 "output_path": str(out_path),
                 "geometry_check": geometry,
                 "bytes": published["size_bytes"],
+                "page_id": published["page_id"],
                 "delivery_sha256": published["sha256"],
             }
             if "backup_path" in published:
@@ -69,6 +70,11 @@ class DeliveryHandlersMixin:
 
     def _handle_migrate_deliverables(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         hub = self._resolve_hub(args, ctx)
+        if args.get("consolidate_root"):
+            if any(k in args for k in ("filename", "cleanup_legacy", "conflict_policy")):
+                raise ValueError("合并根目录只接受 consolidate_root，不能指定旧文件迁移参数")
+            res = hub.ws.consolidate_deliveries()
+            return ok_response("已核验工程单文件交付", res)
         res = hub.ws.migrate_legacy_deliverable(
             filename=args.get("filename", "cad2sim_offline.html"),
             cleanup_legacy=bool(args.get("cleanup_legacy", False)),
@@ -129,7 +135,7 @@ def register(catalog) -> None:
             "provider": "cad2sim.core",
             "kind": "standard",
             "title_zh": "迁移旧工程正式 HTML 至根目录",
-            "description_zh": "显式核验旧工程 .cad2sim/out/ 下的正式 HTML 与审查记录，通过后原样发布到工程根目录并核对字节摘要，不扫描或删除任意文件。",
+            "description_zh": "consolidate_root=true 合并台账登记的根目录页面，逐页验证后清理已合并旧文件及核验一致的内部副本。指定 filename 可迁移 .cad2sim/out/ 的历史交付。唯一入口为 cad2sim_offline.html。",
             "scope": "project",
             "side_effect": "export",
             "input_schema": {
@@ -137,6 +143,7 @@ def register(catalog) -> None:
                 "properties": {
                     "project_id": {"type": "string"},
                     "filename": {"type": "string", "minLength": 1},
+                    "consolidate_root": {"type": "boolean"},
                     "cleanup_legacy": {"type": "boolean"},
                     "conflict_policy": {
                         "type": "string",

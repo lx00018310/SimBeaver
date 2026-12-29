@@ -57,7 +57,12 @@ def verify(path):
                     failures.append(req.url) if req.url.startswith("http") else None
                 ),
             )
-            page.goto(path.resolve().as_uri())
+            if __package__:
+                from cad2sim.quality.offline_view import open_view
+            else:
+                from offline_view import open_view
+            browser_page = page
+            page = open_view(browser_page, path, "exchange")
             page.locator("#plan").wait_for()
             if not page.is_visible("#relief"):
                 raise ValueError("缺少标高，仅能核对俯视图")
@@ -74,10 +79,10 @@ def verify(path):
             page.click("#work")
             page.click("#closer")
             box = page.locator("#map").bounding_box()
-            page.mouse.move(box["x"] + 60, box["y"] + 60)
-            page.mouse.down()
-            page.mouse.move(box["x"] + 90, box["y"] + 80)
-            page.mouse.up()
+            browser_page.mouse.move(box["x"] + 60, box["y"] + 60)
+            browser_page.mouse.down()
+            browser_page.mouse.move(box["x"] + 90, box["y"] + 80)
+            browser_page.mouse.up()
             page.click("#next")
             checks.append(page.evaluate(CHECK))
             if failures:

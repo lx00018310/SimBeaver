@@ -2334,7 +2334,7 @@ def archive_experiment(
     referenced_deliveries = [
         fname
         for fname, rec in deliveries.items()
-        if rec.get("experiment_id") == experiment_id
+        if any(page.get("experiment_id") == experiment_id for page in rec.get("pages", {"single": rec}).values())
     ]
     has_repro = (edir / "reproduction.json").is_file()
 

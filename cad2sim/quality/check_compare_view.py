@@ -1,4 +1,4 @@
-"""Offline Playwright verifier for cad2sim_compare.html (P9):
+"""Offline Playwright verifier for the comparison page (P9):
 - Zero JS runtime errors & zero network requests (offline=True)
 - CAD underlay vs 2.5D/plan projection error <= 0.1 px
 - Baseline vs candidate switching isolates run_id & trace_digest
@@ -60,8 +60,13 @@ def verify_compare(path: Path) -> dict:
         with pw.chromium.launch(headless=True, **opts) as browser:
             page = browser.new_page(offline=True, viewport={"width": 1536, "height": 960})
             page.on("pageerror", lambda err: errors.append(str(err)))
-            page.on("request", lambda req: network_reqs.append(req.url) if not req.url.startswith("file:") else None)
-            page.goto(Path(path).resolve().as_uri(), timeout=90000)
+            page.on("request", lambda req: network_reqs.append(req.url) if not req.url.startswith(("file:", "blob:")) else None)
+            if __package__:
+                from cad2sim.quality.offline_view import open_view
+            else:
+                from offline_view import open_view
+            browser_page = page
+            page = open_view(browser_page, path, "experiment-compare")
             try:
                 page.wait_for_selector("#candTableWrap table", timeout=15000)
             except Exception as exc:

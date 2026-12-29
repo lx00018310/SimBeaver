@@ -137,7 +137,7 @@ Full auto-generated schemas and required arguments are documented in [`docs/TOOL
 | **8** | **Simulation & Exchange (3)** | `run_simulation`, `compare_profiles`, `simulate_exchange` | Execute Native DES / OpenFlow3D runs, profile comparisons, and pallet-exchange studies |
 | **9** | **Quality Audit & Diagnosis (9)** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `diagnose_run`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | Independent Q01–Q09 audits, bottleneck & union-wait diagnosis, event traces & root-cause analysis |
 | **10** | **Experiments & Optimization (17)** | `list_strategies`, `validate_strategy`, `create_strategy_extension`, `create_experiment`, `propose_candidates`, `run_experiment`, `optimize_experiment`, `compare_experiment`, `deliver_experiment`, `deliver_candidate`, `propose_adoption`, `reproduce_candidate`, `experiment_status`, `pause_experiment`, `resume_experiment`, `archive_experiment`, `distill_strategy` | Frozen-snapshot experiments, 6-hook scheduling policies, layered A/B auto-optimization, Pareto selection, offline comparison HTML, adoption drafts, reproduction & capability distillation |
-| **11** | **Delivery & Recipes (12)** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | Atomically publish root-level offline HTML (`cad2sim_offline.html` / `cad2sim_compare.html`) & manage declarative recipes |
+| **11** | **Delivery & Recipes (12)** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | Atomically update pages within the sole root-level `cad2sim_offline.html` & manage declarative recipes |
 
 ## End-to-End Agent Playbooks
 
@@ -159,7 +159,7 @@ python scripts/check_offline.py "<path-to-cad2sim_offline.html>"
 python cad2sim/quality/check_native_view.py "<path-to-cad2sim_offline.html>"
 
 # Experiment comparison & 2.5D candidate replay view check
-python cad2sim/quality/check_compare_view.py "<path-to-cad2sim_compare.html>"
+python cad2sim/quality/check_compare_view.py "<path-to-cad2sim_offline.html>"
 
 # Single-vehicle pallet-exchange view check
 python cad2sim/quality/check_exchange_view.py "<path-to-exchange.html>"

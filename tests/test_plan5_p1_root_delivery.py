@@ -45,7 +45,7 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             self.assertGreater(html_path.stat().st_size, 1024)
             self.assertFalse((hub.ws.out_dir / "cad2sim_offline.html").exists())
 
-            # report-html -> <root>/kpi_report.html
+            # report-html joins the shared file
             res_rep = cat.call_tool(
                 "deliver_run",
                 {"output_format": "report-html", "run_id": rid},
@@ -53,7 +53,7 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             )
             self.assertEqual(res_rep["status"], "ok", res_rep)
             rep_path = Path(res_rep["data"]["delivery"]["report_path"])
-            self.assertEqual(rep_path, hub.ws.root / "kpi_report.html")
+            self.assertEqual(rep_path, html_path)
             self.assertTrue(rep_path.is_file())
 
             # web-25d stays internal JSON under .cad2sim/out/
@@ -76,7 +76,7 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             self.assertEqual(res_repeat["status"], "ok", res_repeat)
             self.assertEqual(
                 res_repeat["data"]["delivery"]["delivery_sha256"],
-                res_html["data"]["delivery"]["delivery_sha256"],
+                res_rep["data"]["delivery"]["delivery_sha256"],
             )
 
             # No temp staging files left behind in root
@@ -309,7 +309,7 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             deliv = cat.call_tool("deliver_run", {"output_format": "openflow3d-html", "run_id": rid}, {"hub": hub})
             self.assertEqual(deliv["status"], "ok", deliv)
             out_path = Path(deliv["data"]["output_path"])
-            self.assertEqual(out_path, hub.ws.root / f"{rid}_openflow3d.html")
+            self.assertEqual(out_path, hub.ws.root / "cad2sim_offline.html")
             self.assertTrue(out_path.is_file())
             self.assertEqual(deliv["artifacts"][0]["path"], str(out_path))
 

@@ -593,7 +593,7 @@ def compare_experiment(
             "deltas_vs_baseline": cand["deltas_vs_baseline"],
             "resource_overrides": cand["resource_overrides"],
             "risks": risks,
-            "next_verification": "查看 cad2sim_compare.html 回放并经 propose_adoption → confirm_change → 正式复算核验",
+            "next_verification": "查看 cad2sim_offline.html 的方案对比页回放并经 propose_adoption → confirm_change → 正式复算核验",
         }
 
     # 1. Fastest

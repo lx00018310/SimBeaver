@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import html
 import json
+
+from cad2sim.plugins.middleware.verification_gate import VerificationGatePlugin
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +52,11 @@ class HtmlBundlePlugin(OutputPlugin):
             "<!--__DATA_BOOTSTRAP__-->", inject_data
         )
 
+        sheet = html.escape(VerificationGatePlugin.render(bundle), quote=True)
+        bundled = bundled.replace("<!--__VERIFICATION_SHEET__-->", (
+            '<details><summary style="cursor:pointer">查看布局、容量与参数来源核验表</summary>'
+            f'<iframe sandbox title="布局与参数核验" style="width:100%;height:65vh;border:0" srcdoc="{sheet}"></iframe></details>'
+        ), 1)
         target = out_dir / "cad2sim_offline.html"
         target.write_text(bundled, encoding="utf-8")
         return {"ok": True, "html_path": str(target), "size_kb": round(target.stat().st_size / 1024.0, 1)}

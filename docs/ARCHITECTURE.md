@@ -21,7 +21,7 @@
   ├── 资料与图纸证据 (sources/, .cad2sim/ir/)
   ├── 确认模型与变更台账 (design.json, .cad2sim/history/revisions/, .cad2sim/history/requirements.json)
   ├── 冻结实验与寻优账本 (.cad2sim/experiments/<exp_id>/{spec,snapshots,candidates,checkpoints,comparison,reproduction})
-  └── 运行索引与根目录交付 (.cad2sim/runs/, 根目录 cad2sim_offline.html / cad2sim_compare.html / kpi_report.html)
+  └── 运行索引与根目录交付 (.cad2sim/runs/, 根目录唯一 cad2sim_offline.html（多页）)
         │
         ▼
 仿真引擎适配边界 (plugins/engines/)
@@ -40,7 +40,7 @@
 | `cad2sim/core/changes.py` & `model.py` | 拆分只读解析、需求台账与受约束对象级变更（含参数、工序、规则、策略与历史版本无损撤回） |
 | `cad2sim/pipeline.py` | 编排纯函数 `evaluate_bundle`、校验、仿真、独立审计与原子交付；`deliver()` 强制绑定有效 `run_id`，默认拒绝隐式重算 |
 | `cad2sim/gui/` | 纯离线单文件 HTML 渲染资产目录（`viewer_25d.html`、`compare_25d.html`、`generic_25d.js`、`exchange.py`、`exchange.html`），无常驻 HTTP 服务 |
-| `cad2sim/plugins/outputs/html_bundle.py` & `compare_html.py` | 将单次运行与多方案实验对比/回放分别注入工程根目录 `cad2sim_offline.html` 与 `cad2sim_compare.html` |
+| `cad2sim/plugins/outputs/html_bundle.py` & `compare_html.py` | 生成验证过的页面，经 `core/workspace.py` 与 `core/offline.py` 原子写入唯一的 `cad2sim_offline.html`；页面以摘要登记、压缩嵌入并按需加载 |
 
 ## 3. 参数优先级与工程演化规则
 

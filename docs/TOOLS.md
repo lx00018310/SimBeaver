@@ -152,8 +152,8 @@
 | `run_experiment` | 在预算内隔离执行实验候选 | `project` | `simulate` | `experiment_id` | 可用 | 以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。 |
 | `optimize_experiment` | 执行确定性分层自动寻优 | `project` | `simulate` | `experiment_id` | 可用 | 在冻结快照与预算内运行多轮确定性寻优（基准→Layer A 单因素→依赖结果的组合与细化→获准 Layer B 资源探测与边界回测→独立复核种子），记录停止原因与未覆盖空间。 |
 | `compare_experiment` | 分层多目标比较与 Pareto 选集 | `project` | `write_draft` | `experiment_id` | 可用 | 基于已审查候选按 A/B 层输出指标对比、非支配 Pareto 集、最快/最省资源/最低成本/最低能耗/综合推荐及排除项，缺失指标不按零值参与比较。 |
-| `deliver_experiment` | 发布实验多方案离线对比 HTML 至根目录 | `project` | `export` | `experiment_id` | 可用 | 核验所有嵌入轨迹与独立审查摘要后，将多方案分层对比与 2.5D 回放原子发布至工程根目录 cad2sim_compare.html（绝不覆盖主交付 cad2sim_offline.html）。 |
-| `deliver_candidate` | 导出单个已验证候选 2.5D 离线 HTML 至根目录 | `project` | `export` | `experiment_id`, `candidate_id` | 可用 | 将指定已验证候选独立导出至工程根目录 cad2sim_<短实验ID>_<短候选ID>.html，绝不覆盖主页面且不修改确认设计。 |
+| `deliver_experiment` | 更新离线 HTML 的方案对比页 | `project` | `export` | `experiment_id` | 可用 | 核验所有嵌入轨迹与独立审查摘要后，更新根目录 cad2sim_offline.html 中的方案对比页，保留主仿真和其他页面。 |
+| `deliver_candidate` | 更新离线 HTML 的候选回放页 | `project` | `export` | `experiment_id`, `candidate_id` | 可用 | 将已验证候选作为单独页面写入 cad2sim_offline.html，保留其他页面，不修改确认设计。 |
 | `propose_adoption` | 基于已验证候选生成正式采纳变更草稿 | `revision` | `write_draft` | `experiment_id`, `candidate_id` | 可用 | 核对实验未过期、候选已过审且策略可用后，通过既有 changes 草稿机制生成最小差异与验证清单，不直接改写确认设计或主页面。 |
 | `reproduce_candidate` | 生成候选复现清单或执行预算内复算 | `project` | `simulate` | `experiment_id`, `candidate_id` | 可用 | 评估复现等级（同版本精确复算 / 跨版本可比较 / 仅历史只读）并持久化 reproduction.json；默认只读不耗预算，传 execute=true 时在预算内重跑并核对摘要与 KPI。 |
 | `experiment_status` | 查询实验状态与剩余预算 | `project` | `read_only` | — | 可用 | 只读查询实验排队、完成、失败、跳过计数、剩余预算、过期状态及候选列表。 |
@@ -171,7 +171,7 @@
 | `deliver_run` | 按运行编号导出交付物 | `run` | `export` | `output_format` | 可用 | 基于已存在的 run_id 导出工程根目录单文件离线 HTML（html-bundle/report-html/openflow3d-html）或内部 2.5D 结构化回放（web-25d），无结果时拒绝悄悄重算。 |
 | `export_project` | 导出当前有效运行交付物 | `project` | `export` | `target` | 可用 | 为当前有效运行导出单文件全结果离线 HTML（推荐 html-bundle）或 2.5D 结构化回放数据。 |
 | `export_exchange` | 导出可重算的换盘回放 | `project` | `export` | `run_id`, `layout` | 可用 | 按 CAD 原尺寸和位置导出单文件 HTML 到工程根目录。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。 |
-| `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | 显式核验旧工程 .cad2sim/out/ 下的正式 HTML 与审查记录，通过后原样发布到工程根目录并核对字节摘要，不扫描或删除任意文件。 |
+| `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | consolidate_root=true 合并台账登记的根目录页面，逐页验证后清理已合并旧文件及核验一致的内部副本。指定 filename 可迁移 .cad2sim/out/ 的历史交付。唯一入口为 cad2sim_offline.html。 |
 | `list_capabilities` | 列出已沉淀通用能力卡 | `workspace` | `read_only` | — | 可用 | 查询通用能力目录（含版本、适用范围、校验夹具）以及明确不推广的私有规则边界。 |
 | `list_recipes` | 列出声明式组合配方 | `workspace` | `read_only` | — | 可用 | 返回已通过契约验证且不含客户数据的声明式组合工具清单。 |
 | `run_recipe` | 执行声明式组合配方 | `project` | `read_only` | `recipe_id` | 可用 | 按声明式步骤与参数上限调用既有工具链，失败时精确归因到子步骤与子工具。 |

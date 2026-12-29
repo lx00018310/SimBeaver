@@ -86,7 +86,12 @@ def verify(path):
                 offline=True, viewport={"width": 1536, "height": 960}
             )
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(Path(path).resolve().as_uri(), timeout=90000)
+            if __package__:
+                from cad2sim.quality.offline_view import open_view
+            else:
+                from offline_view import open_view
+            browser_page = page
+            page = open_view(browser_page, path, "html-bundle")
             page.wait_for_selector("#planView", timeout=12000)
             page.evaluate(
                 "()=>{setPlaying(false);cursor=state.trace.replay_s*.25;paint()}"
@@ -97,10 +102,10 @@ def verify(path):
             page.click("#plus")
             box = page.locator("#simCanvas").bounding_box()
             x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-            page.mouse.move(x, y)
-            page.mouse.down()
-            page.mouse.move(x - 51, y + 25)
-            page.mouse.up()
+            browser_page.mouse.move(x, y)
+            browser_page.mouse.down()
+            browser_page.mouse.move(x - 51, y + 25)
+            browser_page.mouse.up()
             views.append(page.evaluate(CHECK))
             if not views[1]["plan"] or views[2]["zoom"] <= 1:
                 errors.append("核图或缩放未生效")

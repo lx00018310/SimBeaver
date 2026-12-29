@@ -18,7 +18,10 @@ def probe(html):
             page.set_default_timeout(12000)
             page.on("pageerror", lambda err: failures.append(str(err)))
             page.on("request", lambda req: failures.append(req.url) if req.url.startswith("http") else None)
-            page.goto(Path(html).resolve().as_uri())
+            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cad2sim" / "quality"))
+            from offline_view import open_view
+            browser_page = page
+            page = open_view(browser_page, html, "html-bundle")
             page.locator("#seek").wait_for(state="visible")
             page.locator("#seek").press("Home")
             page.locator("#play").click()

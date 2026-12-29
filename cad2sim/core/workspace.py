@@ -16,6 +16,7 @@ from typing import Any, Callable, Iterator
 import yaml
 
 from cad2sim import __version__
+from cad2sim.core import offline
 from cad2sim.core.ir import deep_merge, enrich_layout_metrics
 
 _SAFE_DELIVERY_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -323,7 +324,11 @@ class ProjectWorkspace:
             raise ValueError(f"无效的{label}: {value!r}")
         return value
 
-    def delivery_filename(
+    def delivery_filename(self, kind: str, **ids) -> str:
+        self._legacy_filename(kind, **ids)  # validate the original page identifiers
+        return offline.FILENAME
+
+    def _legacy_filename(
         self,
         kind: str,
         *,
@@ -379,6 +384,148 @@ class ProjectWorkspace:
     def load_deliveries(self) -> dict[str, Any]:
         return self.read_json(self.deliveries_ledger_path, {})
 
+    def _registered_pages(self, ledger: dict, conflict_policy: str):
+        """Under the project lock, read only registered, verified files with known names."""
+        pages, retire = {}, {}
+        target = self.delivery_target(offline.FILENAME)
+        original = target.read_bytes() if target.exists() else None
+        if original is None and target.name in ledger:
+            raise ValueError("登记的主交付文件缺失，拒绝静默丢失页面")
+        backup = None
+        if original is not None:
+            prev = ledger.get(target.name)
+            sha = hashlib.sha256(original).hexdigest()
+            if prev and prev.get("sha256") == sha:
+                pages.update(offline.unpack(original, prev))
+            else:
+                if conflict_policy == "reject":
+                    raise DeliveryConflictError(
+                        f"{target.name} 已被手动修改或未登记，已保留原件。请检查后显式指定冲突策略。",
+                        filename=target.name, existing_sha256=sha,
+                        expected_sha256=prev.get("sha256") if prev else None,
+                        reason="modified_by_user" if prev else "untracked_existing_file",
+                    )
+                if prev and prev.get("pages"):
+                    # Explicit replacement of the shell must still preserve every registered page.
+                    pages.update(offline.unpack(original, dict(prev, sha256=sha)))
+                if conflict_policy == "backup_and_replace":
+                    folder = self.history_dir / "delivery_backups"
+                    if folder.resolve() != folder:
+                        raise ValueError("备份目录不能通过链接重定向")
+                    folder.mkdir(parents=True, exist_ok=True)
+                    backup = folder / f"{target.stem}.{sha}.bak"
+                    self._atomic_delivery(backup, original)
+        for name, rec in ledger.items():
+            if name == target.name:
+                continue
+            path = self.delivery_target(name)
+            if not path.exists():
+                raise ValueError(f"登记的旧交付文件缺失，拒绝静默丢失页面: {name}")
+            match = _EXCHANGE_FILENAME_RE.fullmatch(name)
+            expected = self._legacy_filename(
+                rec["kind"], run_id=rec.get("run_id"), layout_digest=match[2] if match else None,
+                experiment_id=rec.get("experiment_id"), candidate_id=rec.get("candidate_id"),
+            )
+            if name != expected or rec.get("audit_status") not in ("pass", "warn"):
+                raise ValueError(f"旧交付文件名或审查状态异常: {name}")
+            data = path.read_bytes()
+            sha = hashlib.sha256(data).hexdigest()
+            if sha != rec.get("sha256"):
+                raise DeliveryConflictError(
+                    f"旧页面已修改，无法合并: {name}", filename=name, existing_sha256=sha,
+                    expected_sha256=rec.get("sha256"), reason="modified_by_user",
+                )
+            key = offline.page_id(rec)
+            if key in pages and pages[key][1] != data:
+                raise ValueError(f"旧交付存在同编号的不同页面: {key}")
+            pages[key] = (rec, data)
+            retire[path] = data
+        return pages, retire, original, backup
+
+    @staticmethod
+    def _atomic_delivery(path: Path, data: bytes) -> None:
+        tmp = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                dir=path.parent, delete=False, prefix=".cad2sim_pub_", suffix=".tmp"
+            ) as f:
+                tmp = Path(f.name)
+                f.write(data)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        finally:
+            if tmp is not None:
+                tmp.unlink(missing_ok=True)
+
+    def _store_pages(self, pages, retire, original, key):
+        """Commit the file and page ledger together, restoring prior bytes on I/O failure."""
+        target = self.delivery_target(offline.FILENAME)
+        content = offline.pack(pages)
+        record = dict(pages[key][0], filename=target.name, size_bytes=len(content),
+                      sha256=hashlib.sha256(content).hexdigest())
+        if len(pages) > 1:
+            record["pages"] = {k: rec for k, (rec, _) in pages.items()}
+            record["kind"] = "offline-pages"
+        if target.exists() != (original is not None) or (original is not None and target.read_bytes() != original):
+            raise ValueError("合并期间主文件已变化，已终止发布")
+        self._atomic_delivery(target, content)
+        removed = []
+        try:
+            if retire:
+                restored = offline.unpack(target.read_bytes(), record)
+                if restored.keys() != pages.keys() or any(restored[k][1] != pages[k][1] for k in pages):
+                    raise ValueError("合并后的页面与原件不一致")
+                for path, data in retire.items():
+                    if path.is_symlink() or path.resolve() != path or path.read_bytes() != data:
+                        raise ValueError(f"合并期间旧文件发生变化: {path.name}")
+                    path.unlink()
+                    removed.append(path)
+            self.write_json(self.deliveries_ledger_path, {target.name: record})
+        except Exception:
+            if original is None:
+                target.unlink(missing_ok=True)
+            else:
+                self._atomic_delivery(target, original)
+            for path in removed:
+                self._atomic_delivery(path, retire[path])
+            raise
+        return {
+            "path": str(target), "filename": target.name, "sha256": record["sha256"],
+            "size_bytes": len(content), "kind": pages[key][0]["kind"], "record": record,
+            "page_id": key, "page_sha256": pages[key][0]["sha256"], "page_ids": list(pages),
+        }
+
+    def consolidate_deliveries(self) -> dict[str, Any]:
+        """Fold registered root deliveries and exact, verifiable internal copies into one file."""
+        with self.write_lock():
+            pages, retire, original, _ = self._registered_pages(self.load_deliveries(), "reject")
+            if not pages:
+                raise ValueError("没有已登记的正式交付")
+            if "html-bundle" in pages:
+                rec, raw = pages["html-bundle"]
+                duplicate = self.out_dir / offline.FILENAME
+                if duplicate.is_file() and duplicate.resolve() == duplicate and duplicate.read_bytes() == raw:
+                    retire[duplicate] = raw
+                sheet = self.cache_dir / "verification.html"
+                if sheet.is_file() and sheet.resolve() == sheet:
+                    from cad2sim.plugins.middleware.verification_gate import VerificationGatePlugin
+
+                    embedded = self._extract_embedded_html_bundle_meta(raw.decode("utf-8"))
+                    data = sheet.read_bytes()
+                    if embedded and VerificationGatePlugin.render(embedded) == data.decode("utf-8").replace("\r\n", "\n"):
+                        if b'CAD2Sim Verification Gate' not in raw:
+                            info = dict(rec, kind="verification", filename=sheet.name,
+                                        sha256=hashlib.sha256(data).hexdigest(), size_bytes=len(data))
+                            pages["verification"] = (info, data)
+                        retire[sheet] = data
+            key = "html-bundle" if "html-bundle" in pages else next(iter(pages))
+            if not retire and original is not None:
+                return dict(migrated=False, already_current=True, filename=offline.FILENAME,
+                            path=str(self.root / offline.FILENAME), sha256=hashlib.sha256(original).hexdigest(),
+                            page_ids=list(pages))
+            return dict(self._store_pages(pages, retire, original, key), migrated=True, already_current=False)
+
     def publish_html(
         self,
         staged_path: str | Path,
@@ -414,68 +561,11 @@ class ProjectWorkspace:
             experiment_id=experiment_id,
             candidate_id=candidate_id,
         )
-        target = self.delivery_target(filename)
-        new_sha256 = hashlib.sha256(content).hexdigest()
-        backup_path: Path | None = None
-
         with self.write_lock():
-            target = self.delivery_target(filename)
             if verify_under_lock is not None:
                 verify_under_lock()
-            ledger = self.load_deliveries()
-            existing_bytes = None
-            if target.exists():
-                existing_bytes = target.read_bytes()
-                existing_sha256 = hashlib.sha256(existing_bytes).hexdigest()
-                prev = ledger.get(filename)
-                known_unmodified = bool(prev and prev.get("sha256") == existing_sha256)
-                if not known_unmodified:
-                    if conflict_policy == "reject":
-                        reason = (
-                            "modified_by_user"
-                            if prev is not None
-                            else "untracked_existing_file"
-                        )
-                        raise DeliveryConflictError(
-                            f"工程根目录已存在同名文件 {filename}（{'已被手动修改' if prev is not None else '非工具登记交付物'}），已保留原文件。请显式指定 conflict_policy='backup_and_replace' 或 'overwrite'，或手动重命名后重试。",
-                            filename=filename,
-                            existing_sha256=existing_sha256,
-                            expected_sha256=prev.get("sha256") if prev else None,
-                            reason=reason,
-                        )
-                    if conflict_policy == "backup_and_replace":
-                        backup_dir = self.history_dir / "delivery_backups"
-                        if backup_dir.exists() and backup_dir.resolve() != backup_dir:
-                            raise ValueError("备份目录不能通过链接重定向")
-                        backup_dir.mkdir(parents=True, exist_ok=True)
-                        backup_path = backup_dir / f"{target.stem}.{existing_sha256[:8]}.html"
-                        with tempfile.NamedTemporaryFile(
-                            dir=backup_dir, delete=False, prefix=".cad2sim_bak_", suffix=".tmp"
-                        ) as bf:
-                            bf.write(existing_bytes)
-                            bf.flush()
-                            os.fsync(bf.fileno())
-                            bak_tmp = Path(bf.name)
-                        try:
-                            os.replace(bak_tmp, backup_path)
-                        finally:
-                            bak_tmp.unlink(missing_ok=True)
-
-            tmp_path: Path | None = None
-            try:
-                with tempfile.NamedTemporaryFile(
-                    dir=self.root, delete=False, prefix=".cad2sim_pub_", suffix=".tmp"
-                ) as f:
-                    tmp_path = Path(f.name)
-                    f.write(content)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp_path, target)
-                tmp_path = None
-            finally:
-                if tmp_path is not None:
-                    tmp_path.unlink(missing_ok=True)
-
+            pages, retire, original, backup_path = self._registered_pages(self.load_deliveries(), conflict_policy)
+            new_sha256 = hashlib.sha256(content).hexdigest()
             record: dict[str, Any] = {
                 "filename": filename,
                 "kind": kind,
@@ -492,27 +582,11 @@ class ProjectWorkspace:
             }
             if extra_meta:
                 record["meta"] = extra_meta
-            ledger[filename] = record
-            try:
-                self.write_json(self.deliveries_ledger_path, ledger)
-            except Exception:
-                # A failed ledger update must not leave a new, unregistered delivery.
-                if existing_bytes is None:
-                    target.unlink(missing_ok=True)
-                else:
-                    with tempfile.NamedTemporaryFile(dir=self.root, delete=False, suffix=".tmp") as saved:
-                        saved.write(existing_bytes)
-                    os.replace(saved.name, target)
-                raise
-
-        out: dict[str, Any] = {
-            "path": str(target),
-            "filename": filename,
-            "sha256": new_sha256,
-            "size_bytes": len(content),
-            "kind": kind,
-            "record": record,
-        }
+            key = offline.page_id(record)
+            if kind == "html-bundle":
+                pages.pop("verification", None)
+            pages[key] = (record, content)
+            out = self._store_pages(pages, retire, original, key)
         if backup_path is not None:
             out["backup_path"] = str(backup_path)
         return out
@@ -539,7 +613,8 @@ class ProjectWorkspace:
         conflict_policy: str = "reject",
     ) -> dict[str, Any]:
         """Explicitly verify and migrate a single legacy .cad2sim/out/*.html deliverable to project root."""
-        target = self.delivery_target(filename)
+        self.delivery_target(filename)
+        target = self.delivery_target(offline.FILENAME)
         legacy_path = self.out_dir / filename
         if legacy_path.is_symlink() or (legacy_path.exists() and legacy_path.resolve().parent != self.out_dir.resolve()):
             raise ValueError(f"旧交付路径非法: {filename}")
@@ -564,20 +639,17 @@ class ProjectWorkspace:
         else:
             raise ValueError(f"仅支持迁移已知命名规则的正式交付物，不支持任意文件名: {filename}")
 
+        key = offline.page_id({"kind": kind, "run_id": run_id})
+        current = self.load_deliveries().get(target.name, {})
+        page = current.get("pages", {}).get(key)
+        if current.get("kind") == kind and offline.page_id(current) == key:
+            page = current
+        verified = (page and target.is_file()
+                    and hashlib.sha256(target.read_bytes()).hexdigest() == current["sha256"])
         if not legacy_path.exists() or not legacy_path.is_file():
-            # Idempotent check: already migrated to root and recorded?
-            ledger = self.load_deliveries()
-            if target.is_file() and filename in ledger:
-                cur_sha = hashlib.sha256(target.read_bytes()).hexdigest()
-                if cur_sha == ledger[filename].get("sha256"):
-                    return {
-                        "migrated": False,
-                        "already_current": True,
-                        "filename": filename,
-                        "path": str(target),
-                        "sha256": cur_sha,
-                        "legacy_cleaned": False,
-                    }
+            if verified:
+                return dict(migrated=False, already_current=True, filename=target.name,
+                            path=str(target), sha256=current["sha256"], legacy_cleaned=False)
             return {
                 "migrated": False,
                 "already_current": False,
@@ -771,13 +843,7 @@ class ProjectWorkspace:
 
         source_key = source_key or model.source_key(self)
 
-        # Idempotent check if root already has identical verified bytes and ledger entry
-        ledger = self.load_deliveries()
-        already_same = (
-            target.is_file()
-            and hashlib.sha256(target.read_bytes()).hexdigest() == legacy_sha
-            and ledger.get(filename, {}).get("sha256") == legacy_sha
-        )
+        already_same = bool(verified and page["sha256"] == legacy_sha)
         if not already_same:
             published = self.publish_html(
                 legacy_path,
@@ -790,37 +856,29 @@ class ProjectWorkspace:
                 conflict_policy=conflict_policy,
                 extra_meta={"migrated_from": str(legacy_path.relative_to(self.root).as_posix())},
             )
-            if published["sha256"] != legacy_sha:
+            if published["page_sha256"] != legacy_sha:
                 raise RuntimeError("迁移后字节摘要核对失败")
         else:
-            published = {
-                "path": str(target),
-                "filename": filename,
-                "sha256": legacy_sha,
-                "size_bytes": len(legacy_bytes),
-                "kind": kind,
-                "record": ledger[filename],
-            }
+            published = dict(path=str(target), sha256=current["sha256"], size_bytes=current["size_bytes"])
 
         cleaned = False
         if cleanup_legacy:
             with self.write_lock():
-                if (
-                    target.is_file()
-                    and hashlib.sha256(target.read_bytes()).hexdigest() == legacy_sha
-                    and legacy_path.is_file()
-                    and hashlib.sha256(legacy_path.read_bytes()).hexdigest() == legacy_sha
-                ):
+                record = self.load_deliveries()[target.name]
+                restored = offline.unpack(target.read_bytes(), record)
+                if (key in restored and restored[key][1] == legacy_bytes and legacy_path.is_file()
+                        and legacy_path.resolve() == legacy_path and legacy_path.read_bytes() == legacy_bytes):
                     legacy_path.unlink()
                     cleaned = True
 
         return {
             "migrated": not already_same,
             "already_current": already_same,
-            "filename": filename,
+            "filename": target.name,
             "path": published["path"],
-            "sha256": legacy_sha,
-            "size_bytes": len(legacy_bytes),
+            "sha256": published["sha256"],
+            "page_sha256": legacy_sha,
+            "size_bytes": published["size_bytes"],
             "run_id": run_id,
             "model_revision": model_revision,
             "legacy_path": str(legacy_path),

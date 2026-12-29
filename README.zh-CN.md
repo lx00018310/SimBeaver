@@ -138,7 +138,7 @@ npm.cmd ci --ignore-scripts
 | **8** | **仿真执行、工况对比与单车换盘（3）** | `run_simulation`, `compare_profiles`, `simulate_exchange` | 执行原生/OpenFlow3D 仿真、多工况对比与单车多线换盘测算 |
 | **9** | **独立质量审查、事件追踪与根因分析（9）** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `diagnose_run`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | 独立质量门禁审查、区间并集诊断与产能下限核算、事件流追踪与异常根因定位 |
 | **10** | **冻结实验管理与多方案自动寻优（17）** | `list_strategies`, `validate_strategy`, `create_strategy_extension`, `create_experiment`, `propose_candidates`, `run_experiment`, `optimize_experiment`, `compare_experiment`, `deliver_experiment`, `deliver_candidate`, `propose_adoption`, `reproduce_candidate`, `experiment_status`, `pause_experiment`, `resume_experiment`, `archive_experiment`, `distill_strategy` | 冻结快照隔离实验、六维可插拔调度策略、A/B 分层自动寻优与 Pareto 选集、根目录对比回放、采纳草稿、复现清单与脱敏能力卡提炼 |
-| **11** | **结果交付与可复用能力/配方（12）** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | 原子发布根目录单文件离线 HTML（`cad2sim_offline.html` / `cad2sim_compare.html` / `kpi_report.html`）、迁移旧工程交付及管理声明式组合配方 |
+| **11** | **结果交付与可复用能力/配方（12）** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | 原子更新根目录唯一 `cad2sim_offline.html` 的各页面、验证合并旧工程交付及管理声明式组合配方 |
 
 ## 五类端到端 AI 执行剧本
 
@@ -158,7 +158,7 @@ npm.cmd ci --ignore-scripts
 .\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_native_view.py "<html路径>"
 
 # 多方案对比页离线 2.5D 回放与时间跳转一致性核验
-.\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_compare_view.py "<cad2sim_compare.html路径>"
+.\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_compare_view.py "<cad2sim_offline.html路径>"
 
 # 单车换盘 2.5D 几何核验
 .\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_exchange_view.py "<html路径>"

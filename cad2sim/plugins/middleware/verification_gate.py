@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import html
-from pathlib import Path
 from typing import Any
 
 from cad2sim.core.ir import compute_conveyor_capacities
@@ -21,6 +20,14 @@ class VerificationGatePlugin(MiddlewarePlugin):
     )
 
     def before_simulate(self, bundle: dict[str, Any]) -> dict[str, Any]:
+        self.render(bundle)
+        return {
+            "ok": True, "issues": [],
+            "artifacts": {"assumptions_count": len((bundle.get("params") or {}).get("assumptions", []))},
+        }
+
+    @staticmethod
+    def render(bundle: dict[str, Any]) -> str:
         layout = bundle.get("layout") or {}
         params = bundle.get("params") or {}
         process = bundle.get("process") or {}
@@ -42,7 +49,7 @@ class VerificationGatePlugin(MiddlewarePlugin):
             for a in assumptions
         )
 
-        page = f"""<!doctype html>
+        return f"""<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><title>CAD2Sim Verification Gate</title>
 <style>
 body{{margin:0;font-family:Inter,system-ui,sans-serif;background:#0f172a;color:#e2e8f0;padding:24px}}
@@ -72,27 +79,6 @@ th{{color:#94a3b8;font-size:11px;text-transform:uppercase}}
     <table><thead><tr><th>Key</th><th>Value</th><th>Source</th><th>Note</th></tr></thead><tbody>{rows_asm}</tbody></table>
   </div>
 </div></body></html>"""
-
-        cache_dir = bundle.get("cache_dir")
-        out_dir = bundle.get("out_dir")
-        artifact_path = None
-        if cache_dir:
-            p = Path(cache_dir) / "verification.html"
-        elif out_dir:
-            out_path = Path(out_dir)
-            p = (out_path.parent / "cache" / "verification.html") if out_path.name == "out" else (out_path / "cache" / "verification.html")
-        else:
-            p = None
-        if p is not None:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(page, encoding="utf-8")
-            artifact_path = str(p)
-
-        return {
-            "ok": True,
-            "issues": [],
-            "artifacts": {"verification_html": artifact_path, "assumptions_count": len(assumptions)},
-        }
 
 
 def _render_layout_svg(layout: dict[str, Any]) -> str:

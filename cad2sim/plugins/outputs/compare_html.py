@@ -60,7 +60,7 @@ def deliver_experiment_compare(
     conflict_policy: str = "reject",
     embed_candidate_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Build and atomically publish <project_root>/cad2sim_compare.html via workspace.publish_html."""
+    """Update the comparison page of the shared offline file."""
     ws = hub.ws
     edir = exp.experiment_dir(ws, experiment_id)
     spec = exp.load_experiment_spec(ws, experiment_id)
@@ -199,6 +199,7 @@ def deliver_experiment_compare(
         "comparison_id": cmp["comparison_id"],
         "html_path": pub["path"],
         "filename": pub["filename"],
+        "page_id": pub["page_id"],
         "sha256": pub["sha256"],
         "size_bytes": pub["size_bytes"],
         "size_mb": round(pub["size_bytes"] / 1048576.0, 2),
@@ -217,7 +218,7 @@ def deliver_single_candidate(
     seed: int | None = None,
     conflict_policy: str = "reject",
 ) -> dict[str, Any]:
-    """Export one verified experiment candidate as <project_root>/cad2sim_<exp>_<cand>.html without touching main HTML."""
+    """Add one verified candidate page while preserving the main replay."""
     ws = hub.ws
     edir = exp.experiment_dir(ws, experiment_id)
     spec = exp.load_experiment_spec(ws, experiment_id)
@@ -301,6 +302,7 @@ def deliver_single_candidate(
         "run_id": att_rec["run_id"],
         "html_path": pub["path"],
         "filename": pub["filename"],
+        "page_id": pub["page_id"],
         "sha256": pub["sha256"],
         "size_bytes": pub["size_bytes"],
         "backup_path": pub.get("backup_path"),

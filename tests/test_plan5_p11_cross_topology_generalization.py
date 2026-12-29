@@ -16,6 +16,7 @@ from tempfile import TemporaryDirectory
 from cad2sim.core import experiments as exp
 from cad2sim.core import model
 from cad2sim.kernel.optimization import compare_experiment, optimize_experiment
+from cad2sim.core.offline import unpack
 from cad2sim.pipeline import Cad2SimHub
 from cad2sim.runtime.tools import ToolCatalog
 from tests.fixtures.baseline_scenarios import build_two_segment_project
@@ -110,11 +111,11 @@ class TestPlan5P11CrossTopologyGeneralization(unittest.TestCase):
             self.assertTrue(cmp["recommendations"]["recommended"]["available"])
             rec_cid = cmp["recommendations"]["recommended"]["candidate_id"]
 
-            # 5. Deliver offline compare HTML to root (must not touch main cad2sim_offline.html!)
+            # 5. Deliver offline compare HTML to root (preserve main page bytes)
             deliv = cat.call_tool("deliver_experiment", {"experiment_id": eid}, ctx)
             self.assertEqual(deliv["status"], "ok", deliv.get("summary"))
-            self.assertEqual(Path(deliv["data"]["html_path"]), root / "cad2sim_compare.html")
-            self.assertEqual((root / "cad2sim_offline.html").read_bytes(), main_html_before)
+            self.assertEqual(Path(deliv["data"]["html_path"]), root / "cad2sim_offline.html")
+            self.assertEqual(unpack((root / "cad2sim_offline.html").read_bytes(), hub.ws.load_deliveries()["cad2sim_offline.html"])["html-bundle"][1], main_html_before)
 
             # 6. Reproduce & Adopt fastest Layer B candidate -> Confirm -> Formal run -> Verify parity -> Rollback
             b_cands = [c for c in cmp["layer_b_report"]["candidates"] if c["physically_valid"] == "pass"]

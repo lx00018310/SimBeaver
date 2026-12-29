@@ -268,6 +268,7 @@ class Cad2SimHub:
             diagnostic = (ws.read_ir("cad") or {}).get("diagnostic")
         return {
             "path": published["path"],
+            "page_id": published["page_id"],
             "delivery_sha256": published["sha256"],
             "entities": geo["entities"],
             "expanded": geo["expanded"],
@@ -549,6 +550,8 @@ class Cad2SimHub:
                 )
             out = dict(result, geometry_check=trace["geometry_check"], delivery_sha256=published["sha256"])
             out[path_key] = published["path"]
+            out["page_id"] = published["page_id"]
+            out["size_kb"] = round(published["size_bytes"] / 1024, 1)
             if "backup_path" in published:
                 out["backup_path"] = published["backup_path"]
             return out

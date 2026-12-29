@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAD2Sim · 离线仿真</title>
+<style>
+*{box-sizing:border-box}body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#0c1422;color:#e7eef8;font:14px system-ui,"Microsoft YaHei",sans-serif}
+header,nav{display:flex;align-items:center;gap:6px}header{padding:0 16px;border-bottom:1px solid #304057;flex:none}strong{letter-spacing:.3px;margin-right:14px}strong span{color:#52d9cc}
+nav{overflow:auto;scrollbar-width:thin;height:50px}button{background:transparent;white-space:nowrap;border:0;border-bottom:3px solid transparent;padding:0 14px;color:#b5c5d8;cursor:pointer;font:inherit;height:100%}
+button:hover{background:#172739;color:white}button[aria-current]{color:#67e6d6;border-color:currentColor;background:#142938;font-weight:600}
+code{margin-left:auto;white-space:nowrap;color:#aabace;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;min-height:0;position:relative}iframe{display:block;border:none;width:100%;height:100%}
+#status{position:absolute;inset:0;background:#101d30;display:grid;place-items:center}#status[hidden]{display:none}
+@media(max-width:850px){header{padding:0 6px}code,strong{display:none}button{padding:0 10px}}
+</style>
+</head>
+<body>
+<header><strong>CAD<span>2</span>Sim</strong><nav aria-label="仿真页面"></nav><code></code></header>
+<main><div id="status" role="status">正在打开仿真…</div></main>
+<script type="application/json" id="cad2sim-pages">__OFFLINE_PAGES__</script>
+<script>
+const source=document.querySelector('#cad2sim-pages'), pages=JSON.parse(source.textContent)
+source.remove()
+const nav=document.querySelector('nav'), main=document.querySelector('main'), notice=document.querySelector('#status')
+let current='', url='', version=0
+for(const item of pages){
+  const b=document.createElement('button')
+  b.dataset.kind=item.kind
+  b.textContent=item.title+(pages.filter(p=>p.kind===item.kind).length>1?' · '+item.id.split(':').slice(1).join(' / '):'')
+  b.title=item.id
+  b.onclick=()=>{location.hash=item.id}
+  nav.append(b)
+}
+async function openPage(){
+  const item=pages.find(p=>p.id===location.hash.slice(1)) || pages.find(p=>p.kind===location.hash.slice(1)) || pages[0]
+  if(current===item.id)return
+  const ticket=++version
+  current=item.id
+  Array.from(nav.children).forEach((b,i)=>{if(item===pages[i])b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})
+  document.title=item.title+' · CAD2Sim'
+  document.querySelector('code').textContent=item.ref
+  main.querySelector('iframe')?.remove()
+  if(url) URL.revokeObjectURL(url)
+  notice.hidden=false
+  notice.textContent='正在打开'+item.title+'…'
+  try{
+    const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(item.data):Uint8Array.from(atob(item.data),c=>c.charCodeAt(0))
+    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
+    const doc=await new Response(stream).blob()
+    if(ticket!==version)return
+    const frame=document.createElement('iframe')
+    frame.name='cad2sim-view'
+    frame.title=item.title
+    frame.dataset.kind=item.kind
+    url=URL.createObjectURL(new Blob([doc],{type:'text/html;charset=utf-8'}))
+    frame.onload=()=>{if(ticket===version){notice.hidden=true;frame.dataset.ready='true'}}
+    frame.src=url
+    main.append(frame)
+  }catch(e){
+    if(ticket===version)notice.textContent='页面解压失败，请使用新版 Edge 或 Chrome 打开。'+e.message
+  }
+}
+window.addEventListener('hashchange',openPage)
+openPage()
+</script>
+</body>
+</html>

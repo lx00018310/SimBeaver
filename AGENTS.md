@@ -4,7 +4,7 @@
 
 ## 1. 目标与边界
 
-- **产品定位**：面向 AI Agent 的本地物流仿真工具包（CLI / stdio MCP），所有仿真工程统一置于仓内 `workspaces/<project_id>/`（Git 忽略），最终交付为单个自包含全结果离线 HTML（无常驻 Web 后台）。
+- **产品定位**：面向 AI Agent 的本地物流仿真工具包（CLI / stdio MCP），所有仿真工程统一置于仓内 `workspaces/<project_id>/`（Git 忽略），最终交付为工程根目录唯一的自包含全结果离线文件 `cad2sim_offline.html`（无常驻 Web 后台）。主仿真、KPI、方案对比、候选回放、布局核验及后续图形化分析作为同一文件内的页面/模块，不能另建正式 HTML。新增交付更新对应页面，其他已验证页面须保留；旧文件经逐页摘要核对后显式合并，用户手工文件和历史证据不自动清理。
 - **受保护边界**：
   - 通用工具层（`cad2sim/runtime/`、`cad2sim/core/`、`cad2sim/quality/`）不得硬编码具体工厂名、客户坐标、订单或特定产线调用顺序。
   - 所有持久化状态修改必须经由工程服务统一入口（`core/workspace.py`、`core/project_manager.py`、`core/changes.py`、`pipeline.py`），CLI、MCP、插件不得绕过版本校验直接改写。

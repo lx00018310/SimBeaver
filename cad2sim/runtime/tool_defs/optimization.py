@@ -707,8 +707,8 @@ def register(catalog) -> None:
             "version": "1.0.0",
             "provider": "cad2sim.plugins",
             "kind": "standard",
-            "title_zh": "发布实验多方案离线对比 HTML 至根目录",
-            "description_zh": "核验所有嵌入轨迹与独立审查摘要后，将多方案分层对比与 2.5D 回放原子发布至工程根目录 cad2sim_compare.html（绝不覆盖主交付 cad2sim_offline.html）。",
+            "title_zh": "更新离线 HTML 的方案对比页",
+            "description_zh": "核验所有嵌入轨迹与独立审查摘要后，更新根目录 cad2sim_offline.html 中的方案对比页，保留主仿真和其他页面。",
             "scope": "project",
             "side_effect": "export",
             "input_schema": {
@@ -734,8 +734,8 @@ def register(catalog) -> None:
             "version": "1.0.0",
             "provider": "cad2sim.plugins",
             "kind": "standard",
-            "title_zh": "导出单个已验证候选 2.5D 离线 HTML 至根目录",
-            "description_zh": "将指定已验证候选独立导出至工程根目录 cad2sim_<短实验ID>_<短候选ID>.html，绝不覆盖主页面且不修改确认设计。",
+            "title_zh": "更新离线 HTML 的候选回放页",
+            "description_zh": "将已验证候选作为单独页面写入 cad2sim_offline.html，保留其他页面，不修改确认设计。",
             "scope": "project",
             "side_effect": "export",
             "input_schema": {
