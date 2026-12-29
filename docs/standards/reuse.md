@@ -33,3 +33,14 @@
 ## 工程私有配方
 
 `extract_recipe` 从调用记录提取只读步骤与参数类型，移除实参。`save_recipe` 的版本不可覆盖，`catalog_revision` 用于并发控制。试用时绑定本工程的真实参数。`review_recipe` 通过后可附评审记录显式启用，评审仅保存试用参数的摘要。重新验证旧版本可回退。停用后不能通过指定版本绕开停用。步骤只允许白名单工具、前序数据引用和失败即停，最多 30 步。私有配方保存在工程历史中，禁止自动导入共享库。
+
+## 4. 项目结项反哺工艺模板检查表
+
+每完成一个真实项目正式交付，须按以下检查表将可复用口径脱敏沉淀回 `cad2sim/templates/process/`（严格遵循 `cad2sim/spec/process_template.schema.json`）：
+
+1. **新增口径复盘**：梳理该项目在建模或验收阶段暴露的新业务口径（如特殊尾托规则、充电窗口、班次截断或返工上限），确认属于跨项目通用规律而非单厂特例。
+2. **组合优先**：优先以“横切规则积木（`kind="mixin"`）”形式沉淀，避免复制整份基础场景模板导致维护膨胀。
+3. **四件套完备**：确保模板包含 `defaults`（标注 `source="template_default"`）、`required_questions`（标明 `blocking` 与影响路径）、`layout_requirements`（必备角色与拓扑检查）与 `audit_bindings`。
+4. **严格脱敏门禁**：剔除客户名称、具体厂区/产线编号、真实坐标与私有订单数据；运行 `scripts/check_contracts.py` 确认零敏感词且通过 Schema 校验。
+5. **回归用例补齐**：在 `tests/test_process_templates.py` 追加至少 1 条脱敏正反例单元测试（覆盖积木叠加、冲突拦截或台账生成）后再合并至主干。
+

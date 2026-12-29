@@ -1,0 +1,68 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "multi_line_exchange",
+  "kind": "base",
+  "version": "1.0.0",
+  "title_zh": "多线共用换盘与双工位互锁模板",
+  "description_zh": "适用于单车或多车服务多条产线的托盘级换盘研究，每线配置交替双工位，执行取满、放满、取空、补空与回等待点五段循环。",
+  "mode": "exchange",
+  "tags": ["exchange", "multi_line", "dual_slot", "pallet_level"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "shift_hours": 8.0,
+      "exchange": {
+        "vehicle_count": 1,
+        "margin": 0.1,
+        "transfer_s": 12.0,
+        "line_cycle_s": 300.0
+      }
+    },
+    "rules": {
+      "dual_slot_interlock": true,
+      "tie_break_policy": "line_name_asc",
+      "interrupt_charging_on_task": true
+    },
+    "notes_zh": "默认单车服务、余量系数 10%、单次移载 12 s、双工位交替互锁，来单可中断机会充电。"
+  },
+  "required_questions": [
+    {
+      "question_id": "ex_line_cycles",
+      "prompt_zh": "请确认各产线生产节拍（单托满盘时间，秒）及首托相位延迟。",
+      "target_path": "params.exchange.line_cycle_s",
+      "unit": "s",
+      "default_value": 300.0,
+      "blocking": true,
+      "rationale_zh": "产线满盘节拍与相位直接决定同时满盘冲突和停线时长。"
+    },
+    {
+      "question_id": "ex_transfer_time",
+      "prompt_zh": "请确认单次取满/放满/取空/补空移载时间（秒）及行程安全余量系数。",
+      "target_path": "params.exchange.transfer_s",
+      "unit": "s",
+      "default_value": 12.0,
+      "blocking": true,
+      "rationale_zh": "每趟换盘包含四次移载，移载时长占比高。"
+    },
+    {
+      "question_id": "ex_vehicle_count",
+      "prompt_zh": "请确认换盘车辆数量及多线同时满盘时的调度优先级口径。",
+      "target_path": "params.exchange.vehicle_count",
+      "unit": "vehicle",
+      "default_value": 1,
+      "blocking": false,
+      "rationale_zh": "默认按单车及线名升序口径测算。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["exchange_station", "agv_road"],
+    "optional_roles": ["charging_station", "waiting_point", "empty_pallet_source", "full_pallet_dropoff"],
+    "topology_checks": ["exchange_map_connected", "explicit_crossings"],
+    "notes_zh": "须按 CAD 模型空间毫米坐标录入各产线一、二号交替工位、取空点、放满点、等待点及交叉口共享节点。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q01", "Q03", "Q06"],
+    "required_checks": ["Q03.resource_conservation"],
+    "extra_auditors": ["audit_exchange"]
+  }
+}

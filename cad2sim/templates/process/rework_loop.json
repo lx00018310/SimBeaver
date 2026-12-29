@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "rework_loop",
+  "kind": "mixin",
+  "version": "1.0.0",
+  "title_zh": "异常件复核、剔除出口与返修回流闭环积木",
+  "description_zh": "叠加视觉/称重/扫码异常判定、返修回流路径、最大返工次数上限与超限异常剔除出口的闭环规则。",
+  "mode": "any",
+  "compatible_modes": ["conveyor", "palletizing", "dual_line"],
+  "tags": ["mixin", "rework", "quality_loop", "reject_exit"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "rework": {
+        "defect_rate": 0.02,
+        "max_rework_cycles": 2,
+        "rework_time_s": 10.0
+      }
+    },
+    "rules": {
+      "rework_spec": {
+        "enabled": true,
+        "max_retries": 2,
+        "overflow_action": "reject_exit"
+      }
+    },
+    "notes_zh": "默认异常率 2%、最大返工 2 次、单次返修 10 秒，超过上限自动导入异常剔除出口。"
+  },
+  "required_questions": [
+    {
+      "question_id": "rw_trigger_station",
+      "prompt_zh": "请确认触发返工/剔除的检测工位名称及判定条件（如扫码失败、称重超差、视觉异常）。",
+      "target_path": "rules.rework_spec.trigger_station",
+      "blocking": true,
+      "rationale_zh": "返工闭环必须绑定明确的触发工位与判定口径，否则无法通过 validate_rework_rule 校验。"
+    },
+    {
+      "question_id": "rw_defect_rate",
+      "prompt_zh": "请确认预计异常/返工比例（0~1）以及最大允许返工次数上限。",
+      "target_path": "params.rework.defect_rate",
+      "unit": "ratio",
+      "default_value": 0.02,
+      "blocking": true,
+      "rationale_zh": "返工比例决定回流支线负荷与主线合流拥堵。"
+    },
+    {
+      "question_id": "rw_reject_exit",
+      "prompt_zh": "请确认超过返工次数上限后的异常剔除出口工位或支线 ID。",
+      "target_path": "rules.rework_spec.reject_exit",
+      "blocking": true,
+      "rationale_zh": "必须具备明确异常出口，禁止在系统内无限循环造成死锁。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["inspection_station", "reject_exit"],
+    "optional_roles": ["rework_station", "rework_conveyor"],
+    "topology_checks": ["rework_loop_has_exit"],
+    "notes_zh": "图纸须标明检测工位、回流支线及异常剔除出口；正式运行前须通过 validate_rework_rule 核验。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q04", "Q06"],
+    "required_checks": ["Q04.required_sequence", "Q06.order_tail_closure"],
+    "extra_auditors": ["validate_rework_rule"]
+  }
+}

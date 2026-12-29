@@ -248,8 +248,11 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "process_and_design",
         "title_zh": "工艺编译、路由建模与设计确认",
-        "guidance_zh": "常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。",
+        "guidance_zh": "新工程冷启动可先用 list_process_templates / describe_process_template / apply_process_template 挂载工艺模板并生成必问清单，再按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。",
         "tools": (
+            "list_process_templates",
+            "describe_process_template",
+            "apply_process_template",
             "plan_routes",
             "compile_process",
             "propose_design",

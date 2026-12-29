@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "amr_charging",
+  "kind": "mixin",
+  "version": "1.0.0",
+  "title_zh": "AMR/AGV 电量阈值与机会充电积木",
+  "description_zh": "叠加于含 AGV/AMR 搬运的基础模板之上，明确低电强制召回阈值、机会充电条件、充放电速率及进出桩口径。",
+  "mode": "any",
+  "compatible_modes": ["palletizing", "dual_line", "exchange"],
+  "tags": ["mixin", "battery", "charging", "amr"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "battery": {
+        "initial_soc_pct": 100.0,
+        "low_soc_pct": 25.0,
+        "resume_soc_pct": 80.0,
+        "charge_rate_pct_per_min": 2.0,
+        "tail_charge_threshold_pct": 80.0,
+        "tail_charge_rate_pct_per_min": 0.8,
+        "discharge_active_pct_per_min": 0.35,
+        "discharge_idle_pct_per_min": 0.05,
+        "dock_time_s": 15.0
+      }
+    },
+    "rules": {
+      "charging_policy": {
+        "opportunity_charging": true,
+        "interrupt_on_task": true,
+        "docking_uninterruptible": true
+      }
+    },
+    "notes_zh": "默认 25% 低电召回、充至 80% 恢复作业，80% 以上进入尾段慢充；进出桩按作业耗电计算。"
+  },
+  "required_questions": [
+    {
+      "question_id": "chg_low_soc",
+      "prompt_zh": "请确认 AGV/AMR 低电强制回桩阈值（%）与恢复接单电量阈值（%）。",
+      "target_path": "params.battery.low_soc_pct",
+      "unit": "%",
+      "default_value": 25.0,
+      "blocking": true,
+      "rationale_zh": "低电阈值与恢复阈值直接决定班次中途停机充电窗口。"
+    },
+    {
+      "question_id": "chg_rates",
+      "prompt_zh": "请确认主段充电速率、尾段充电切换点与速率、作业/待机每分钟耗电百分点。",
+      "target_path": "params.battery.charge_rate_pct_per_min",
+      "unit": "%/min",
+      "default_value": 2.0,
+      "blocking": true,
+      "rationale_zh": "充放电曲线决定全班次电量是否收敛或触底。"
+    },
+    {
+      "question_id": "chg_opportunity",
+      "prompt_zh": "请确认空闲时是否启用机会充电，以及来单时是否允许中断充电立即响应。",
+      "target_path": "rules.charging_policy.opportunity_charging",
+      "default_value": true,
+      "blocking": false,
+      "rationale_zh": "机会充电策略可显著减少高峰期强制低电停机。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["charging_station"],
+    "optional_roles": ["waiting_point"],
+    "topology_checks": ["charging_station_reachable"],
+    "notes_zh": "须在路网中标明至少 1 个充电桩节点及其单程切换距离/时间。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q03"],
+    "required_checks": ["Q03.resource_conservation"],
+    "extra_auditors": ["audit_battery_balance"]
+  }
+}

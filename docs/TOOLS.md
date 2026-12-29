@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **74** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **77** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -11,7 +11,7 @@
 | 3 | **资料导入与文档解析** | 4 | 优先用 import_source（传 base64 内容）或先复制文件到 sources/ 再调 register_source；需要提取 PPTX/MD/XLSX 正文时用 read_document。 |
 | 4 | **图纸核图、空间测量与差异对比** | 7 | 涉及 CAD 图纸时先用 inspect_drawing / locate_labels 核图与定位，按需用 inspect_entities / query_region / measure_geometry 查坐标和距离。 |
 | 5 | **业务台账、角色与规则核验** | 6 | 用 upsert_requirement / add_question / resolve_question 持久化需求与用户答复；未解决的待答问题会阻断正式仿真。 |
-| 6 | **工艺编译、路由建模与设计确认** | 5 | 常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。 |
+| 6 | **工艺编译、路由建模与设计确认** | 8 | 新工程冷启动可先用 list_process_templates / describe_process_template / apply_process_template 挂载工艺模板并生成必问清单，再按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。 |
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
@@ -87,12 +87,15 @@
 | `resolve_roles` | 解析通用设备角色映射 | `project` | `read_only` | — | 可用 | 将外部自定义设备名称映射为标准工艺角色与端口，检查必需支线完整性。 |
 | `validate_rework_rule` | 核验返工循环规则 | `project` | `read_only` | `spec` | 可用 | 检查返工规则是否具备触发工位、回流路线、返工上限、异常出口与判定条件，缺失时进入待确认。 |
 
-## 6. 工艺编译、路由建模与设计确认（5）
+## 6. 工艺编译、路由建模与设计确认（8）
 
-> **AI 选用指引**：常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。
+> **AI 选用指引**：新工程冷启动可先用 list_process_templates / describe_process_template / apply_process_template 挂载工艺模板并生成必问清单，再按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
+| `list_process_templates` | 列举工艺规则模板 | `workspace` | `read_only` | — | 可用 | 列出内置脱敏基础工艺场景模板与可叠加横切规则积木，支持按 kind 或 mode 过滤。 |
+| `describe_process_template` | 查看工艺模板详情 | `workspace` | `read_only` | `template_id` | 可用 | 返回指定工艺模板或横切积木的完整四件套（行业默认值、必问清单、布局角色要求与默认审查绑定）。 |
+| `apply_process_template` | 挂载工艺模板并编译草案 | `project` | `write_draft` | `template_id` | 可用 | 按 1 个基础模板 + N 个横切积木 + 结构化 clauses_patch 编译工艺草案，自动写入未答必问需求台账并输出布局缺项诊断。 |
 | `plan_routes` | 构建物流输送拓扑 | `project` | `read_only` | — | 可用 | 按图纸中心线识别分合流、断口与环路，显式确认交点并绑定 SKU 后返回可提交路径。 |
 | `compile_process` | 编译输送需求 | `project` | `write_draft` | — | 可用 | 按条款编译中文需求，resolutions 以待解原文为键补充工序、等价条款或排除理由。只生成草稿，需另行确认。 |
 | `propose_design` | 提交设计参数与映射草稿 | `project` | `write_draft` | `patch` | 可用 | 暂存工艺需求、CAD 映射、工艺规则与仿真参数草稿；输送工序用 rules.operations，分流用 rules.paths。 |

@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "dual_line_zero_pick",
+  "kind": "base",
+  "version": "1.0.0",
+  "title_zh": "双线配零、半托 WIP 寄存召回与逐车装车模板",
+  "description_zh": "适用于双线拆垛配零系统，包含三组专职 AGV 车队（配零/中转装车/立库直发）、半托 WIP 寄存召回与整车锁线装车。",
+  "mode": "dual_line",
+  "tags": ["dual_line", "zero_pick", "wip_recall", "truck_loading"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "shift_hours": 8.0,
+      "agv": {
+        "count": 10,
+        "speed_mps": 1.2,
+        "enable_finished_pickup": true
+      },
+      "wip": {
+        "slots": 2
+      }
+    },
+    "rules": {
+      "agv_mode": "layout",
+      "finished_to_wip_then_loading": true,
+      "return_to_dispatch_if_needed": true,
+      "loading_fleet": 2,
+      "direct_fleet": 2
+    },
+    "notes_zh": "默认 10 台 AGV（中转装车 2 台、直发 2 台、其余供配零区）、2 个 WIP 寄存位、启用余料复用。"
+  },
+  "required_questions": [
+    {
+      "question_id": "dl_fleet_split",
+      "prompt_zh": "请确认总 AGV 数量及三组专职车队配比（配零供料 / 成品中转装车 / 立库整板直发）是否允许跨组借车。",
+      "target_path": "params.agv.count",
+      "unit": "vehicle",
+      "default_value": 10,
+      "blocking": true,
+      "rationale_zh": "三组车队互不借车时，任意子车队不足都会导致对应环节拥堵。"
+    },
+    {
+      "question_id": "dl_wip_slots",
+      "prompt_zh": "请确认半托 WIP 寄存位容量及寄存/召回触发条件。",
+      "target_path": "params.wip.slots",
+      "unit": "slot",
+      "default_value": 2,
+      "blocking": true,
+      "rationale_zh": "WIP 寄存位数量决定半托滞留与码垛口堵料风险。"
+    },
+    {
+      "question_id": "dl_return_dispatch",
+      "prompt_zh": "请确认拆垛余料在后续批次仍有需求时，是否暂存余料区复用或一律回立库。",
+      "target_path": "rules.return_to_dispatch_if_needed",
+      "default_value": true,
+      "blocking": false,
+      "rationale_zh": "余料复用显著影响拆垛换托次数与立库搬运负荷。"
+    },
+    {
+      "question_id": "dl_truck_schedule",
+      "prompt_zh": "请提供含整板、零头与车次的排车明细，并确认栈板车或分次发运车次的口径。",
+      "target_path": "params.demand.orders",
+      "blocking": true,
+      "rationale_zh": "逐车锁线装车依赖每辆车的整板与配零完整清单。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["depalletizer", "palletizer", "conveyor", "agv_road", "loading_bay"],
+    "optional_roles": ["wip_buffer", "dispatch_buffer", "asrs_port"],
+    "topology_checks": ["dual_line_branches", "road_network_connected", "loading_line_nodes"],
+    "notes_zh": "须核对双线拆垛口、码垛口、装车线节点（loading:0 起）与 WIP 缓冲位；原图外补充设施须标记为推算。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q01", "Q02", "Q03", "Q04", "Q05", "Q06", "Q07", "Q08", "Q09"],
+    "required_checks": ["Q04.required_sequence", "Q06.order_tail_closure", "Q08.vehicle_exclusivity"],
+    "extra_auditors": ["audit_run"]
+  }
+}

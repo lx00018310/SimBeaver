@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "shift_cutoff",
+  "kind": "mixin",
+  "version": "1.0.0",
+  "title_zh": "班次截断与全量清尾统计口径积木",
+  "description_zh": "明确仿真终止与 KPI 统计口径：按固定班次时长硬截断（hard_cutoff），或持续运行直至所有在途订单彻底清尾（drain_all_orders）。",
+  "mode": "any",
+  "compatible_modes": ["conveyor", "palletizing", "dual_line", "exchange"],
+  "tags": ["mixin", "shift", "kpi_boundary"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "shift_hours": 8.0,
+      "warmup_s": 0.0
+    },
+    "rules": {
+      "cutoff_mode": "drain_all_orders",
+      "count_in_transit_at_cutoff": false
+    },
+    "notes_zh": "默认按全量订单清尾统计（drain_all_orders），截断时在途未完工箱不计入已完成产出。"
+  },
+  "required_questions": [
+    {
+      "question_id": "cutoff_mode",
+      "prompt_zh": "请确认统计口径是按固定班次硬截断（hard_cutoff）还是等待全部订单清尾完工（drain_all_orders）。",
+      "target_path": "rules.cutoff_mode",
+      "default_value": "drain_all_orders",
+      "blocking": true,
+      "rationale_zh": "硬截断与清尾口径会显著改变有效吞吐量与末单完工时间结论。"
+    },
+    {
+      "question_id": "cutoff_warmup",
+      "prompt_zh": "请确认是否需要扣除预热期（秒）后再统计稳态吞吐量。",
+      "target_path": "params.warmup_s",
+      "unit": "s",
+      "default_value": 0.0,
+      "blocking": false,
+      "rationale_zh": "默认从 0 秒开始统计全过程指标。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": [],
+    "optional_roles": [],
+    "topology_checks": [],
+    "notes_zh": "纯统计边界口径积木，无额外 CAD 角色要求。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q01", "Q06"],
+    "required_checks": ["Q06.order_tail_closure"]
+  }
+}

@@ -31,10 +31,11 @@
 
 ## 2. 四类标准任务范例
 
-### 任务一：从零新建工程
+### 任务一：从零新建工程（模板冷启动标准流）
 1. `create_project` 创建空白工程（零预置业务）。
-2. `read_document` 提取 PPTX/XLSX/MD/TXT 业务参数，图片型参数自动记录页码与待核问题。
-3. `query_region` / `measure_geometry` 核对设备候选、尺寸与连通性，完成确认后调用 `run_simulation` 与 `run_checks`。
+2. `list_process_templates` / `describe_process_template` 选定 1 个基础场景模板（如 `continuous_conveyor`、`palletizing_agv`、`dual_line_zero_pick`、`multi_line_exchange`）并按需叠加横切规则积木（如 `amr_charging`、`tail_pallet_policy`、`shift_cutoff`、`rework_loop`）。
+3. `read_document` 提取 PPTX/XLSX/MD/TXT 业务参数，将原文参数整理为带 `source_quote` 的结构化 `clauses_patch`，调用 `apply_process_template` 生成草案：未答必问自动写入需求台账（`.cad2sim/history/requirements.json`，区分阻断项与行业默认试算项），并输出 `layout_diagnostics` 缺失角色诊断。
+4. `query_region` / `measure_geometry` 核对设备候选、尺寸与连通性，收集甲方确认答复消解全部阻断项后，执行 `confirm_design`、`run_simulation` 与 `run_checks`。
 
 ### 任务二：局部改参数并撤回
 1. `get_context` 读取当前 `confirmed_revision`。

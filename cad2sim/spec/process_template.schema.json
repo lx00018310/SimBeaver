@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cad2sim.local/spec/process_template.schema.json",
+  "title": "CAD2Sim Process Rule Template",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "template_id",
+    "kind",
+    "version",
+    "title_zh",
+    "description_zh",
+    "mode",
+    "defaults",
+    "required_questions",
+    "layout_requirements",
+    "audit_bindings"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "template_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["base", "mixin"]
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "title_zh": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description_zh": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": ["conveyor", "palletizing", "dual_line", "exchange", "any"]
+    },
+    "compatible_modes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["conveyor", "palletizing", "dual_line", "exchange", "*"]
+      }
+    },
+    "conflicts_with": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_-]*$"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "params", "rules"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "const": "template_default"
+        },
+        "params": {
+          "type": "object"
+        },
+        "rules": {
+          "type": "object"
+        },
+        "notes_zh": {
+          "type": "string"
+        }
+      }
+    },
+    "required_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["question_id", "prompt_zh", "target_path", "blocking"],
+        "properties": {
+          "question_id": { "type": "string", "minLength": 1 },
+          "prompt_zh": { "type": "string", "minLength": 1 },
+          "target_path": { "type": "string", "minLength": 1 },
+          "unit": { "type": "string" },
+          "default_value": {},
+          "blocking": { "type": "boolean" },
+          "rationale_zh": { "type": "string" }
+        }
+      }
+    },
+    "layout_requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required_roles", "topology_checks"],
+      "properties": {
+        "required_roles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "optional_roles": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "topology_checks": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "notes_zh": {
+          "type": "string"
+        }
+      }
+    },
+    "audit_bindings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_groups"],
+      "properties": {
+        "check_groups": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "required_checks": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "extra_auditors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

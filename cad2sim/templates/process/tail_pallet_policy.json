@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "tail_pallet_policy",
+  "kind": "mixin",
+  "version": "1.0.0",
+  "title_zh": "不足整板尾托处理口径积木",
+  "description_zh": "明确订单或班次末尾不足整板的尾托如何处理：立即封托交接、合并寄存等待下批，或滞留工位等待人工确认。",
+  "mode": "any",
+  "compatible_modes": ["palletizing", "dual_line", "exchange"],
+  "tags": ["mixin", "tail_pallet", "handover"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "tail_pallet": {
+        "max_wait_s": 300.0
+      }
+    },
+    "rules": {
+      "tail_pallet_policy": "seal_and_handover",
+      "allow_mixed_sku_tail": false
+    },
+    "notes_zh": "默认订单完结时不足整板的尾托立即封托交接（seal_and_handover），不允许跨订单混 SKU 拼托。"
+  },
+  "required_questions": [
+    {
+      "question_id": "tail_policy",
+      "prompt_zh": "请确认订单末尾不足整板的尾托处理策略：立即封托交接（seal_and_handover）、寄存待拼（hold_in_wip）还是滞留工位（stay_at_station）。",
+      "target_path": "rules.tail_pallet_policy",
+      "default_value": "seal_and_handover",
+      "blocking": true,
+      "rationale_zh": "尾托处理口径直接影响订单清尾判定与工位占用时长。"
+    },
+    {
+      "question_id": "tail_mixed_sku",
+      "prompt_zh": "请确认尾托是否允许与同车次其他 SKU 混码拼托。",
+      "target_path": "rules.allow_mixed_sku_tail",
+      "default_value": false,
+      "blocking": false,
+      "rationale_zh": "是否允许混码决定最终托盘总数和搬运趟次。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": [],
+    "optional_roles": ["wip_buffer", "finished_buffer"],
+    "topology_checks": [],
+    "notes_zh": "若采用 hold_in_wip 策略，布局须配置至少 1 个 WIP 寄存缓冲位。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q06"],
+    "required_checks": ["Q06.order_tail_closure"]
+  }
+}

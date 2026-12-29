@@ -57,7 +57,10 @@ EXPECTED_64_TOOLS = {
     "resolve_question",
     "resolve_roles",
     "validate_rework_rule",
-    # 6. 工艺编译、路由建模与设计确认 (5)
+    # 6. 工艺编译、路由建模与设计确认 (8)
+    "list_process_templates",
+    "describe_process_template",
+    "apply_process_template",
     "plan_routes",
     "compile_process",
     "propose_design",
