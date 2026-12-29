@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **86** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **88** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -16,7 +16,7 @@
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
 | 10 | **冻结实验管理与多方案自动寻优** | 17 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集；查看/导出（deliver_experiment / deliver_candidate）、复现（reproduce_candidate）、采纳提案（propose_adoption）与归档（archive_experiment）权限严格分离。 |
-| 11 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
+| 11 | **结果交付与可复用能力/配方** | 14 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，定制/重构高可读浅色离线报告调 compose_report_html（并自动执行视觉规范硬校验），独立复核 HTML 视觉规范调 check_html_ui，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
 
@@ -162,13 +162,15 @@
 | `archive_experiment` | 受保护归档实验记录 | `project` | `write_draft` | `experiment_id` | 可用 | 显式将非运行态实验标记为归档状态，完整保护冻结快照、审计证据及被根目录交付物引用的数据。 |
 | `distill_strategy` | 脱敏提炼策略通用能力卡提案 | `project` | `write_draft` | `experiment_id`, `candidate_id`, `capability_id`, `title_zh`, `applicable_conditions`, `non_applicable_conditions`, `parameter_ranges`, `maintenance_cost_note`, `negative_case_evidence`, `second_topology_evidence`, `legacy_regression_verified` | 可用 | 核验正例决策差异、反例/反向场景、第二拓扑验证、旧策略回归与客户信息泄漏扫描后，生成待评审能力卡草稿（绝不自动改写全局目录或默认策略）。 |
 
-## 11. 结果交付与可复用能力/配方（12）
+## 11. 结果交付与可复用能力/配方（14）
 
-> **AI 选用指引**：最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。
+> **AI 选用指引**：最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，定制/重构高可读浅色离线报告调 compose_report_html（并自动执行视觉规范硬校验），独立复核 HTML 视觉规范调 check_html_ui，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
 | `deliver_run` | 按运行编号导出交付物 | `run` | `export` | `output_format` | 可用 | 基于已存在的 run_id 导出工程根目录单文件离线 HTML（html-bundle/report-html/openflow3d-html）或内部 2.5D 结构化回放（web-25d），无结果时拒绝悄悄重算。 |
+| `compose_report_html` | 按浅色视觉规范组装离线 HTML 报告 | `project` | `export` | `output_path` | 可用 | 强约束视觉层（全站统一浅色、全页纵向滚动、独立圆角矩形板块框、统一标题层级与 4 色语义），同时对内容板块数量、图表与分析维度零限制；支持单页或带 source_portal_path 复用原仿真页签的多页签离线门户，写入前自动执行视觉规范硬校验。 |
+| `check_html_ui` | 校验 HTML 是否符合浅色视觉规范 | `project` | `read_only` | `html_path` | 可用 | 程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足全站浅色系、全页滚动与圆角板块框规范，返回结构化违规列表。 |
 | `export_project` | 导出当前有效运行交付物 | `project` | `export` | `target` | 可用 | 为当前有效运行导出单文件全结果离线 HTML（推荐 html-bundle）或 2.5D 结构化回放数据。 |
 | `export_exchange` | 导出可重算的换盘回放 | `project` | `export` | `run_id`, `layout` | 可用 | 按 CAD 原尺寸和位置导出单文件 HTML 到工程根目录。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。 |
 | `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | consolidate_root=true 合并台账登记的根目录页面，逐页验证后清理已合并旧文件及核验一致的内部副本。指定 filename 可迁移 .cad2sim/out/ 的历史交付。唯一入口为 cad2sim_offline.html。 |

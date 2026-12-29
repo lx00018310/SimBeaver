@@ -317,9 +317,11 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "delivery_and_reuse",
         "title_zh": "结果交付与可复用能力/配方",
-        "guidance_zh": "最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。",
+        "guidance_zh": "最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，定制/重构高可读浅色离线报告调 compose_report_html（并自动执行视觉规范硬校验），独立复核 HTML 视觉规范调 check_html_ui，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。",
         "tools": (
             "deliver_run",
+            "compose_report_html",
+            "check_html_ui",
             "export_project",
             "export_exchange",
             "migrate_deliverables",

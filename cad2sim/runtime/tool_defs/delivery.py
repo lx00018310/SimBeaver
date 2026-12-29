@@ -95,6 +95,137 @@ class DeliveryHandlersMixin:
         )
         return ok_response(msg, res, run_id=res.get("run_id"), effective_revision=res.get("model_revision"))
 
+    def _resolve_html_path(self, raw_path: str, args: dict[str, Any], ctx: dict[str, Any]) -> Path:
+        p = Path(raw_path).expanduser()
+        if p.is_absolute():
+            return p.resolve()
+        try:
+            hub = self._resolve_hub(args, ctx)
+            return (hub.ws.root / p).resolve()
+        except Exception:
+            return p.resolve()
+
+    def _handle_compose_report_html(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.gui.light_ui import (
+            extract_portal_pages,
+            render_light_page,
+            render_light_portal,
+            upgrade_source_tab_html,
+            validate_light_ui_html,
+        )
+
+        out_path = self._resolve_html_path(args["output_path"], args, ctx)
+        title = str(args.get("title") or "CAD2Sim 报告")
+        subtitle = str(args.get("subtitle") or "")
+        extra_css = str(args.get("extra_css") or "")
+        extra_js = str(args.get("extra_js") or "")
+        tabs = args.get("tabs")
+        sections = args.get("sections")
+
+        if tabs:
+            source_pages_by_title: dict[str, dict[str, Any]] = {}
+            source_pages_list: list[dict[str, Any]] = []
+            src_portal_arg = args.get("source_portal_path")
+            if src_portal_arg:
+                src_portal_path = self._resolve_html_path(src_portal_arg, args, ctx)
+                if not src_portal_path.is_file():
+                    return error_response("failed", f"源离线报告不存在：{src_portal_path}", "source_portal_missing")
+                source_pages_list = extract_portal_pages(src_portal_path.read_text(encoding="utf-8"))
+                for sp in source_pages_list:
+                    source_pages_by_title[str(sp.get("title", ""))] = sp
+
+            built_pages: list[dict[str, Any]] = []
+            for idx, tab in enumerate(tabs):
+                tab_title = str(tab.get("title") or f"页面 {idx + 1}")
+                tab_id = str(tab.get("id") or f"tab-{idx + 1}")
+                tab_kind = str(tab.get("kind") or "custom")
+                if tab.get("sections"):
+                    tab_html = render_light_page(
+                        title=tab_title,
+                        subtitle=str(tab.get("subtitle") or ""),
+                        sections=tab["sections"],
+                        extra_css=str(tab.get("extra_css") or ""),
+                        extra_js=str(tab.get("extra_js") or ""),
+                        doc_title=f"{tab_title} · {title}",
+                    )
+                elif tab.get("source_portal_tab") is not None:
+                    ref = tab["source_portal_tab"]
+                    matched = None
+                    if isinstance(ref, int) and 0 <= ref < len(source_pages_list):
+                        matched = source_pages_list[ref]
+                    elif isinstance(ref, str) and ref in source_pages_by_title:
+                        matched = source_pages_by_title[ref]
+                    if not matched:
+                        return error_response(
+                            "failed",
+                            f"在 source_portal_path 中未找到页签：{ref}",
+                            "source_tab_not_found",
+                        )
+                    tab_html = upgrade_source_tab_html(matched["html"])
+                    tab_kind = str(tab.get("kind") or matched.get("kind") or "preserved")
+                elif tab.get("raw_html"):
+                    tab_html = str(tab["raw_html"])
+                else:
+                    return error_response(
+                        "failed",
+                        f"页签 '{tab_title}' 必须提供 sections、source_portal_tab 或 raw_html 之一",
+                        "invalid_tab_spec",
+                    )
+                built_pages.append({"id": tab_id, "title": tab_title, "kind": tab_kind, "html": tab_html})
+
+            final_html = render_light_portal(built_pages, title=title)
+        elif sections:
+            final_html = render_light_page(
+                title=title,
+                subtitle=subtitle,
+                sections=sections,
+                extra_css=extra_css,
+                extra_js=extra_js,
+            )
+        else:
+            return error_response("failed", "必须提供 sections（单页模式）或 tabs（多页签门户模式）", "missing_content_spec")
+
+        check = validate_light_ui_html(final_html)
+        if not check["ok"]:
+            return error_response(
+                "failed",
+                f"视觉规范校验未通过（共 {check['issue_count']} 项违规），已阻止写入：{check['issues'][0]['message']}",
+                "ui_contract_violation",
+                data={"validation": check},
+            )
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(final_html, encoding="utf-8")
+        return ok_response(
+            f"已按 CAD2Sim 浅色视觉规范生成 HTML：{out_path.name}",
+            {
+                "output_path": str(out_path),
+                "size_kb": round(out_path.stat().st_size / 1024.0, 1),
+                "validation": check,
+            },
+            artifacts=[{"kind": "report_html", "path": str(out_path)}],
+        )
+
+    def _handle_check_html_ui(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.gui.light_ui import validate_light_ui_html
+
+        target = self._resolve_html_path(args["html_path"], args, ctx)
+        if not target.is_file():
+            return error_response("failed", f"待校验 HTML 文件不存在：{target}", "html_not_found")
+        check = validate_light_ui_html(target.read_text(encoding="utf-8"))
+        if not check["ok"]:
+            return error_response(
+                "failed",
+                f"HTML 视觉规范校验未通过（{check['issue_count']} 项问题）",
+                "ui_contract_violation",
+                data={"html_path": str(target), "validation": check},
+            )
+        return ok_response(
+            f"HTML 视觉规范校验通过（已检 {len(check['checked_tabs'])} 个页面）",
+            {"html_path": str(target), "validation": check},
+        )
+
+
 def register(catalog) -> None:
     catalog.register(
         {
@@ -126,6 +257,67 @@ def register(catalog) -> None:
             "output_schema": {"type": "object"},
         },
         catalog._handle_deliver_run,
+    )
+
+    catalog.register(
+        {
+            "tool_id": "compose_report_html",
+            "version": "1.0.0",
+            "provider": "cad2sim.gui",
+            "kind": "standard",
+            "title_zh": "按浅色视觉规范组装离线 HTML 报告",
+            "description_zh": "强约束视觉层（全站统一浅色、全页纵向滚动、独立圆角矩形板块框、统一标题层级与 4 色语义），同时对内容板块数量、图表与分析维度零限制；支持单页或带 source_portal_path 复用原仿真页签的多页签离线门户，写入前自动执行视觉规范硬校验。",
+            "scope": "project",
+            "side_effect": "export",
+            "input_schema": {
+                "type": "object",
+                "required": ["output_path"],
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "output_path": {"type": "string", "minLength": 1},
+                    "title": {"type": "string"},
+                    "subtitle": {"type": "string"},
+                    "source_portal_path": {"type": "string"},
+                    "sections": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                    },
+                    "tabs": {
+                        "type": "array",
+                        "items": {"type": "object"},
+                    },
+                    "extra_css": {"type": "string"},
+                    "extra_js": {"type": "string"},
+                },
+                "additionalProperties": False,
+            },
+            "output_schema": {"type": "object"},
+        },
+        catalog._handle_compose_report_html,
+    )
+
+    catalog.register(
+        {
+            "tool_id": "check_html_ui",
+            "version": "1.0.0",
+            "provider": "cad2sim.gui",
+            "kind": "standard",
+            "title_zh": "校验 HTML 是否符合浅色视觉规范",
+            "description_zh": "程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足全站浅色系、全页滚动与圆角板块框规范，返回结构化违规列表。",
+            "scope": "project",
+            "side_effect": "read_only",
+            "input_schema": {
+                "type": "object",
+                "required": ["html_path"],
+                "properties": {
+                    "project_id": {"type": "string"},
+                    "html_path": {"type": "string", "minLength": 1},
+                },
+                "additionalProperties": False,
+            },
+            "output_schema": {"type": "object"},
+        },
+        catalog._handle_check_html_ui,
     )
 
     catalog.register(
