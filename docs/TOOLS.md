@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **74** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **78** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -15,7 +15,7 @@
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
-| 10 | **冻结实验管理与多方案自动寻优** | 8 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。 |
+| 10 | **冻结实验管理与多方案自动寻优** | 12 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集，必要时用 create_strategy_extension / distill_strategy 受控扩展与提炼能力卡。 |
 | 11 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
@@ -135,20 +135,24 @@
 | `explain_wait` | 解释物件或资源等待原因 | `run` | `read_only` | `target_id` | 可用 | 基于运行事件流分析阻塞、缺料、故障、等空托或互斥段等待，严格区分事件实证与推测线索。 |
 | `inspect_issue` | 定位运行首个异常与上下文事件 | `run` | `read_only` | `checks_report` | 可用 | 按运行事件与检查结论定位首个异常对象、发生时刻与前后上下文事件。 |
 
-## 10. 冻结实验管理与多方案自动寻优（8）
+## 10. 冻结实验管理与多方案自动寻优（12）
 
-> **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。
+> **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集，必要时用 create_strategy_extension / distill_strategy 受控扩展与提炼能力卡。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
 | `list_strategies` | 列出可用调度策略与决策钩子能力矩阵 | `workspace` | `read_only` | — | 可用 | 只读列出内置策略与当前工程私有扩展策略的版本、支持引擎、支持决策钩子、参数契约与代码摘要。 |
 | `validate_strategy` | 校验调度策略声明与拓扑适用性 | `workspace` | `read_only` | `strategy` | 可用 | 按工程当前确认拓扑或指定 engine_mode 只读校验策略 ID、参数契约与决策钩子支持矩阵，不注册且不执行任意代码。 |
+| `create_strategy_extension` | 受控创建实验私有调度策略扩展 | `project` | `write_draft` | `strategy_id`, `name`, `proposal`, `policies` | 可用 | 基于结构化提案在工程私有实验目录创建冻结的声明式策略扩展（或经明确授权的受控沙箱校验），不修改全局默认策略。 |
 | `create_experiment` | 创建冻结对照实验 | `revision` | `write_draft` | — | 可用 | 冻结当前已确认工程版本、工况、需求台账与输入快照，创建隔离的私有实验台账，不修改正式设计或主交付物。 |
 | `propose_candidates` | 提案并校验实验候选方案 | `project` | `write_draft` | `experiment_id`, `proposals` | 可用 | 按固定资源层（A）与获准资源层（B）校验候选方案、按规范配置去重并记录拒绝理由，不执行仿真且不修改确认设计。 |
 | `run_experiment` | 在预算内隔离执行实验候选 | `project` | `simulate` | `experiment_id` | 可用 | 以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。 |
+| `optimize_experiment` | 执行确定性分层自动寻优 | `project` | `simulate` | `experiment_id` | 可用 | 在冻结快照与预算内运行多轮确定性寻优（基准→Layer A 单因素→依赖结果的组合与细化→获准 Layer B 资源探测与边界回测→独立复核种子），记录停止原因与未覆盖空间。 |
+| `compare_experiment` | 分层多目标比较与 Pareto 选集 | `project` | `read_only` | `experiment_id` | 可用 | 基于已审查候选按 A/B 层输出指标对比、非支配 Pareto 集、最快/最省资源/最低成本/最低能耗/综合推荐及排除项，缺失指标不按零值参与比较。 |
 | `experiment_status` | 查询实验状态与剩余预算 | `project` | `read_only` | — | 可用 | 只读查询实验排队、完成、失败、跳过计数、剩余预算、过期状态及候选列表。 |
 | `pause_experiment` | 暂停实验执行 | `project` | `write_draft` | `experiment_id` | 可用 | 在任务边界标记实验为暂停状态，保留已提交的原子尝试记录与检查点。 |
 | `resume_experiment` | 核验快照并恢复实验 | `project` | `write_draft` | `experiment_id` | 可用 | 恢复前校验冻结快照与已完成尝试摘要，自动隔离损坏产物并仅重排未完成项。 |
+| `distill_strategy` | 脱敏提炼策略通用能力卡提案 | `project` | `write_draft` | `experiment_id`, `candidate_id`, `capability_id`, `title_zh`, `applicable_conditions`, `non_applicable_conditions`, `parameter_ranges`, `maintenance_cost_note`, `negative_case_evidence`, `second_topology_evidence`, `legacy_regression_verified` | 可用 | 核验正例决策差异、反例/反向场景、第二拓扑验证、旧策略回归与客户信息泄漏扫描后，生成待评审能力卡草稿（绝不自动改写全局目录或默认策略）。 |
 
 ## 11. 结果交付与可复用能力/配方（12）
 

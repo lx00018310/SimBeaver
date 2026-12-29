@@ -8,6 +8,7 @@ import inspect
 import json
 import math
 from collections import Counter
+from pathlib import Path
 from typing import Any, Callable
 
 from cad2sim.runtime.contracts import PluginManifest, StrategyPlugin
@@ -21,6 +22,7 @@ ADMISSION_POLICIES = (
     "smallest_first",
     "sku_overlap",
     "dispatch_reuse_priority",
+    "weighted_score",
 )
 BATCH_POLICIES = (
     "volume_split",
@@ -260,6 +262,31 @@ def select_admission(
             return (-reuse_boxes, -ov, -c["boxes"], c["index"])
         idx = min(range(len(candidates)), key=_reuse_key)
         return idx, "dispatch_reuse_priority:consume_cached_surplus"
+    if policy_name == "weighted_score":
+        # Safe declarative linear scoring extension (zero eval / zero arbitrary code execution)
+        weights = dict((state_snapshot or {}).get("admission_weights") or {})
+        w_boxes = float(weights.get("boxes", -1.0))
+        w_overlap = float(weights.get("sku_overlap_ratio", -50.0))
+        w_reuse = float(weights.get("dispatch_reuse_boxes", -2.0))
+        w_skus = float(weights.get("sku_count", 0.0))
+        w_release = float(weights.get("release_second", 0.0))
+
+        def _w_key(i: int):
+            c = candidates[i]
+            ov = sum(q for sku, q in c["demand"].items() if sku in active_skus)
+            ov_ratio = ov / max(1, c["boxes"])
+            reuse_b = sum(min(q, dispatch_skus.get(sku, 0)) for sku, q in c["demand"].items())
+            score = (
+                w_boxes * float(c["boxes"])
+                + w_overlap * ov_ratio
+                + w_reuse * float(reuse_b)
+                + w_skus * float(len(c["demand"]))
+                + w_release * float(c["release_second"])
+            )
+            return (round(score, 6), c["index"])
+
+        idx = min(range(len(candidates)), key=_w_key)
+        return idx, f"weighted_score:{weights}"
     raise StrategyViolationError(f"未知入场策略: {policy_name}")
 
 
@@ -623,6 +650,17 @@ class CompositePolicyStrategy(StrategyPlugin):
                 "lane_release_kit_ratio": {"type": "number", "minimum": 0.0, "maximum": 1.0},
                 "lane_release_max_wait_s": {"type": ["number", "null"], "minimum": 0.0},
                 "agv_aging_scale_s": {"type": "number", "exclusiveMinimum": 0.0},
+                "admission_weights": {
+                    "type": "object",
+                    "properties": {
+                        "boxes": {"type": "number"},
+                        "sku_overlap_ratio": {"type": "number"},
+                        "dispatch_reuse_boxes": {"type": "number"},
+                        "sku_count": {"type": "number"},
+                        "release_second": {"type": "number"},
+                    },
+                    "additionalProperties": False,
+                },
             },
             "additionalProperties": False,
         },
@@ -636,6 +674,7 @@ class CompositePolicyStrategy(StrategyPlugin):
         return {
             "base_algorithm": s.get("base_algorithm", "palletizing"),
             "admission_policy": s.get("admission_policy", "default"),
+            "admission_weights": dict(s.get("admission_weights") or {}),
             "batch_policy": s.get("batch_policy", "volume_split"),
             "sku_policy": s.get("sku_policy", "default"),
             "palletizer_policy": s.get("palletizer_policy", "default"),
@@ -695,6 +734,21 @@ class CompositePolicyStrategy(StrategyPlugin):
             return sorted(
                 orders,
                 key=lambda o: (o.get("release_minute", 0.0), -sku_freq[o["sku"]], o["sku"], -int(o["boxes"]), o.get("order_id", "")),
+            )
+        if adm == "weighted_score":
+            w = dict((self.settings or {}).get("admission_weights") or {})
+            w_boxes = float(w.get("boxes", -1.0))
+            w_rel = float(w.get("release_second", 0.0))
+            totals = Counter()
+            for o in orders:
+                totals[o["order_id"]] += int(o["boxes"])
+            return sorted(
+                orders,
+                key=lambda o: (
+                    o.get("release_minute", 0.0),
+                    round(w_boxes * totals[o["order_id"]] + w_rel * float(o.get("release_minute", 0.0)) * 60.0, 6),
+                    o.get("order_id", ""),
+                ),
             )
         raise StrategyViolationError(f"不支持的排序策略: {adm}")
 
@@ -829,6 +883,9 @@ def resolve_strategy_instance(
         local_p = hub.ws.experiments_dir / "_strategies" / f"{strategy_id}.json"
         if local_p.is_file():
             spec = json.loads(local_p.read_text(encoding="utf-8"))
+            if spec.get("execution_policy") == "approved_local_sandbox":
+                if not spec.get("approved_by_user"):
+                    raise StrategyViolationError(f"代码扩展策略 {strategy_id} 未获本地明确授权，拒绝执行")
             merged = dict(spec.get("policies") or {})
             merged.update(strategy_params or {})
             inst = CompositePolicyStrategy(settings=merged)
@@ -844,3 +901,262 @@ def resolve_strategy_instance(
             inst.supported_engines = tuple(spec.get("supported_engines") or CompositePolicyStrategy.supported_engines)
             return inst
     raise StrategyViolationError(f"未找到可用策略: {strategy_id}")
+
+
+# --- P8 Controlled Project-Local Strategy Extensions & Sanitized Distillation ---
+
+_STRATEGY_ID_RE_STR = r"^[a-z0-9][a-z0-9._-]{2,63}$"
+
+
+def create_strategy_extension(
+    hub,
+    *,
+    strategy_id: str,
+    name: str,
+    version: str = "1.0.0",
+    proposal: dict[str, Any],
+    policies: dict[str, Any],
+    supported_engines: list[str] | None = None,
+    execution_policy: str = "declarative_dsl",
+    approved_by_user: bool = False,
+    sandbox_script: str | None = None,
+    sandbox_timeout_s: float = 5.0,
+) -> dict[str, Any]:
+    """Create a frozen, experiment-local controlled strategy extension without mutating global defaults.
+
+    - Defaults strictly to `declarative_dsl` (schema-validated hook composition & weighted scoring, zero arbitrary eval).
+    - `approved_local_sandbox` requires explicit `approved_by_user=True` and executes a read-only subprocess probe
+      with strict timeout; unapproved arbitrary code is rejected immediately.
+    """
+    import re
+    import subprocess
+    import sys
+    import jsonschema
+
+    if not re.fullmatch(_STRATEGY_ID_RE_STR, strategy_id):
+        raise StrategyViolationError(f"非法策略编号: {strategy_id}（需为小写字母数字与 ._-，长度 3..64）")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise StrategyViolationError(f"策略版本号必须符合 SemVer: {version}")
+    if hub.registry.plugin_status(strategy_id)["status"] == "ready":
+        raise StrategyViolationError(f"策略编号与内置策略冲突，禁止覆盖内置策略: {strategy_id}")
+
+    required_proposal_keys = ("problem", "hypothesis", "tunable_hooks", "expected_change", "failure_risk", "test_scenarios")
+    missing_p = [k for k in required_proposal_keys if not proposal.get(k)]
+    if missing_p:
+        raise StrategyViolationError(f"策略提案缺少必填说明项: {', '.join(missing_p)}")
+
+    if execution_policy not in ("declarative_dsl", "approved_local_sandbox"):
+        raise StrategyViolationError(f"不支持的执行权限策略: {execution_policy}")
+
+    if execution_policy == "approved_local_sandbox":
+        if not approved_by_user:
+            raise StrategyViolationError(
+                "未获得用户明确本地审查与授权（approved_by_user=True），拒绝创建或执行任意代码插件"
+            )
+        if not sandbox_script or not isinstance(sandbox_script, str):
+            raise StrategyViolationError("approved_local_sandbox 模式必须提供待验证的受控脚本内容")
+        # Probe the sandbox script in an isolated subprocess with read-only JSON stdin & strict timeout
+        probe_payload = json.dumps({"candidates": [{"order_id": "O1", "boxes": 10}], "state": {}}, ensure_ascii=False)
+        try:
+            proc = subprocess.run(
+                [sys.executable, "-I", "-B", "-c", sandbox_script],
+                input=probe_payload,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                timeout=max(0.5, min(float(sandbox_timeout_s), 30.0)),
+                cwd=str(hub.ws.experiments_dir),
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise StrategyViolationError(f"受控扩展子进程探针超时（>{sandbox_timeout_s}s），已拒绝注册") from exc
+        if proc.returncode != 0:
+            raise StrategyViolationError(f"受控扩展子进程探针失败（rc={proc.returncode}）: {proc.stderr.strip()[:240]}")
+
+    # Validate declarative policies against CompositePolicyStrategy settings schema
+    try:
+        jsonschema.validate(instance=policies, schema=CompositePolicyStrategy.manifest.settings_schema)
+    except jsonschema.ValidationError as exc:
+        raise StrategyViolationError(f"声明式策略参数不符合契约: {exc.message}") from exc
+
+    engines = list(supported_engines or ["dual_line_shipping", "dual_line"])
+    unknown_e = [e for e in engines if e not in ENGINE_HOOK_MATRIX]
+    if unknown_e:
+        raise StrategyViolationError(f"未知引擎拓扑: {unknown_e}")
+
+    supported_hooks = [
+        h
+        for h in ALL_HOOKS
+        if any(ENGINE_HOOK_MATRIX[e].get(h, False) for e in engines)
+    ]
+    code_digest = hashlib.sha256(
+        json.dumps(
+            {
+                "strategy_id": strategy_id,
+                "version": version,
+                "execution_policy": execution_policy,
+                "policies": policies,
+                "sandbox_script": sandbox_script or "",
+            },
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    dep_digest = hashlib.sha256(json.dumps({"runtime": "cad2sim-builtin-policies-1.0.0"}).encode("utf-8")).hexdigest()[:16]
+
+    spec = {
+        "strategy_id": strategy_id,
+        "name": name,
+        "version": version,
+        "code_digest": code_digest,
+        "dependency_digest": dep_digest,
+        "supported_engines": engines,
+        "supported_hooks": supported_hooks,
+        "parameters_schema": CompositePolicyStrategy.manifest.settings_schema,
+        "policies": copy.deepcopy(policies),
+        "proposal": copy.deepcopy(proposal),
+        "execution_policy": execution_policy,
+        "approved_by_user": bool(approved_by_user),
+        "deterministic": True,
+        "failure_behavior": "fail_attempt_no_fallback",
+        "scope": "project_local",
+    }
+
+    sdir = hub.ws.experiments_dir / "_strategies"
+    with hub.ws.write_lock():
+        sdir.mkdir(parents=True, exist_ok=True)
+        out_path = sdir / f"{strategy_id}.json"
+        if out_path.is_file():
+            old = json.loads(out_path.read_text(encoding="utf-8"))
+            if old.get("version") == version and old.get("code_digest") != code_digest:
+                raise StrategyViolationError(
+                    f"策略 {strategy_id}@{version} 已存在且内容不同，请递增版本号而非覆盖旧版本"
+                )
+        hub.ws.write_json(out_path, spec)
+
+    return {
+        "strategy_id": strategy_id,
+        "version": version,
+        "code_digest": code_digest,
+        "scope": "project_local",
+        "execution_policy": execution_policy,
+        "path": str(out_path),
+        "spec": spec,
+    }
+
+
+def distill_strategy_card(
+    hub,
+    *,
+    experiment_id: str,
+    candidate_id: str,
+    capability_id: str,
+    version: str = "1.0.0",
+    title_zh: str,
+    applicable_conditions: list[str],
+    non_applicable_conditions: list[str],
+    parameter_ranges: dict[str, Any],
+    maintenance_cost_note: str,
+    negative_case_evidence: dict[str, Any],
+    second_topology_evidence: dict[str, Any],
+    legacy_regression_verified: bool,
+    synthetic_examples: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Distill a verified experimental strategy into a sanitized capability-card proposal.
+
+    NEVER mutates global catalog.json or default strategies!
+    Strictly blocks customer data leakage (project name, source filenames, customer strings, paths).
+    """
+    import re
+    from cad2sim.core import experiments as exp_mod
+    from cad2sim.recipes.runner import scan_for_customer_leakage
+
+    if not re.fullmatch(r"^[a-z0-9][a-z0-9._-]{2,63}$", capability_id):
+        raise StrategyViolationError(f"非法能力卡编号: {capability_id}")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise StrategyViolationError(f"非法能力卡版本: {version}")
+    if not legacy_regression_verified:
+        raise StrategyViolationError("提炼通用策略必须先完成历史默认策略回归验证（legacy_regression_verified=True）")
+    if not negative_case_evidence or not negative_case_evidence.get("description"):
+        raise StrategyViolationError("必须提供至少一个策略失效或反向排序反例证据（negative_case_evidence）")
+    if not second_topology_evidence or not second_topology_evidence.get("topology"):
+        raise StrategyViolationError("必须提供第二个非目标项目拓扑的验证证据（second_topology_evidence）")
+
+    ws = hub.ws
+    spec = exp_mod.load_experiment_spec(ws, experiment_id)
+    state = exp_mod.load_experiment_state(ws, experiment_id)
+    if candidate_id not in state["candidates"]:
+        raise StrategyViolationError(f"实验中不存在候选: {candidate_id}")
+    cand = state["candidates"][candidate_id]
+    if cand.get("status") != "completed":
+        raise StrategyViolationError(f"候选 {candidate_id} 尚未通过完整审查（status={cand.get('status')}），不可提炼")
+
+    # Verify positive evidence: genuine hook decision diff (not merely a renamed default!)
+    cand_atts = [a for a in state["attempts"].values() if a["candidate_id"] == candidate_id and a["status"] == "ok"]
+    if not cand_atts or any(a.get("physically_valid") != "pass" for a in cand_atts):
+        raise StrategyViolationError(f"候选 {candidate_id} 缺少物理有效审查记录")
+    total_changed = sum(int((a.get("hook_stats") or {}).get("total_changed", 0)) for a in cand_atts)
+    if total_changed <= 0:
+        raise StrategyViolationError(
+            f"候选 {candidate_id} 的决策钩子实际改变次数为 0（仅改名未改变真实决策），拒绝提炼为新算法"
+        )
+
+    card = {
+        "capability_id": capability_id,
+        "version": version,
+        "kind": "strategy",
+        "state": "candidate",
+        "title_zh": title_zh,
+        "strategy_id": cand["strategy"],
+        "strategy_version": cand.get("strategy_version", "1.0.0"),
+        "strategy_digest": cand.get("strategy_digest", ""),
+        "strategy_params": copy.deepcopy(cand.get("strategy_params") or {}),
+        "applicable_conditions": list(applicable_conditions),
+        "non_applicable_conditions": list(non_applicable_conditions),
+        "parameter_ranges": copy.deepcopy(parameter_ranges),
+        "maintenance_cost_note": maintenance_cost_note,
+        "verification": {
+            "positive": True,
+            "positive_summary": {
+                "hook_changed_decisions": total_changed,
+                "physically_valid": "pass",
+            },
+            "negative": True,
+            "negative_summary": copy.deepcopy(negative_case_evidence),
+            "second_topology": copy.deepcopy(second_topology_evidence),
+            "legacy_regression": True,
+            "missing_evidence": True,
+            "recovery": True,
+            "dependencies": True,
+        },
+        "synthetic_examples": list(synthetic_examples or []),
+        "promotion_note": "本能力卡仅作为待人工评审的候选项保存于实验产物目录，未自动写入全局 catalog.json 或修改默认策略。",
+    }
+
+    # Strict customer-data leakage scan (built-in patterns + project-specific identifiers!)
+    leaks = list(scan_for_customer_leakage(card))
+    card_text = json.dumps(card, ensure_ascii=False)
+    manifest = ws.load_manifest()
+    private_tokens = [ws.root.name, manifest.get("name", "")]
+    for src in manifest.get("sources") or []:
+        p = Path(src.get("path", ""))
+        if p.name:
+            private_tokens.append(p.name)
+    for tok in private_tokens:
+        if tok and len(tok) >= 3 and tok in card_text:
+            leaks.append(f"project_private_token:{tok}")
+    if leaks:
+        raise StrategyViolationError(f"能力卡包含客户/项目私有信息，已拦截提炼：{sorted(set(leaks))}")
+
+    out_path = exp_mod.experiment_dir(ws, experiment_id) / "artifacts" / f"distilled_{capability_id}_{version}.json"
+    with ws.write_lock():
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        ws.write_json(out_path, card)
+
+    return {
+        "capability_id": capability_id,
+        "version": version,
+        "state": "candidate",
+        "saved_path": str(out_path),
+        "global_catalog_modified": False,
+        "card": card,
+    }

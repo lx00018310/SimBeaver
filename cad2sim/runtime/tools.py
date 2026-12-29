@@ -296,16 +296,20 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "experiments_and_optimization",
         "title_zh": "冻结实验管理与多方案自动寻优",
-        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。",
+        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集，必要时用 create_strategy_extension / distill_strategy 受控扩展与提炼能力卡。",
         "tools": (
             "list_strategies",
             "validate_strategy",
+            "create_strategy_extension",
             "create_experiment",
             "propose_candidates",
             "run_experiment",
+            "optimize_experiment",
+            "compare_experiment",
             "experiment_status",
             "pause_experiment",
             "resume_experiment",
+            "distill_strategy",
         ),
     },
     {
@@ -1674,6 +1678,140 @@ class ToolCatalog:
 
         self.register(
             {
+                "tool_id": "create_strategy_extension",
+                "version": "1.0.0",
+                "provider": "cad2sim.plugins",
+                "kind": "standard",
+                "title_zh": "受控创建实验私有调度策略扩展",
+                "description_zh": "基于结构化提案在工程私有实验目录创建冻结的声明式策略扩展（或经明确授权的受控沙箱校验），不修改全局默认策略。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["strategy_id", "name", "proposal", "policies"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "strategy_id": {"type": "string", "minLength": 3},
+                        "name": {"type": "string", "minLength": 1},
+                        "version": {"type": "string"},
+                        "proposal": {"type": "object"},
+                        "policies": {"type": "object"},
+                        "supported_engines": {"type": "array", "items": {"type": "string"}},
+                        "execution_policy": {"type": "string", "enum": ["declarative_dsl", "approved_local_sandbox"]},
+                        "approved_by_user": {"type": "boolean"},
+                        "sandbox_script": {"type": "string"},
+                        "sandbox_timeout_s": {"type": "number", "exclusiveMinimum": 0},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_create_strategy_extension,
+        )
+
+        self.register(
+            {
+                "tool_id": "optimize_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.kernel",
+                "kind": "standard",
+                "title_zh": "执行确定性分层自动寻优",
+                "description_zh": "在冻结快照与预算内运行多轮确定性寻优（基准→Layer A 单因素→依赖结果的组合与细化→获准 Layer B 资源探测与边界回测→独立复核种子），记录停止原因与未覆盖空间。",
+                "scope": "project",
+                "side_effect": "simulate",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "max_rounds": {"type": "integer", "minimum": 1, "maximum": 10},
+                        "max_workers": {"type": "integer", "minimum": 1, "maximum": 16},
+                        "include_layer_b": {"type": "boolean"},
+                        "stop_on_first_feasible": {"type": "boolean"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_optimize_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "compare_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.kernel",
+                "kind": "standard",
+                "title_zh": "分层多目标比较与 Pareto 选集",
+                "description_zh": "基于已审查候选按 A/B 层输出指标对比、非支配 Pareto 集、最快/最省资源/最低成本/最低能耗/综合推荐及排除项，缺失指标不按零值参与比较。",
+                "scope": "project",
+                "side_effect": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "persist": {"type": "boolean"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_compare_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "distill_strategy",
+                "version": "1.0.0",
+                "provider": "cad2sim.recipes",
+                "kind": "standard",
+                "title_zh": "脱敏提炼策略通用能力卡提案",
+                "description_zh": "核验正例决策差异、反例/反向场景、第二拓扑验证、旧策略回归与客户信息泄漏扫描后，生成待评审能力卡草稿（绝不自动改写全局目录或默认策略）。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": [
+                        "experiment_id",
+                        "candidate_id",
+                        "capability_id",
+                        "title_zh",
+                        "applicable_conditions",
+                        "non_applicable_conditions",
+                        "parameter_ranges",
+                        "maintenance_cost_note",
+                        "negative_case_evidence",
+                        "second_topology_evidence",
+                        "legacy_regression_verified",
+                    ],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "candidate_id": {"type": "string", "minLength": 1},
+                        "capability_id": {"type": "string", "minLength": 3},
+                        "version": {"type": "string"},
+                        "title_zh": {"type": "string", "minLength": 1},
+                        "applicable_conditions": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                        "non_applicable_conditions": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                        "parameter_ranges": {"type": "object"},
+                        "maintenance_cost_note": {"type": "string", "minLength": 1},
+                        "negative_case_evidence": {"type": "object"},
+                        "second_topology_evidence": {"type": "object"},
+                        "legacy_regression_verified": {"type": "boolean"},
+                        "synthetic_examples": {"type": "array", "items": {"type": "object"}},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_distill_strategy,
+        )
+
+        self.register(
+            {
                 "tool_id": "resume_experiment",
                 "version": "1.0.0",
                 "provider": "cad2sim.core",
@@ -2558,6 +2696,78 @@ class ToolCatalog:
             reason=args.get("reason", "user_paused"),
         )
         return ok_response(f"实验 {args['experiment_id']} 已暂停", res)
+
+    def _handle_create_strategy_extension(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.strategies.policies import create_strategy_extension
+
+        hub = self._resolve_hub(args, ctx)
+        res = create_strategy_extension(
+            hub,
+            strategy_id=args["strategy_id"],
+            name=args["name"],
+            version=args.get("version", "1.0.0"),
+            proposal=args["proposal"],
+            policies=args["policies"],
+            supported_engines=args.get("supported_engines"),
+            execution_policy=args.get("execution_policy", "declarative_dsl"),
+            approved_by_user=bool(args.get("approved_by_user", False)),
+            sandbox_script=args.get("sandbox_script"),
+            sandbox_timeout_s=float(args.get("sandbox_timeout_s", 5.0)),
+        )
+        return ok_response(f"已创建实验私有策略扩展 {res['strategy_id']}@{res['version']}", res)
+
+    def _handle_optimize_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.kernel.optimization import optimize_experiment
+
+        hub = self._resolve_hub(args, ctx)
+        res = optimize_experiment(
+            hub,
+            args["experiment_id"],
+            max_rounds=int(args.get("max_rounds", 4)),
+            max_workers=args.get("max_workers"),
+            include_layer_b=args.get("include_layer_b"),
+            stop_on_first_feasible=args.get("stop_on_first_feasible"),
+        )
+        return ok_response(
+            f"自动寻优结束（停止原因：{res['stop_reason']}）",
+            res,
+        )
+
+    def _handle_compare_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.kernel.optimization import compare_experiment
+
+        hub = self._resolve_hub(args, ctx)
+        res = compare_experiment(
+            hub,
+            args["experiment_id"],
+            persist=bool(args.get("persist", True)),
+        )
+        return ok_response(
+            f"实验比较完成：有效 {res['coverage']['valid_candidates']} 项，达标 {res['coverage']['feasible_candidates']} 项",
+            res,
+        )
+
+    def _handle_distill_strategy(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.strategies.policies import distill_strategy_card
+
+        hub = self._resolve_hub(args, ctx)
+        res = distill_strategy_card(
+            hub,
+            experiment_id=args["experiment_id"],
+            candidate_id=args["candidate_id"],
+            capability_id=args["capability_id"],
+            version=args.get("version", "1.0.0"),
+            title_zh=args["title_zh"],
+            applicable_conditions=args["applicable_conditions"],
+            non_applicable_conditions=args["non_applicable_conditions"],
+            parameter_ranges=args["parameter_ranges"],
+            maintenance_cost_note=args["maintenance_cost_note"],
+            negative_case_evidence=args["negative_case_evidence"],
+            second_topology_evidence=args["second_topology_evidence"],
+            legacy_regression_verified=bool(args["legacy_regression_verified"]),
+            synthetic_examples=args.get("synthetic_examples"),
+        )
+        return ok_response(f"已生成待评审通用策略能力卡草稿 {res['capability_id']}@{res['version']}", res)
 
     def _handle_resume_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.core import experiments

@@ -647,6 +647,7 @@ class LineSimulation:
         self.hook_recorder = hook_recorder
         self.custom_hooks = dict(custom_hooks or {})
         self.admission_policy = str(config.get("admission_policy", "default"))
+        self.admission_weights = dict(config.get("admission_weights") or {})
         self.sku_policy = str(config.get("sku_policy", "default"))
         self.palletizer_policy = str(config.get("palletizer_policy", "default"))
         self.agv_dispatch_policy = str(config.get("agv_dispatch_policy", "default"))
@@ -1239,7 +1240,11 @@ class LineSimulation:
                 active_skus=self.active_skus(),
                 dispatch_skus=disp_skus,
                 custom_fn=custom_adm,
-                state_snapshot={"now_s": self.clock.now, "active_skus": sorted(self.active_skus())},
+                state_snapshot={
+                    "now_s": self.clock.now,
+                    "active_skus": sorted(self.active_skus()),
+                    "admission_weights": self.admission_weights,
+                },
             )
         if self.hook_recorder is not None and len(candidates) > 1:
             self.hook_recorder.record(

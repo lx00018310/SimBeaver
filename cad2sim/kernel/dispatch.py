@@ -34,7 +34,8 @@ class Dispatch(BaseModel):
     direct_fleet: PositiveInt | None = None
     extra_starts: list[str] = []
     # P4 pluggable scheduling decision hook parameters (default to legacy behavior)
-    admission_policy: Literal["default", "fcfs", "largest_first", "smallest_first", "sku_overlap", "dispatch_reuse_priority"] = "default"
+    admission_policy: Literal["default", "fcfs", "largest_first", "smallest_first", "sku_overlap", "dispatch_reuse_priority", "weighted_score"] = "default"
+    admission_weights: dict[str, float] = {}
     batch_policy: Literal["volume_split", "pick_balanced", "sku_clustered_balanced"] = "volume_split"
     sku_policy: Literal["default", "reuse_dispatch_first", "next_need_first"] = "default"
     palletizer_policy: Literal["default", "earliest_available", "sku_affinity_balanced"] = "default"
@@ -239,6 +240,7 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
             base_alg_override = hp.get("base_algorithm")
             for k in (
                 "admission_policy",
+                "admission_weights",
                 "batch_policy",
                 "sku_policy",
                 "palletizer_policy",
