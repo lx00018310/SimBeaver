@@ -17,7 +17,7 @@ from cad2sim.kernel.dual_line.models import (
     Station,
     WipEntry,
 )
-from cad2sim.kernel.dual_line.simulation import ORDER_ALGORITHMS, LineSimulation
+from cad2sim.kernel.dual_line.simulation import ORDER_ALGORITHMS, LineSimulation, SimContext
 from cad2sim.kernel.dual_line.topology import (
     branch_length_m,
     conveyor_capacities,
@@ -39,6 +39,7 @@ __all__ = [
     "DispatchEntry",
     "Lane",
     "LineSimulation",
+    "SimContext",
     "ORDER_ALGORITHMS",
     "Order",
     "Pallet",
