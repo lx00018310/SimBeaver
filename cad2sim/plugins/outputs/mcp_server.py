@@ -95,35 +95,18 @@ class McpServerPlugin(OutputPlugin):
 
 
 def call(hub, name, args):
-    import jsonschema
-
     from cad2sim.core.project_manager import ProjectManager
-    from cad2sim.kernel.bench import compare_profiles
     from cad2sim.runtime.tools import ToolCatalog
+    from cad2sim.runtime.tool_defs._common import error_response
 
-    spec = next((t for t in all_mcp_tools() if t["name"] == name), None)
-    if not spec:
-        raise ValueError("未知工具 " + name)
-    jsonschema.validate(args, spec["inputSchema"])
-
-    # Multi-project workspace mode (blank startup with ProjectManager)
     if isinstance(hub, ProjectManager):
-        catalog = ToolCatalog()
-        ctx = {"pm": hub}
-        if args.get("project_id") and name not in ("project_init", "project_restore"):
-            ctx["project_id"] = args["project_id"]
-        if name == "call_tool":
-            return catalog.call_tool(args["tool_id"], args.get("args") or {}, ctx)
-        return catalog.call_tool(name, args, ctx)
-
-    if args.get("project_id", hub.ws.root.name) != hub.ws.root.name:
-        raise ValueError("项目编号与当前工程不一致")
-    if any(t["name"] == name for t in MCP_TOOLS) and not (name == "run_simulation" and set(args) - {"profile", "strategy"}):
-        return legacy_call(hub, name, args)
-    catalog = ToolCatalog(hub.registry)
-    ctx = {"hub": hub, "project_id": hub.ws.root.name}
+        catalog, ctx = ToolCatalog(), {"pm": hub}
+    else:
+        catalog, ctx = ToolCatalog(hub.registry), {"hub": hub, "project_id": hub.ws.root.name}
     if name == "call_tool":
-        return catalog.call_tool(args["tool_id"], args.get("args") or {}, ctx)
+        if not isinstance(args, dict) or not isinstance(args.get("tool_id"), str) or set(args) - {"tool_id", "args"}:
+            return error_response("failed", "请提供有效工具名与参数", "invalid_args")
+        return catalog.call_tool(args["tool_id"], args.get("args"), ctx)
     return catalog.call_tool(name, args, ctx)
 
 
@@ -155,16 +138,6 @@ def legacy_call(hub, name, args):
         return hub.confirm(args["revision"])
     if name == "verify_project":
         return hub.verify(args.get("profile"))
-    if name == "run_simulation":
-        trace = hub.simulate(args.get("profile"), args.get("strategy"))
-        return dict(
-            kpis=trace["kpis"],
-            geometry_check=trace["geometry_check"],
-            duration_s=trace["duration_s"],
-            replay_s=trace["replay_s"],
-            batches=trace["dispatch"].get("batches", []),
-            agv_trips=trace["dispatch"].get("agv_trips", {}),
-        )
     if name == "compare_profiles":
         return compare_profiles(hub.ws, hub.registry)
     if name == "diff_cad":
@@ -179,10 +152,10 @@ def legacy_call(hub, name, args):
     raise ValueError("未知旧接口")
 
 
-def all_mcp_tools():
+def all_mcp_tools(registry=None):
     from cad2sim.runtime.tools import ToolCatalog
 
-    catalog = ToolCatalog()
+    catalog = ToolCatalog(registry)
     existing = {t["name"] for t in MCP_TOOLS}
     extra = [
         tool(
@@ -219,10 +192,16 @@ def all_mcp_tools():
 
 
 def handle(hub, req):
+    if not isinstance(req, dict) or not isinstance(req.get("method"), str):
+        return dict(jsonrpc="2.0", id=None, error=dict(code=-32600, message="Invalid Request"))
     if "id" not in req:
         return None
     reply = dict(jsonrpc="2.0", id=req["id"])
     method, params = req.get("method"), req.get("params", {})
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return dict(reply, error=dict(code=-32602, message="Invalid params"))
     if method == "initialize":
         version = params.get("protocolVersion")
         versions = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
@@ -234,12 +213,12 @@ def handle(hub, req):
     elif method == "ping":
         reply["result"] = {}
     elif method == "tools/list":
-        reply["result"] = dict(tools=all_mcp_tools())
+        reply["result"] = dict(tools=all_mcp_tools(getattr(hub, "registry", None)))
     elif method == "tools/call":
         try:
-            data = call(hub, params["name"], params.get("arguments") or {})
+            data = call(hub, params["name"], params.get("arguments", {}))
             content = json.dumps(data, ensure_ascii=False)
-            failed = False
+            failed = data["status"] == "failed"
         except Exception as exc:
             content = str(exc)
             failed = True
@@ -257,9 +236,12 @@ def serve_stdio(project_dir: Path):
         hub = Cad2SimHub(project_dir)
     else:
         hub = ProjectManager(project_dir)
-    sys.stdin.reconfigure(encoding="utf-8")
-    sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdin, sys.stdout):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     for line in sys.stdin:
+        if not line.strip():
+            continue
         try:
             reply = handle(hub, json.loads(line))
         except (ValueError, TypeError, KeyError):

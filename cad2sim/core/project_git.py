@@ -158,16 +158,13 @@ def execute(ws, action, args, target=None):
             "tags": git(root, "tag", "--list").splitlines(),
         }
     if action == "history":
-        return {
-            "history": git(root, "log", "-50", "--format=%H %cI %D %s").splitlines()
-            if head
-            else []
-        }
+        rows = git(root, "log", "-51", "--format=%H %cI %D %s").splitlines() if head else []
+        return {"history": rows[:50], "truncated": len(rows) > 50}
     if action == "diff":
         refs = [revision(root, args[k]) for k in ("before", "after")]
         return {
             "files": git(root, "diff", "--name-status", *refs, "--").splitlines(),
-            "config": git(
+            "config": (config := git(
                 root,
                 "diff",
                 "--no-ext-diff",
@@ -178,7 +175,10 @@ def execute(ws, action, args, target=None):
                 "cad2sim.yml",
                 "profiles",
                 "cad2sim.lock.json",
-            )[:32000],
+                ".cad2sim/history/questions.json",
+                ".cad2sim/history/requirements.json",
+            ))[:32000],
+            "truncated": len(config) > 32000,
         }
     if action == "restore":
         return restore(root, target, revision(root, args["ref"]))

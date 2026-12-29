@@ -22,7 +22,10 @@ class CadHandlersMixin:
         if args.get("layout") is not None:
             return args["layout"]
         hub = self._resolve_hub(args, ctx)
-        return hub.ws.read_ir("layout")
+        layout = hub.ws.read_ir("layout")
+        if layout is None:
+            raise ValueError("缺少已确认布局，请提供 layout 或先确认设计")
+        return layout
 
     def _handle_query_region(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.core.spatial import query_region
@@ -82,7 +85,7 @@ def register(catalog) -> None:
             "repeat_count": {"type": "integer", "minimum": 1},
             "bbox": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}}),
         catalog._inspect_drawing)
-    register_mcp_bridge_tools(catalog, allowed_names={"locate_labels", "inspect_entities", "diff_cad"})
+    register_mcp_bridge_tools(catalog, allowed_names={"inspect_entities", "diff_cad"})
     catalog.register(
         {
             "tool_id": "query_region",

@@ -19,8 +19,9 @@ class SimulationHandlersMixin:
                 continue
             if eid and pid != eid:
                 continue
-            inst = cls()
-            engines.append(inst.capabilities())
+            if self.registry.plugin_status(pid)["status"] != "ready":
+                continue
+            engines.append(self.registry.safe_call(pid, "capabilities"))
         if eid and not engines:
             return error_response("unsupported", f"未知仿真引擎：{eid}", "unknown_engine", target=eid)
         return ok_response(f"共 {len(engines)} 个仿真引擎", {"engines": engines})
@@ -201,7 +202,7 @@ def register(catalog) -> None:
             "side_effect": "read_only",
             "input_schema": {
                 "type": "object",
-                "properties": {"engine_id": {"type": "string"}},
+                "properties": {"engine_id": {"type": "string", "minLength": 1}},
                 "additionalProperties": False,
             },
             "output_schema": {"type": "object"},

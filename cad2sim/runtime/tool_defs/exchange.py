@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from cad2sim.runtime.tool_defs._common import register_mcp_bridge_tools
 
 
 class ExchangeHandlersMixin:
@@ -10,4 +9,4 @@ class ExchangeHandlersMixin:
 
 
 def register(catalog) -> None:
-    register_mcp_bridge_tools(catalog, allowed_names={"simulate_exchange", "audit_exchange", "export_exchange"})
+    pass

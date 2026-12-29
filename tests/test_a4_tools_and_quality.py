@@ -67,7 +67,12 @@ class TestStageA4ToolsAndQuality(unittest.TestCase):
     def test_a4_1_pptx_extraction_and_image_open_question(self) -> None:
         with TemporaryDirectory() as tmp:
             pptx = _build_synthetic_pptx(Path(tmp) / "plan.pptx")
-            res = self.cat.call_tool("read_document", {"path": str(pptx)}, {})
+            from cad2sim.core.project_manager import ProjectManager
+            pm = ProjectManager(tmp)
+            pid = pm.create_project("docs")["id"]
+            self.assertEqual(self.cat.call_tool("read_document", {"path": str(pptx)}, {})["status"], "failed")
+            pm.upload_source(pid, pptx.name, pptx.read_bytes())
+            res = self.cat.call_tool("read_document", {"project_id": pid, "path": "sources/plan.pptx"}, {"pm": pm})
             self.assertEqual(res["status"], "ok")
             data = res["data"]
             self.assertEqual(data["slide_count"], 2)

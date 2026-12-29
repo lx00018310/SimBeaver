@@ -110,46 +110,27 @@ def _main(argv: list[str] | None = None) -> int:
     if args.cmd == "tool":
         from cad2sim.runtime.tools import ToolCatalog
 
-        if args.action == "list":
-            res = ToolCatalog().list_tools_grouped()
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 0
-        if args.action == "find":
-            res = ToolCatalog().call_tool("find_tools", {"query": args.target}, {})
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 0 if res.get("status") == "ok" else 1
-        if args.action == "describe":
-            res = ToolCatalog().call_tool("describe_tool", {"tool_id": args.target}, {})
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 0 if res.get("status") == "ok" else 1
-
         from cad2sim.core.project_manager import ProjectManager
 
-        readonly_meta_tools = {
-            "check_environment",
-            "find_tools",
-            "describe_tool",
-            "list_plugins",
-            "engine_capabilities",
-            "list_checks",
-            "list_strategies",
-            "validate_strategy",
-            "list_capabilities",
-            "list_recipes",
-        }
-        call_args = json.loads(args.args)
-        if args.target in readonly_meta_tools and not args.dir:
-            catalog = ToolCatalog()
-            ctx: dict[str, object] = {}
+        target = Path(args.dir).expanduser().resolve() if args.dir else _default_workspace_dir()
+        if (target / "cad2sim.yml").is_file():
+            hub = Cad2SimHub(target)
+            catalog = ToolCatalog(hub.registry)
+            ctx = {"hub": hub, "project_id": hub.ws.root.name}
         else:
-            target_path = Path(args.dir).expanduser().resolve() if args.dir else _default_workspace_dir()
-            if (target_path / "cad2sim.yml").exists():
-                hub = Cad2SimHub(target_path)
-                catalog = ToolCatalog(hub.registry)
-                ctx = {"hub": hub, "project_id": hub.ws.root.name}
-            else:
-                catalog = ToolCatalog()
-                ctx = {"pm": ProjectManager(target_path)}
+            catalog = ToolCatalog()
+            ctx = {"pm": ProjectManager(target)}
+        if args.action == "list":
+            print(json.dumps(catalog.list_tools_grouped(), ensure_ascii=False, indent=2))
+            return 0
+        if args.action == "find":
+            args.target, call_args = "find_tools", {"query": args.target}
+        elif args.action == "describe":
+            args.target, call_args = "describe_tool", {"tool_id": args.target}
+        else:
+            call_args = json.loads(args.args)
+            if not isinstance(call_args, dict):
+                raise ValueError("--args 必须为 JSON 对象")
         res = catalog.call_tool(args.target, call_args, ctx)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0 if res.get("status") == "ok" else 1

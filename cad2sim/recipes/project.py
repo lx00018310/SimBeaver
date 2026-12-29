@@ -11,6 +11,8 @@ from cad2sim.recipes.runner import RecipeRunner
 
 READERS = {
     "audit_run",
+    "audit_exchange",
+    "diagnose_run",
     "get_events",
     "inspect_issue",
     "trace_load",
@@ -35,7 +37,7 @@ def _references(value, params, previous):
         for item in value.values():
             _references(item, params, previous)
     elif isinstance(value, str) and "${" in value:
-        match = re.fullmatch(r"\$\{([A-Za-z0-9_.-]+)\}", value)
+        match = re.fullmatch(r"\$\{([A-Za-z0-9_.-]+)\}", value.strip())
         path = match[1].split(".") if match else []
         if len(path) == 2 and path[0] == "params" and path[1] in params:
             return
@@ -76,6 +78,12 @@ def validate(catalog, recipe):
         if name == "run_checks" and (not args.get("run_id") or "events" in args):
             raise ValueError("审查必须绑定工程运行，不得内嵌事件")
         _references(args, recipe["parameters"], previous)
+        for key, value in args.items():
+            if isinstance(value, str) and value.strip().startswith("${params."):
+                param = recipe["parameters"][value.strip()[9:-1]]
+                target = schema["properties"][key].get("type")
+                if target and param["type"] != target and (param["type"], target) != ("integer", "number"):
+                    raise ValueError(f"{name}.{key} 引用参数类型不符")
         dependencies.add(name)
         previous.add(step["step_id"])
     for output in recipe.get("outputs", []):

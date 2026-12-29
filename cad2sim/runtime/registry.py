@@ -67,11 +67,21 @@ class PluginRegistry:
         if manifest.id in self._plugins and not replace:
             raise PluginError(f"Duplicate plugin id rejected: {manifest.id}")
 
+        previous = self._plugins.get(manifest.id)
         self._plugins[manifest.id] = plugin_cls
+        if cycles := self.detect_cycles():
+            if previous is None:
+                del self._plugins[manifest.id]
+            else:
+                self._plugins[manifest.id] = previous
+            raise PluginError(f"Cyclic plugin dependencies detected: {cycles}")
+        self._status.pop(manifest.id, None)
         self._enabled[manifest.id] = enabled
         self._refresh_status(manifest.id)
 
     def _refresh_status(self, plugin_id: str) -> None:
+        if self._status.get(plugin_id) == "failed":
+            return
         cls = self._plugins[plugin_id]
         manifest = cls.manifest
         if not self._enabled.get(plugin_id, True):
@@ -95,22 +105,24 @@ class PluginRegistry:
             self._reasons[plugin_id] = "Missing dependencies: " + ", ".join(missing)
             return
         # Check plugin-to-plugin capability requirements
-        provided = set()
-        for pid, pcls in self._plugins.items():
-            if self._enabled.get(pid, True):
-                provided.update(pcls.manifest.provides)
-                provided.add(pid)
-        missing_caps = [
-            req
-            for req in manifest.requires
-            if req.startswith("plugin:") and req.removeprefix("plugin:") not in provided
-        ]
+        missing_caps = []
+        for req in manifest.requires:
+            if not req.startswith("plugin:"):
+                continue
+            providers = self._providers(req[7:])
+            if not any(self.plugin_status(p)["status"] == "ready" for p in providers):
+                missing_caps.append(req)
         if missing_caps:
             self._status[plugin_id] = "missing_dependency"
             self._reasons[plugin_id] = "Missing required plugins: " + ", ".join(missing_caps)
             return
         self._status[plugin_id] = "ready"
         self._reasons[plugin_id] = ""
+
+    def _providers(self, name):
+        if name in self._plugins:
+            return [name]
+        return [pid for pid, cls in self._plugins.items() if name in cls.manifest.provides]
 
     def detect_cycles(self) -> list[list[str]]:
         """Return any cyclic plugin: dependency chains."""
@@ -121,7 +133,7 @@ class PluginRegistry:
                 for r in cls.manifest.requires
                 if r.startswith("plugin:")
             ]
-            graph[pid] = deps
+            graph[pid] = [p for dep in deps for p in self._providers(dep)]
         cycles: list[list[str]] = []
         visited: set[str] = set()
         stack: list[str] = []
@@ -147,11 +159,13 @@ class PluginRegistry:
         """Load third-party plugins declared in plugins.yml only when explicitly trusted."""
         if not plugins_yml.exists():
             return 0
-        raw = yaml.safe_load(plugins_yml.read_text(encoding="utf-8")) or {}
-        if not allow_external and not raw.get("trusted_by_user", False):
+        if not allow_external:
             raise PluginError(
                 "Refusing to auto-import untrusted external plugins.yml without explicit user approval"
             )
+        raw = yaml.safe_load(plugins_yml.read_text(encoding="utf-8")) or {}
+        from copy import deepcopy
+        staged = deepcopy(self)
         loaded = 0
         for item in raw.get("plugins", []):
             ep = item.get("entrypoint", "")
@@ -160,12 +174,9 @@ class PluginRegistry:
             mod_name, cls_name = ep.split(":", 1)
             mod = importlib.import_module(mod_name)
             cls = getattr(mod, cls_name)
-            self.register(cls, enabled=bool(item.get("enabled", True)))
+            staged.register(cls, enabled=bool(item.get("enabled", True)))
             loaded += 1
-        if self.detect_cycles():
-            raise PluginError(f"Cyclic plugin dependencies detected: {self.detect_cycles()}")
-        for pid in list(self._plugins):
-            self._refresh_status(pid)
+        self.__dict__.update(staged.__dict__)
         return loaded
 
     def plugin_status(self, plugin_id: str) -> dict[str, Any]:
@@ -225,6 +236,7 @@ class PluginRegistry:
     def set_enabled(self, plugin_id: str, enabled: bool) -> None:
         if plugin_id not in self._plugins:
             raise PluginError(f"Unknown plugin: {plugin_id}")
+        self._status.pop(plugin_id, None)
         self._enabled[plugin_id] = enabled
         for pid in list(self._plugins):
             self._refresh_status(pid)

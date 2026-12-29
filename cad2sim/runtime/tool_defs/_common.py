@@ -79,12 +79,15 @@ def probe_environment() -> dict[str, Any]:
         except Exception:
             node_ver = None
 
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = Path(__file__).resolve().parents[3]
     of3d_info = read_openflow3d_package_info()
     dwg_pkg = repo_root / "node_modules" / "@mlightcad" / "libredwg-web" / "package.json"
 
     missing_capabilities: list[dict[str, str]] = []
-    if not node_ver:
+    for name in ("git", "git-lfs"):
+        if not shutil.which(name):
+            missing_capabilities.append({"capability": "工程版本管理", "missing": name, "remediation": f"请安装 {name}"})
+    if not node_ver or tuple(map(int, node_ver.lstrip("v").split(".")[:2])) < (20, 16):
         missing_capabilities.append(
             {
                 "capability": "DWG 解析与 OpenFlow3D 仿真",
@@ -92,7 +95,7 @@ def probe_environment() -> dict[str, Any]:
                 "remediation": "请安装 Node.js >= 20.16 并将其加入 PATH",
             }
         )
-    if not of3d_info["installed"]:
+    if of3d_info["version"] != "1.0.0":
         missing_capabilities.append(
             {
                 "capability": "OpenFlow3D 1.0.0 引擎与离线 3D HTML",
@@ -345,6 +348,11 @@ def register_mcp_bridge_tools(catalog, allowed_names: set[str] | None = None, ex
 
     def bridge(name, args, ctx):
         hub = catalog._resolve_hub(args, ctx)
+        if name == "confirm_design":
+            draft = hub.ws.read_ir("draft")
+            if draft and draft["revision"] == args["revision"] and not draft["ready"]:
+                return error_response("needs_input", "请先处理待确认问题", "pending_questions",
+                                      data={"questions": draft["questions"] + draft["ai_questions"]})
         result = legacy_call(hub, name, args)
         if name == "compare_profiles":
             return ok_response("工况对比完成", {"profiles": result})

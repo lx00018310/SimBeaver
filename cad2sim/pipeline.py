@@ -15,11 +15,11 @@ from cad2sim.runtime.registry import create_default_registry
 
 
 class Cad2SimHub:
-    def __init__(self, project_dir, registry=None):
+    def __init__(self, project_dir, registry=None, *, allow_external=False):
         self.ws = ProjectWorkspace(project_dir)
         self.registry = registry or create_default_registry()
-        if (self.ws.root / "plugins.yml").exists():
-            self.registry.load_external_manifest(self.ws.root / "plugins.yml")
+        if allow_external:
+            self.registry.load_external_manifest(self.ws.root / "plugins.yml", allow_external=True)
 
     def propose(self, patch=None, use_ai=False):
         return model.stage(self, patch or {}, use_ai)

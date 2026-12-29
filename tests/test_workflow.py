@@ -97,11 +97,13 @@ class Workflow(unittest.TestCase):
             "propose_design",
             {"patch": {"text": REQ, "marks": [{"role": "main", "points": [[0, 0], [5000, 0]]}]}},
         )
+        self.assertEqual(result["status"], "ok")
+        result = result["data"]
         self.assertTrue(result["ready"])
         self.assertEqual(result["topology"]["routes"][0]["length_m"], 5)
         self.assertEqual(result["summary"]["cad"]["manual"], 1)
         call(self.h, "confirm_design", {"revision": result["revision"]})
-        self.assertEqual(call(self.h, "run_simulation", {})["kpis"]["delivered_boxes"], 1200)
+        self.assertEqual(call(self.h, "run_simulation", {})["data"]["kpis"]["delivered_boxes"], 1200)
         page = self.h.deliver("html-bundle")
         self.assertEqual(page["geometry_check"]["estimated_segments"], 1)
         if python := os.environ.get("CAD2SIM_BROWSER_PYTHON"):
@@ -221,9 +223,12 @@ class Workflow(unittest.TestCase):
         init, tools, data = map(json.loads, output.stdout.splitlines())
         self.assertIn("capabilities", init["result"])
         self.assertTrue(all("inputSchema" in t for t in tools["result"]["tools"]))
-        self.assertEqual(json.loads(data["result"]["content"][0]["text"])["total"], 1)
+        self.assertEqual(json.loads(data["result"]["content"][0]["text"])["data"]["total"], 1)
         blocked = handle(self.h, dict(id=2, method="tools/call", params={"name": "run_simulation"}))
-        self.assertTrue(blocked["result"]["isError"])
+        self.assertFalse(blocked["result"]["isError"])
+        self.assertEqual(json.loads(blocked["result"]["content"][0]["text"])["status"], "needs_input")
+        invalid = handle(self.h, dict(id=3, method="tools/call", params={"name": "run_simulation", "arguments": []}))
+        self.assertTrue(invalid["result"]["isError"])
 
     def test_invalid_input_and_project_isolation(self):
         cat = ToolCatalog()

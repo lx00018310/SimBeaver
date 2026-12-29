@@ -62,7 +62,7 @@ def _bind_value(val: Any, env: dict[str, Any]) -> Any:
             return value
         return val
     if isinstance(val, list):
-        return [_bind_value(x, env) for x in val]
+        return [v for x in val if (v := _bind_value(x, env)) is not None]
     if isinstance(val, dict):
         out: dict[str, Any] = {}
         for k, v in val.items():
@@ -167,7 +167,7 @@ class RecipeRunner:
             return dict(status="failed", recipe_id=recipe_id, error=f"未知参数 {sorted(unknown)}", steps={})
         for key, value in bound_params.items():
             try:
-                jsonschema.validate(value, {"type": recipe["parameters"][key]["type"]})
+                jsonschema.validate(value, {k: v for k, v in recipe["parameters"][key].items() if k != "required"})
             except jsonschema.ValidationError:
                 return dict(status="failed", recipe_id=recipe_id, error=f"参数类型不符 {key}", steps={})
         env: dict[str, Any] = {"params": bound_params, "steps": {}}
@@ -210,7 +210,7 @@ class RecipeRunner:
                 findings = res["data"]["checks"]
                 if any(r["status"] == "fail" for r in findings):
                     overall_status = "failed"
-                elif not findings or any(r["status"] in ("unverified", "not_applicable") for r in findings):
+                elif overall_status != "failed" and (not findings or any(r["status"] == "unverified" for r in findings)):
                     overall_status = "unverified"
                 if overall_status != "ok":
                     failed_step = {"step_id": step["step_id"], "tool_id": step["tool_id"], "status": overall_status}
@@ -227,7 +227,7 @@ class RecipeRunner:
                 if policy == "stop":
                     overall_status = "failed"
                     break
-                if policy == "report_unverified":
+                if policy == "report_unverified" and overall_status != "failed":
                     overall_status = "unverified"
                     break
 

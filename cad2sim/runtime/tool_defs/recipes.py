@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from cad2sim.runtime.tool_defs._common import error_response, ok_response, register_mcp_bridge_tools
+from cad2sim.runtime.tool_defs._common import error_response, ok_response
 
 
 class RecipesHandlersMixin:
@@ -24,7 +24,11 @@ class RecipesHandlersMixin:
             from cad2sim.recipes import project
             hub = self._resolve_hub(args, ctx)
             recipe = project.select(self, hub, args["recipe_id"], args.get("version"))
+            if params.pop("project_id", hub.ws.root.name) != hub.ws.root.name:
+                raise ValueError("配方与目标工程不一致")
             res = project.execute(self, hub, recipe, params)
+            if res["status"] == "unverified":
+                return error_response("needs_input", "配方缺少充分证据", "recipe_unverified", data=res)
             if res["status"] != "ok":
                 return error_response("failed", "项目配方执行失败", "recipe_failed", data=res)
             return ok_response("项目配方执行完成", res)
@@ -58,7 +62,6 @@ class RecipesHandlersMixin:
         )
 
 def register(catalog) -> None:
-    register_mcp_bridge_tools(catalog, allowed_names={"extract_recipe", "project_recipes", "save_recipe", "review_recipe", "disable_recipe"})
     catalog.register(
         {
             "tool_id": "list_recipes",
@@ -84,7 +87,7 @@ def register(catalog) -> None:
             "title_zh": "执行声明式组合配方",
             "description_zh": "按声明式步骤与参数上限调用既有工具链，失败时精确归因到子步骤与子工具。",
             "scope": "project",
-            "side_effect": "read_only",
+            "side_effect": "simulate",
             "input_schema": {
                 "type": "object",
                 "required": ["recipe_id"],
@@ -114,8 +117,8 @@ def register(catalog) -> None:
             "input_schema": {
                 "type": "object",
                 "properties": {
-                    "state": {"type": "string"},
-                    "kind": {"type": "string"},
+                    "state": {"enum": ["draft", "verified", "published", "deprecated", "project_local"]},
+                    "kind": {"enum": ["geometry_recognition", "plugin_strategy", "quality_check", "recipe"]},
                 },
                 "additionalProperties": False,
             },

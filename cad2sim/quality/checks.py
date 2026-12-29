@@ -267,9 +267,9 @@ def check_order_tail_closure(
     scope: str = "run:order_closure",
 ) -> dict[str, Any]:
     """Q06.order_tail_closure: Verify finite orders close and hand over partial tail pallets with 0 stranded cases."""
-    if boxes_per_pallet <= 0 or order_boxes < 0:
+    if (boxes_per_pallet is not None and boxes_per_pallet <= 0) or (order_boxes is not None and order_boxes < 0):
         raise ValueError("每托容量必须为正数，订单箱数不能为负")
-    if delivered_pallets is None or stranded_cases is None:
+    if None in (order_boxes, boxes_per_pallet, delivered_pallets, stranded_cases):
         return _make_check(
             check_id="Q06.order_tail_closure",
             group="Q06",
@@ -277,7 +277,8 @@ def check_order_tail_closure(
             severity="blocker",
             applicable_scope=scope,
             required_evidence=["order_boxes", "boxes_per_pallet", "delivered_pallets", "stranded_cases"],
-            missing_evidence=["delivered_pallets/stranded_cases"],
+            missing_evidence=[k for k, v in {"order_boxes": order_boxes, "boxes_per_pallet": boxes_per_pallet,
+                              "delivered_pallets": delivered_pallets, "stranded_cases": stranded_cases}.items() if v is None],
             expected={"order_boxes": order_boxes, "boxes_per_pallet": boxes_per_pallet},
             actual=None,
             violation_count=0,
@@ -823,7 +824,9 @@ REGISTERED_CHECKS = [
 
 
 def list_checks() -> list[dict[str, Any]]:
-    return list(REGISTERED_CHECKS)
+    audit = {"Q04.route_execution", "Q05.station_capacity", "Q06.order_balance", "Q06.shipping"}
+    rows = REGISTERED_CHECKS + [{"check_id": "Q06.shipping", "group": "Q06", "title_zh": "整车出货交接"}]
+    return [dict(row, tool_id="audit_run" if row["check_id"] in audit else "run_checks") for row in rows]
 
 
 def summarize_checks(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -931,8 +934,8 @@ def run_checks(spec: dict[str, Any]) -> dict[str, Any]:
         ot = spec["order_tail_closure"]
         results.append(
             check_order_tail_closure(
-                order_boxes=int(ot["order_boxes"]),
-                boxes_per_pallet=int(ot["boxes_per_pallet"]),
+                order_boxes=ot.get("order_boxes"),
+                boxes_per_pallet=ot.get("boxes_per_pallet"),
                 delivered_pallets=ot.get("delivered_pallets"),
                 stranded_cases=ot.get("stranded_cases"),
                 allow_cross_order_mix=bool(ot.get("allow_cross_order_mix", False)),

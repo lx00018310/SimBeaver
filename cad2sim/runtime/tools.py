@@ -63,6 +63,9 @@ class ToolCatalog(
         issues = validate_document("tool", descriptor)
         if issues:
             raise ValueError(f"Invalid tool descriptor '{descriptor.get('tool_id')}': {issues[0].path} {issues[0].message}")
+        props = descriptor["input_schema"].get("properties", {})
+        if "project_id" in props:
+            props["project_id"].setdefault("minLength", 1)
         tid = descriptor["tool_id"]
         if tid in self._tools:
             raise ValueError(f"Duplicate tool_id: {tid}")
@@ -98,6 +101,11 @@ class ToolCatalog(
         return self._alias_map.get(name)
 
     def _tool_availability(self, desc: dict[str, Any]) -> tuple[bool, str]:
+        if tuple(map(int, desc.get("min_api_version", "0.0.0").split("."))) > tuple(map(int, self.registry.api_version.split("."))):
+            return False, "工具需要更高版本的 API"
+        for capability in desc.get("requires_capabilities", []):
+            if not any(self.registry.plugin_status(p)["status"] == "ready" for p in self.registry._providers(capability.removeprefix("plugin:"))):
+                return False, f"缺少能力 {capability}"
         provider = desc.get("provider", "")
         if provider in self.registry._plugins:
             st = self.registry.plugin_status(provider)
@@ -159,6 +167,8 @@ class ToolCatalog(
         if not avail:
             return error_response("unsupported", f"工具 {resolved} 当前不可用：{reason}", "tool_unavailable", target=resolved)
 
+        if args is not None and not isinstance(args, dict):
+            return error_response("failed", "工具参数必须是 JSON 对象", "invalid_args", target=resolved)
         payload = dict(args or {})
         try:
             jsonschema.validate(payload, entry.descriptor["input_schema"])
@@ -179,11 +189,11 @@ class ToolCatalog(
             return error_response("conflict", str(exc), "delivery_conflict", target=exc.filename, data=exc.to_dict())
         except ExperimentError as exc:
             return error_response(exc.status, str(exc), exc.code, target=resolved, data=exc.data)
-        except (ValueError, KeyError, OSError, PluginError, jsonschema.ValidationError) as exc:
+        except (ValueError, KeyError, OSError, PluginError, TypeError, AttributeError, IndexError, RuntimeError, EOFError, jsonschema.ValidationError) as exc:
             return error_response("failed", str(exc), "tool_error", target=resolved)
 
     def list_tools_grouped(self) -> dict[str, Any]:
-        """Return all registered tools grouped by the 10 functional domains."""
+        """Return all registered tools grouped by the 11 functional domains."""
         by_id = {d["tool_id"]: d for d in self.list_tools()}
         seen: set[str] = set()
         categories: list[dict[str, Any]] = []

@@ -39,13 +39,13 @@
 |---|---|---|---|---|---|---|
 | `list_projects` | 列出工作区工程 | `workspace` | `read_only` | — | 可用 | 返回当前工作区根目录下的所有工程列表，空目录返回空数组。 |
 | `create_project` | 新建空白工程 | `workspace` | `write_draft` | `name` | 可用 | 在当前工作区创建一个空白工程，不预装默认产线或演示数据。 |
-| `project_init` | 初始化本地独立仓库，指定 name 时新建工程 | `project` | `confirm_revision` | — | 可用 | 初始化本地独立仓库，指定 name 时新建工程 |
+| `project_init` | 初始化本地独立仓库，指定 name 时新建工程 | `workspace` | `confirm_revision` | — | 可用 | 初始化本地独立仓库，指定 name 时新建工程 |
 | `project_status` | 查看工程修改、当前提交号与标签 | `project` | `read_only` | — | 可用 | 查看工程修改、当前提交号与标签 |
 | `project_commit` | 提交全部未忽略文件，base_head 取自状态，首次为空字符串 | `project` | `confirm_revision` | `base_head`, `message` | 可用 | 提交全部未忽略文件，base_head 取自状态，首次为空字符串 |
 | `project_history` | 查看最近五十次工程提交 | `project` | `read_only` | — | 可用 | 查看最近五十次工程提交 |
 | `project_diff` | 按提交号或标签对比两个版本的文件和配置 | `project` | `read_only` | `before`, `after` | 可用 | 按提交号或标签对比两个版本的文件和配置 |
 | `project_tag` | 为已提交且无修改的工程打标签 | `project` | `confirm_revision` | `base_head`, `tag` | 可用 | 为已提交且无修改的工程打标签 |
-| `project_restore` | 从提交号或标签恢复到新的同级工程，保留原工程 | `project` | `confirm_revision` | `ref`, `new_project_id` | 可用 | 从提交号或标签恢复到新的同级工程，保留原工程 |
+| `project_restore` | 从提交号或标签恢复到新的同级工程，保留原工程 | `workspace` | `confirm_revision` | `ref`, `new_project_id` | 可用 | 从提交号或标签恢复到新的同级工程，保留原工程 |
 | `get_context` | 读取工程上下文 | `project` | `read_only` | — | 可用 | 汇总当前工程的资料清单、确认版本、待答问题、需求台账与最近有效运行。 |
 | `list_runs` | 查询历史运行记录 | `project` | `read_only` | — | 可用 | 按时间列出工程已保存的仿真运行编号、对应版本、引擎与核心指标。 |
 
@@ -176,7 +176,7 @@
 | `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | consolidate_root=true 合并台账登记的根目录页面，逐页验证后清理已合并旧文件及核验一致的内部副本。指定 filename 可迁移 .cad2sim/out/ 的历史交付。唯一入口为 cad2sim_offline.html。 |
 | `list_capabilities` | 列出已沉淀通用能力卡 | `workspace` | `read_only` | — | 可用 | 查询通用能力目录（含版本、适用范围、校验夹具）以及明确不推广的私有规则边界。 |
 | `list_recipes` | 列出声明式组合配方 | `workspace` | `read_only` | — | 可用 | 返回已通过契约验证且不含客户数据的声明式组合工具清单。 |
-| `run_recipe` | 执行声明式组合配方 | `project` | `read_only` | `recipe_id` | 可用 | 按声明式步骤与参数上限调用既有工具链，失败时精确归因到子步骤与子工具。 |
+| `run_recipe` | 执行声明式组合配方 | `project` | `simulate` | `recipe_id` | 可用 | 按声明式步骤与参数上限调用既有工具链，失败时精确归因到子步骤与子工具。 |
 | `extract_recipe` | 提取可复用步骤 | `project` | `read_only` | `recipe_id`, `version`, `calls` | 可用 | 将只读调用记录转换为无原始参数值的声明式候选，返回预览。 |
 | `project_recipes` | 查看工程配方 | `project` | `read_only` | — | 可用 | 读取工程私有版本、启用记录和目录版本。 |
 | `save_recipe` | 沉淀项目配方 | `project` | `write_draft` | `catalog_revision`, `recipe` | 可用 | 保存参数化查询或复核组合，版本不可覆盖，默认不启用。 |

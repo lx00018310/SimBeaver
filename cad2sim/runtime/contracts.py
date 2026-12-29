@@ -55,6 +55,9 @@ class PluginManifest:
 class BasePlugin:
     manifest: PluginManifest
 
+    def invoke_tool(self, tool_id, args, ctx):
+        raise PluginError(f"Plugin does not implement tool: {tool_id}")
+
     def __init__(self, settings: dict[str, Any] | None = None):
         self.settings = settings or {}
 

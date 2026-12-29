@@ -389,22 +389,26 @@ def inspect_issue(
     window_s: float = 15.0,
 ) -> dict[str, Any]:
     """Locate the earliest failing check anomaly and attach nearby events."""
-    checks = checks_report.get("checks", [])
-    failing = [c for c in checks if c.get("status") in ("fail", "unverified")]
+    checks = checks_report.get("data", checks_report).get("checks")
+    if not isinstance(checks, list) or not all(isinstance(c, dict) and "status" in c for c in checks):
+        raise ValueError("请传入包含 checks 数组的审查结果")
+    failing = [c for c in checks if c["status"] in ("fail", "unverified")]
     if not failing:
         return {"has_issue": False, "first_issue": None, "nearby_events": []}
-    first = failing[0]
+    first = min(failing, key=lambda c: (c["status"] != "fail",
+                (c.get("first_violation") or {}).get("time_s", float("inf"))))
     fv = first.get("first_violation") or {}
-    target_oid = fv.get("object_id") or fv.get("resource_id") or fv.get("id")
+    fields = ("object_id", "resource_id", "id", "vehicle_id", "order_id")
+    ids = {fv[k] for k in fields if fv.get(k)}
+    ids.update(a for a in fv.get("actors", []) if isinstance(a, str))
     t_s = fv.get("time_s")
-    nearby: list[dict[str, Any]] = []
-    if target_oid:
-        nearby = [e for e in events if e.get("object_id") == target_oid or e.get("resource_id") == target_oid]
-    elif t_s is not None:
-        nearby = [e for e in events if abs(float(e.get("time_s", 0.0)) - float(t_s)) <= window_s]
+    nearby = [e for e in events if (not ids or any(e.get(k) in ids for k in fields))
+              and (t_s is None or abs(e["time_s"] - t_s) <= window_s)] if ids or t_s is not None else []
+    if t_s is not None:
+        nearby.sort(key=lambda e: abs(e["time_s"] - t_s))
     return {
-        "has_issue": True,
-        "check_id": first["check_id"],
+        "has_issue": True, "first_issue": first,
+        "check_id": first.get("check_id", first.get("id")),
         "status": first["status"],
         "reason": first.get("reason", ""),
         "first_violation": fv,

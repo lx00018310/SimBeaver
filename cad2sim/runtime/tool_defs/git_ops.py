@@ -48,7 +48,7 @@ def register(catalog) -> None:
                 kind="standard",
                 title_zh=title,
                 description_zh=title,
-                scope="project",
+                scope="workspace" if action in ("init", "restore") else "project",
                 side_effect="read_only" if action in ("status", "history", "diff") else "confirm_revision",
                 input_schema=dict(type="object", properties=props, required=list(fields), additionalProperties=False),
                 output_schema={"type": "object"},

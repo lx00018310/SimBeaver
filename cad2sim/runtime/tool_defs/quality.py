@@ -63,7 +63,9 @@ class QualityHandlersMixin:
         spec = dict(args)
         trace = None
         rid = args.get("run_id")
-        if ctx.get("hub") is not None or args.get("project_id") or ctx.get("project_id"):
+        if "events" in args and rid:
+            raise ValueError("独立事件与已登记运行不能混用")
+        if "events" not in args and (ctx.get("hub") is not None or args.get("project_id") or ctx.get("project_id")):
             hub = self._resolve_hub(args, ctx)
             rid, events, trace = self._load_run_events(hub, rid, exact_times=True)
             if args.get("run_id") and trace is None:
@@ -76,13 +78,20 @@ class QualityHandlersMixin:
                 if args.get("order_id"):
                     events = [e for e in events if e.get("order_id") == args["order_id"]]
                 spec["events"] = events
-                if "order_tail_closure" in spec:
+                if "order_boxes" in spec.get("order_tail_closure", {}):
                     from cad2sim.quality.checks import tail_evidence
-                    spec["order_tail_closure"] = tail_evidence(events, spec["order_tail_closure"])
+                    expected = spec["order_tail_closure"]
+                    observed = tail_evidence(events, expected)
+                    spec["order_tail_closure"] = observed
+                    if any(k in expected and observed[k] is not None and expected[k] != observed[k]
+                           for k in ("delivered_pallets", "stranded_cases")):
+                        raise ValueError("提交交接统计与运行证据不一致")
             if "replay_consistency" in spec and trace is not None:
                 spec["replay_consistency"] = dict(spec["replay_consistency"], frames=trace.get("frames"))
         elif rid:
             return error_response("failed", "指定运行需要工程上下文", "missing_project")
+        if "events" in args and args.get("order_id"):
+            spec["events"] = [e for e in args["events"] if e.get("order_id") == args["order_id"]]
         report = run_checks(spec)
         if trace is not None:
             from cad2sim.quality.geometry import check_run
@@ -145,7 +154,7 @@ class QualityHandlersMixin:
         )
 
 def register(catalog) -> None:
-    register_mcp_bridge_tools(catalog, allowed_names={"audit_run", "verify_project"})
+    register_mcp_bridge_tools(catalog, allowed_names={"verify_project"})
     catalog.register(
         {
             "tool_id": "list_checks",
@@ -167,7 +176,7 @@ def register(catalog) -> None:
             "tool_id": "run_checks",
             "version": "1.0.0",
             "provider": "cad2sim.core",
-            "kind": "standard",
+            "kind": "check",
             "title_zh": "执行独立质量审查",
             "description_zh": "独立于引擎自报结论，按证据核查必经工序、返工上限、尾托闭合、变更范围与回放一致性。",
             "scope": "run",
@@ -177,7 +186,9 @@ def register(catalog) -> None:
                 "properties": {
                     "project_id": {"type": "string"},
                     "run_id": {"type": "string"},
-                    "requirements": {"type": "object"},
+                    "requirements": {"type": "array", "items": {"type": "object"}},
+                    "events": {"type": "array", "items": {"type": "object"}},
+                    "layout": {"type": "object"},
                     "spatial_clearance": {"type": "object"},
                     "topology_connectivity": {"type": "object"},
                     "required_sequence": {"type": "array", "items": {"type": "string"}},

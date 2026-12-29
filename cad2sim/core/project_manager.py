@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import re
 import shutil
+import yaml
+from cad2sim.core import model
+from cad2sim.core.workspace import ProjectWorkspace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +23,6 @@ class ProjectManager:
 
     def __init__(self, projects_root: str | Path):
         self.root = Path(projects_root).resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
 
     def _proj_dir(self, project_id: str) -> Path:
         if (
@@ -37,34 +39,43 @@ class ProjectManager:
 
     def list_projects(self) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
+        if not self.root.is_dir():
+            return items
         for p in sorted(self.root.iterdir()):
             if not (p / "cad2sim.yml").is_file() or p.name.startswith(".") or p.is_symlink():
                 continue
-            hub = Cad2SimHub(p)
-            manifest = hub.ws.load_manifest()
-            layout = hub.ws.read_ir("layout") if hub.current() else None
-            trace = hub.ws.read_ir("result") if layout else None
-            sources = manifest.get("sources", [])
-            stations = (layout or {}).get("stations", [])
-            items.append(
-                {
-                    "id": p.name,
-                    "name": manifest.get("name", p.name),
-                    "preset": manifest.get("preset", "logistics-palletizing"),
-                    "sources_count": len(sources),
-                    "has_layout": layout is not None,
-                    "has_trace": trace is not None,
-                    "station_count": len(stations),
-                    "status": "ready" if trace is not None else ("parsed" if layout is not None else "empty"),
-                    "completion_pct": (trace or {}).get("kpis", {}).get("completion_pct"),
-                }
-            )
+            try:
+                ws = ProjectWorkspace(self._proj_dir(p.name))
+                manifest = ws.load_manifest()
+                build = ws.read_ir("build") or {}
+                current = build.get("key") == model.digest(["shipping-1", model.source_key(ws), model.saved_design(ws)])
+                layout = ws.read_ir("layout") if current else None
+                trace = ws.read_ir("result") if layout else None
+                sources = manifest.get("sources", [])
+                stations = (layout or {}).get("stations", [])
+                items.append(
+                    {
+                        "id": p.name,
+                        "name": manifest.get("name", p.name),
+                        "preset": manifest.get("preset", ""),
+                        "sources_count": len(sources),
+                        "has_layout": layout is not None,
+                        "has_trace": trace is not None,
+                        "station_count": len(stations),
+                        "status": "ready" if trace is not None else ("parsed" if layout is not None else "empty"),
+                        "completion_pct": (trace or {}).get("kpis", {}).get("completion_pct"),
+                    }
+                )
+            except (ValueError, TypeError, AttributeError, KeyError, OSError, yaml.YAMLError) as exc:
+                items.append({"id": p.name, "name": p.name, "status": "error", "error": str(exc)})
         return items
 
     def create_project(
         self, name: str, project_id: str | None = None, preset: str = ""
     ) -> dict[str, Any]:
-        pid = _slugify(project_id or name)
+        if not name.strip() or (project_id is not None and not re.fullmatch(r"[a-zA-Z0-9_\-\u4e00-\u9fff]+", project_id)):
+            raise ValueError("工程名称不能为空，编号仅允许中英文、数字、下划线和连字符")
+        pid = project_id or _slugify(name)
         pdir = self._proj_dir(pid)
         if pdir.exists():
             raise ValueError("该项目名已存在，请使用新名称")

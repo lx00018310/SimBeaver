@@ -901,6 +901,9 @@ def disable_recipe(ws, revision, name, note):
         if not note.strip() or name not in store["active"]:
             raise ValueError("请提供停用理由和已启用的工程配方")
         old = store["active"].pop(name)
+        for entry in store["versions"].values():
+            if entry["recipe"]["recipe_id"] == name:
+                entry["verified"] = False
         store["reviews"].append(dict(recipe_id=name, version=None, previous=old, note=note, time=_now_iso()))
 
     return _update_recipes(ws, revision, disable)

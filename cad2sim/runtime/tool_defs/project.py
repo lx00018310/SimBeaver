@@ -46,7 +46,7 @@ class ProjectHandlersMixin:
         ws = hub.ws
         m = ws.load_manifest()
         conf = model.saved_design(ws)
-        rev = conf.get("revision")
+        rev = conf.get("revision") if model.reviewed(ws) else None
         runs = ws.list_runs()
         draft = ws.read_ir("draft") or {}
         if draft and draft.get("source") != model.source_key(ws):
@@ -83,15 +83,13 @@ class ProjectHandlersMixin:
         import json
 
         raw_path = Path(args["path"])
-        role = None
-        if ctx.get("hub") or ctx.get("pm"):
-            ws = self._resolve_hub(args, ctx).ws
-            raw_path = (ws.root / raw_path).resolve()
-            entry = next((e for e in ws.load_manifest()["sources"]
-                          if raw_path == (ws.root / e["path"]).resolve()), None)
-            if not raw_path.is_relative_to(ws.sources_dir) or not entry:
-                raise ValueError("只能读取当前项目已登记的资料")
-            role = entry.get("role")
+        ws = self._resolve_hub(args, ctx).ws
+        raw_path = (ws.root / raw_path).resolve()
+        entry = next((e for e in ws.load_manifest()["sources"]
+                      if raw_path == (ws.root / e["path"]).resolve()), None)
+        if not raw_path.is_relative_to(ws.sources_dir) or not entry:
+            raise ValueError("只能读取当前项目已登记的资料")
+        role = entry.get("role")
         if not raw_path.exists():
             return error_response("failed", f"文件不存在：{raw_path}", "file_not_found", target=str(raw_path))
         suf = raw_path.suffix.lower()
@@ -99,13 +97,13 @@ class ProjectHandlersMixin:
             out = self.registry.safe_call("doc-pptx", "ingest", raw_path)
             doc = out.get("document", out)
             return ok_response(f"已解析 PPTX（{doc['slide_count']} 页）", doc)
-        if suf in {".md", ".txt"}:
-            text = raw_path.read_text(encoding="utf-8", errors="replace")
+        if suf in {".md", ".markdown", ".txt"}:
+            text = raw_path.read_text(encoding="utf-8-sig", errors="replace")
             return ok_response(f"已读取文本文档 {raw_path.name}", {"source": raw_path.name, "format": suf.lstrip("."), "text": text, "lines": len(text.splitlines())})
         if suf == ".json":
-            data = json.loads(raw_path.read_text(encoding="utf-8"))
+            data = json.loads(raw_path.read_text(encoding="utf-8-sig"))
             return ok_response(f"已读取 JSON 文档 {raw_path.name}", {"source": raw_path.name, "format": "json", "content": data})
-        if suf in {".xlsx", ".xls"}:
+        if suf == ".xlsx":
             out = self.registry.safe_call("doc-excel", "ingest", raw_path, {"role": role})
             return ok_response(f"已解析表格 {raw_path.name}", out)
         return error_response("unsupported", f"不支持的文档格式：{suf}", "unsupported_format", target=str(raw_path))
@@ -115,7 +113,7 @@ class ProjectHandlersMixin:
         from cad2sim.core.project_manager import ProjectManager
         hub = self._resolve_hub(args, ctx)
         pm = ctx.get("pm") or ProjectManager(hub.ws.root.parent)
-        content = base64.b64decode(args["content_b64"], validate=True)
+        content = base64.b64decode("".join(args["content_b64"].split()), validate=True)
         return ok_response("资料已导入", pm.upload_source(hub.ws.root.name, args["filename"], content, role=args.get("role","primary")))
 
 def register(catalog) -> None:
@@ -142,8 +140,8 @@ def register(catalog) -> None:
                 "type": "object",
                 "properties": {
                     "query": {"type": "string"},
-                    "kind": {"type": "string"},
-                    "scope": {"type": "string"},
+                    "kind": {"enum": ["standard", "plugin", "composite", "check"]},
+                    "scope": {"enum": ["workspace", "project", "revision", "run"]},
                 },
                 "additionalProperties": False,
             },
@@ -321,4 +319,4 @@ def register(catalog) -> None:
         },
         catalog._handle_read_document,
     )
-    register_mcp_bridge_tools(catalog)
+    register_mcp_bridge_tools(catalog, allowed_names={"register_source", "parse_sources", "compare_profiles", "export_project"})

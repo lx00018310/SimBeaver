@@ -107,7 +107,7 @@ def register(catalog) -> None:
             input_schema={"type": "object", "required": required, "additionalProperties": False,
                 "properties": {k: {} if k == "expected" else {"type": "string", "minLength": 1} for k in ["project_id", *fields]}}),
             lambda args, ctx, name=name: catalog._ledger(name, args, ctx))
-    register_mcp_bridge_tools(catalog, allowed_names={"plan_routes", "compile_process", "propose_design", "confirm_design"})
+    register_mcp_bridge_tools(catalog, allowed_names={"propose_design", "confirm_design"})
     catalog.register(
         {
             "tool_id": "change_propose",
