@@ -160,7 +160,11 @@ class Cad2SimHub:
 
     def ledger(self):
         from cad2sim.core import changes
-        return dict(requirements=changes.list_requirements(self.ws), questions=changes.list_questions(self.ws))
+        result = dict(requirements=changes.list_requirements(self.ws), questions=changes.list_questions(self.ws))
+        for clause in model.current_design(self.ws).get("intent", []):
+            if clause.get("kind") == "process_template":
+                result["audit_bindings"] = clause["audit_bindings"]
+        return result
 
     def verify(self, profile_name=None, overrides=None):
         if not self.current():
@@ -181,11 +185,10 @@ class Cad2SimHub:
         else:
             report = None
         from cad2sim.core import changes
-        pending = changes.list_questions(self.ws, only_open=True)
-        pending += [r for r in changes.list_requirements(self.ws)
-                    if r["status"] in ("pending_confirmation", "unsupported")]
-        if pending:
-            return dict(ok=False, error="请先处理待确认问题或未支持的需求", gates=[])
+        try:
+            changes.ensure_resolved(self.ws)
+        except ValueError as exc:
+            return dict(ok=False, error=str(exc), gates=[])
         missing = [pid for pid in ("physics-validator", "conservation-guard", "verification-gate")
                    if self.registry.plugin_status(pid)["status"] != "ready"]
         if missing:
@@ -392,11 +395,16 @@ class Cad2SimHub:
         strat = strategy_id or manifest.get("strategy", "fifo-default")
         if self.registry.plugin_status("engine-native")["status"] != "ready":
             raise ValueError("原生引擎不可用")
-        ledger = self.ledger()
-        check = self.verify(prof, overrides)
-        if not check["ok"]:
-            raise ValueError(check["error"])
+        from cad2sim.core import changes
+
         key = self.signature()
+        build = self.ws.read_ir("build")
+        if not build or build.get("key") != key:
+            raise ValueError("尚未解析或输入已变化，请重新分析并确认")
+        if not build.get("approved"):
+            raise ValueError("请先生成草稿并确认模型")
+        ledger = self.ledger()
+        changes.ensure_resolved(self.ws)
         params = deep_merge(self.ws.resolve_params(prof), overrides or {})
         layout = self.ws.read_ir("layout")
         process = self.ws.read_ir("process")
@@ -416,7 +424,7 @@ class Cad2SimHub:
             model_revision=model_rev,
             overrides=overrides or {},
             build_key=key,
-            warnings=self.ws.read_ir("build").get("warnings", []),
+            warnings=build.get("warnings", []),
             write_verification_html=False,
         )
         if self.signature() != key or self.ledger() != ledger:

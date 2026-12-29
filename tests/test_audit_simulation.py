@@ -1,7 +1,7 @@
 import unittest
 from cad2sim.kernel.operations import schedule_paths, simulate_rework_loop, validate_rework_spec
 from cad2sim.kernel.dual_line.fleet import AGVFleet
-from cad2sim.quality.events import extract_events_from_openflow3d
+from cad2sim.quality.events import extract_events_from_native_trace, extract_events_from_openflow3d
 
 
 class AuditSimulation(unittest.TestCase):
@@ -34,3 +34,13 @@ class AuditSimulation(unittest.TestCase):
         events = extract_events_from_openflow3d({"history_rows": rows}, id_map={"order_id": "ord"})["events"]
         self.assertEqual([e["action"] for e in events], ["enter_system", "enter_segment", "handover"])
         self.assertTrue(all(e["order_id"] == "ord" for e in events))
+
+    def test_recalled_pallet_and_bad_links(self):
+        trace = dict(topology=dict(mode="palletizing", routes=[dict(pal="old", depal="in")]),
+                     lines=[dict(order_id="a")], movements=[[1, 2, 3, 0, 0, 0, 0, 6]],
+                     racks=[dict(order="a", pal="new", rack=1, boxes=1, end=5, movement_indices=[0])])
+        events = extract_events_from_native_trace(trace)["events"]
+        self.assertEqual(next(e for e in events if e["action"] == "pallet_closed")["children_ids"], ["box-1"])
+        trace["racks"][0]["movement_indices"] = [1]
+        with self.assertRaises(ValueError):
+            extract_events_from_native_trace(trace)

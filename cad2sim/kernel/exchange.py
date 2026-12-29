@@ -137,6 +137,22 @@ def simulate_exchange(c):
                     active = None
             continue
         if queue:
+            first = queue[0]
+            task_s = sum(costs[first["line"], first["slot"]])
+            reserve = -working * (task_s + c["dock_s"])
+            depart = reserve - working * c["dock_s"]
+            if not at_dock and soc <= reserve + EPS:
+                span("dock", c["dock_s"], working)
+                at_dock = True
+                continue
+            if at_dock and soc <= depart + EPS:
+                if depart >= 100 - EPS:
+                    raise ValueError("满电不足以完成离桩、换盘并返回充电桩")
+                if soc < threshold - EPS:
+                    span("charge", (threshold - soc) / charge, charge)
+                else:
+                    span("taper", (100 - soc) / taper, taper)
+                continue
             if at_dock:
                 span("undock", c["dock_s"], working)
                 at_dock = False

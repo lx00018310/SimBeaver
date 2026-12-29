@@ -114,8 +114,23 @@ def prepare(layout, params, rules, topology, *, custom_batch_fn=None, hook_recor
     geometry = layout.get("line_geometry")
     require(geometry and topology["mode"] == "palletizing", "双线调度需要双侧拆垛、托位、缓存及路网标注")
     phy, equip, agv, demand = [params[k] for k in ("physical", "equipment", "agv", "demand")]
-    depals = ["DEPAL-03", "DEPAL-04"]
-    robots = [f"R{i + 1}" for i in range(len(geometry["robot_x"]))]
+    shelf_capacity = geometry.get("shelf", {}).get("capacity")
+    require(type(shelf_capacity) is int and shelf_capacity >= 0, "空托货架容量必须为非负整数")
+    depals = [None, None]
+    robots = [None] * len(geometry["robot_x"])
+    for route in topology["routes"]:
+        points = route["points"]
+        matches = [(side, i) for side, y in enumerate(geometry["line_y"])
+                   for i, x in enumerate(geometry["branch_x"][side])
+                   if points == [[geometry["staging_x"][side][0], y], [x, y],
+                                 *[[x, v] for v in geometry["branch_y"][side]]]]
+        require(len(matches) == 1, f"{route['branch']} 与双线标注不一致或对应位置不唯一")
+        side, i = matches[0]
+        require(side < 2 and i < len(robots) and depals[side] in (None, route["depal"])
+                and robots[i] in (None, route["pal"]), "双线设备与主线、支线的对应关系冲突")
+        depals[side], robots[i] = route["depal"], route["pal"]
+        route.update(side_index=side, robot_index=i)
+    require(None not in depals + robots and len(set(depals + robots)) == 2 + len(robots), "双线设备映射缺失或重复")
     require(not set(rule.station_bpm) - set(depals + robots), "设备节拍包含未知设备")
     require(
         len(topology["routes"]) == 2 * len(robots)
@@ -152,16 +167,6 @@ def prepare(layout, params, rules, topology, *, custom_batch_fn=None, hook_recor
         required.update(f"rack:{i}:{j}" for j in range(equip["order_slots_per_palletizer"]))
     require(required <= nodes, "双线路网缺少节点 " + ", ".join(sorted(required - nodes)[:8]))
     require(layout["unit_m"] == geometry["unit_m"], "双线标注单位与模型不符")
-    for route in topology["routes"]:
-        side = depals.index(route["depal"])
-        i = robots.index(route["pal"])
-        x = geometry["branch_x"][side][i]
-        y = geometry["line_y"][side]
-        require(
-            route["points"]
-            == [[geometry["staging_x"][side][0], y], [x, y], *[[x, v] for v in geometry["branch_y"][side]]],
-            f"{route['branch']} 与双线标注不一致，请一并修订",
-        )
     require(any(n.get("home") for n in layout["road_network"]["nodes"]), "双线路网缺少停车位")
     require(rule.dispatch_buffer_target <= len(geometry["dispatch_buffer"]["slots"]), "预拉数量超出缓存托位")
 
@@ -182,6 +187,7 @@ def prepare(layout, params, rules, topology, *, custom_batch_fn=None, hook_recor
         )
     config = dict(
         rule.model_dump(),
+        robot_ids=robots,
         shift_hours=params["shift_hours"],
         carton_pitch_m=phy["item_pitch_m"],
         conveyor_speed_mps=phy["conveyor_speed_mps"],
@@ -327,6 +333,7 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
             internal_solves = len(internal_candidates) + 1
         else:
             sim, report, used_rec = best_det
+            used_rec.hooks["batch"] = recorder.hooks["batch"]
             internal_solves = len(internal_candidates)
     else:
         sim, report, used_rec = solve(spread, recorder)
@@ -347,13 +354,11 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
     )
     routes = {}
     for i, route in enumerate(topology["routes"]):
-        side = int(route["depal"][-1]) - 3
-        robot = int(route["pal"][1:]) - 1
+        side, robot = route["side_index"], route["robot_index"]
         routes[side, robot] = i
         leg = sim.delivery_routes[side, robot][0]
         branch_s = sim.capacities["branch_length_m"][side] / config["conveyor_speed_mps"]
         route.update(
-            side_index=side, robot_index=robot,
             travel=leg.seconds + branch_s,
             branch_s=branch_s,
             staging_s=sim.capacities["staging_length_m"][side] / config["conveyor_speed_mps"],
@@ -387,4 +392,6 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
                 for name, fleet in sim.fleets.items() for u in fleet.units]
     if sim.shipping:
         sim.shipping.report(report, vehicles)
+    for index, carton in enumerate(sorted(sim.records.values(), key=lambda c: c["entry"])):
+        sim.racks[carton["finished_id"]].setdefault("movement_indices", []).append(index)
     return rows, moves, list(sim.racks.values()), vehicles, report

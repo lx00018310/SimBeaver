@@ -109,8 +109,8 @@ def _orders(demand, strategy, batch_size, topology, *, hook_recorder=None):
         hook_recorder.record(
             "admission",
             time_s=0.0,
-            default_choice=[r["order_id"] for r in default_order[:5]],
-            chosen=[r["order_id"] for r in final_rows[:5]],
+            default_choice=[r["order_id"] for r in default_order],
+            chosen=[r["order_id"] for r in final_rows],
             reason=f"rank_orders:{strategy.manifest.id}",
             feasible_count=len(rows),
         )
@@ -327,7 +327,7 @@ def run_simulation(
     from cad2sim.quality.geometry import check_layout, check_native
 
     geometry = check_layout(layout)
-    topology = compile_routes(layout, process, params)
+    topology = compile_routes(layout, process, params, defer_dispatch=True)
     mode = topology["mode"]
     check_params(mode, params)
     shift = params["shift_hours"] * 3600

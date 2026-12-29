@@ -30,7 +30,7 @@ class DirectedRoadRouter:
             u, v = e["from"], e["to"]
             if u not in self.nodes or v not in self.nodes:
                 continue
-            dist_m = e.get("cost_units", math.dist(self.nodes[u], self.nodes[v]))
+            dist_m = e.get("cost_units", math.dist(self.nodes[u], self.nodes[v]) * self.unit_m)
             if not math.isfinite(dist_m) or dist_m < 0:
                 raise ValueError("路网选路代价无效")
             self.adj[u].append((v, dist_m))

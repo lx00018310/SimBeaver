@@ -24,7 +24,7 @@ def projection(p, line):
     return [i + min(1, max(0, t)) * v for i, v in zip(a, d)]
 
 
-def compile_routes(layout, process, params):
+def compile_routes(layout, process, params, *, defer_dispatch=False):
     mode = process_mode(process)
     rules = process.get("rules", {})
     require(isinstance(rules, dict), "工艺规则必须是对象")
@@ -132,10 +132,14 @@ def compile_routes(layout, process, params):
         router.route(n, origin)
     for home in router.home_nodes:
         router.route(home, origin)
+    if router.leaf_nodes & {origin}:
+        for a in ends | set(router.home_nodes):
+            for b in ends:
+                router.route(a, b)
     topology.update(
         docks=docks, origin=origin, destination=docks[finish["id"]][0] if finish["id"] in docks else None
     )
-    if rules:
+    if rules and not defer_dispatch:
         from cad2sim.kernel.dispatch import prepare
 
         prepare(layout, params, rules, topology)

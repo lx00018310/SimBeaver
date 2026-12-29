@@ -39,6 +39,14 @@ def audit_exchange(c, trace):
     groups = defaultdict(list)
     depletion = 0 if level == 0 else None
     at_dock = False
+    started = 0
+
+    def required(j):
+        travel = sum((leg.get("distance_2_m", leg["distance_m"]) if j["slot"] == 2 else leg["distance_m"])
+                     / c["speed_mps"] + leg["turn_s"] for leg in lines[j["line"]]["legs"])
+        seconds = (travel + 4 * c["transfer_s"]) * (1 + c["margin"]) + c["dock_s"]
+        return seconds * c["drain_pct_min"] / 60
+
     for i, e in enumerate(events):
         a = e["action"]
         dt = e["end"] - e["start"]
@@ -63,7 +71,14 @@ def audit_exchange(c, trace):
         if a == "depleted":
             check(near(level, 0), "depleted", i)
         if a == "dock":
-            check(level <= c["trigger_pct"] + 1e-6, "charge_trigger", i)
+            needed = c["trigger_pct"]
+            if started < len(jobs) and jobs[started]["ready"] <= last + EPS and jobs[started]["line"] in lines:
+                needed = max(needed, required(jobs[started]))
+            check(level <= needed + 1e-6, "charge_trigger", i)
+        if a == "pickup":
+            if started < len(jobs) and jobs[started]["line"] in lines:
+                check(level > required(jobs[started]), "insufficient_trip_charge", i)
+            started += 1
         if a in phases:
             check(isinstance(e["job"], int) and 1 <= e["job"] <= len(jobs), "unknown_job", i)
             groups[e["job"]].append(e)

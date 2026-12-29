@@ -68,6 +68,21 @@ function simulateExchange(c) {
   const work=-c.drain_pct_min/60, idle=c.idle_pct_min/60
   while (now<end && dead===null) {
     if (queue.length) {
+      const first=queue[0]
+      const task=lines.get(first.line).cost[first.slot-1].reduce((a,b)=>a+b,0)
+      const reserve=-work*(task+c.dock_s), depart=reserve-work*c.dock_s
+      if (!docked && soc<=reserve+EPS) {
+        span('dock',c.dock_s,work)
+        docked=true
+        continue
+      }
+      if (docked && soc<=depart+EPS) {
+        if (depart>=100-EPS) throw Error('满电不足以完成离桩、换盘并返回充电桩')
+        const charge=c.charge_pct_min/60, taper=c.taper_pct_min/60
+        if (soc<c.taper_pct-EPS) span('charge',(c.taper_pct-soc)/charge,charge)
+        else span('taper',(100-soc)/taper,taper)
+        continue
+      }
       if (docked) {
         span('undock',c.dock_s,work)
         docked=false

@@ -431,6 +431,16 @@ class WipHandoverMixin:
             if initial_plan:
                 planned_order, slot = initial_plan.popleft()
                 index = next(i for i, order in enumerate(candidates) if order is planned_order)
+                if self.hook_recorder is not None:
+                    for hook, chosen, count in (
+                        ("admission", planned_order.order_id, len(candidates)),
+                        ("palletizer", f"R{slot[0] + 1}:{slot[1]}", len(free)),
+                    ):
+                        if count > 1:
+                            self.hook_recorder.record(
+                                hook, time_s=self.clock.now, default_choice=chosen, chosen=chosen,
+                                reason=f"initial_{self.algorithm}_plan", feasible_count=count,
+                            )
             else:
                 index, slot = self.choose_admission(candidates, free)
             order = self.orders[index]
@@ -506,7 +516,11 @@ class WipHandoverMixin:
                     key=lambda pair: self.sku_pair_score(*pair, demand),
                 )
                 for side, sku in enumerate(pair):
-                    self.activate_sku(side, 0, sku, demand)
+                    if self.sku_policy != "default" or self.custom_hooks.get("sku"):
+                        options = self.available_skus(demand)
+                        sku = self.choose_sku(side, 0, demand, options, sku if sku in options else None)
+                    if sku is not None:
+                        self.activate_sku(side, 0, sku, demand)
         for side, station, st in self.all_stations():
             if st.sku is None:
                 sku = self.choose_sku(side, station, demand)
@@ -616,8 +630,10 @@ class WipHandoverMixin:
         loaded = list(assignment.loaded)
         order_id = assignment.order.order_id
         self.racks[finished_id] = dict(
-            pal=f"R{r + 1}", rack=rack, boxes=boxes, end=self.clock.now, order=order_id
+            pal=self.config["robot_ids"][r], rack=rack, boxes=boxes, end=self.clock.now, order=order_id
         )
+        for carton in loaded:
+            self.records[carton.carton_id]["finished_id"] = finished_id
         assignment.loaded.clear()
         assignment.pallet_id = None
         assignment.pallet_boxes = 0
@@ -783,7 +799,7 @@ class WipHandoverMixin:
                 self.clock.now + swap_seconds if self.config["empty_pallet_mode"] != "agv_supply" else None
             )
             target = [self.layout["rack_x"][robot_index][min(rack, 1)], self.layout["rack_y"]]
-            self.empty_issuing[side].append((recycled, self.clock.now, arrive, target, f"R{robot_index + 1}"))
+            self.empty_issuing[side].append((recycled, self.clock.now, arrive, target, self.config["robot_ids"][robot_index]))
         if self.config["empty_pallet_mode"] == "agv_supply":
             if recycled:
                 pickup = f"empty{side}"

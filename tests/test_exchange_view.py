@@ -189,6 +189,7 @@ process.stdout.write(JSON.stringify(expandDrawing(db,blocks,()=>[[5,0],[15,0]]))
         cases = [
             example(),
             example(speed_mps=0.12, duration_s=700),
+            example(initial_pct=15, trigger_pct=20, duration_s=3000, speed_mps=0.25, drain_pct_min=8),
             example(initial_pct=0),
             example(initial_pct=0.001, dock_s=10),
             example(duration_s=112, initial_pct=10, dock_s=0),

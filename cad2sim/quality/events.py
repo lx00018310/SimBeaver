@@ -115,13 +115,25 @@ def extract_events_from_native_trace(
         # Palletizing / AGV / dual_line mode: preserve box -> pallet parent-child links
         from collections import defaultdict, deque
         pallet_boxes = defaultdict(deque)
-        for r_idx, rack in sorted(enumerate(racks), key=lambda pair: pair[1]["end"]):
-            key = (str(rack.get("order", "")), rack.get("pal"), rack.get("rack"))
-            pallet_boxes[key].append((rack["end"], r_idx, rack["boxes"]))
         children_by_rack = defaultdict(list)
         parent_by_box = {}
+        for r_idx, rack in sorted(enumerate(racks), key=lambda pair: pair[1]["end"]):
+            if "movement_indices" in rack:
+                if len(rack["movement_indices"]) != rack["boxes"]:
+                    raise ValueError("托盘箱数与箱索引不符")
+                for idx in rack["movement_indices"]:
+                    if type(idx) is not int or not 0 <= idx < len(movements) or idx in parent_by_box:
+                        raise ValueError("托盘箱索引无效或重复")
+                    mv = movements[idx]
+                    if str(orders[mv[4]]["order_id"]) != str(rack["order"]) or mv[2] > rack["end"] + 1e-6:
+                        raise ValueError("托盘箱订单或封托时间不符")
+                    children_by_rack[r_idx].append(f"box-{idx+1}")
+                    parent_by_box[idx] = f"pallet-{r_idx+1}"
+                continue
+            key = (str(rack.get("order", "")), rack.get("pal"), rack.get("rack"))
+            pallet_boxes[key].append((rack["end"], r_idx, rack["boxes"]))
         for idx, mv in sorted(enumerate(movements), key=lambda pair: pair[1][2]):
-            if len(mv) < 8 or not 0 <= mv[3] < len(routes) or not 0 <= mv[4] < len(orders):
+            if idx in parent_by_box or len(mv) < 8 or not 0 <= mv[3] < len(routes) or not 0 <= mv[4] < len(orders):
                 continue
             key = (str(orders[mv[4]].get("order_id", "")), routes[mv[3]].get("pal"), mv[6])
             queue = pallet_boxes[key]
@@ -151,7 +163,8 @@ def extract_events_from_native_trace(
                 if done_t is not None:
                     emit(float(done_t), box_id, "box", "destination", "handover", order_id=order_id, sku=sku)
                 continue
-            emit(entry_t, box_id, "box", "depalletizer", "enter_system", order_id=order_id, sku=sku)
+            depal = routes[ri].get("depal", "depalletizer") if 0 <= ri < len(routes) else "depalletizer"
+            emit(entry_t, box_id, "box", depal, "enter_system", order_id=order_id, sku=sku)
             emit(pick_t, box_id, "box", pal_id, "station_start", order_id=order_id, sku=sku)
             emit(pack_t, box_id, "box", pal_id, "station_end", order_id=order_id, sku=sku, parent_id=parent_by_box.get(idx))
             if done_t is not None:

@@ -216,7 +216,7 @@ class LineSimulation(AdmissionMixin, SupplyFeedMixin, TransportMixin, WipHandove
         self.loading_dock_boxes = [0] * dock_count
         self.next_loading_dock = 0
         self.wip_check_wake = None
-        self.shelf_empty_pallets = min(layout["shelf"]["capacity"], 36)
+        self.shelf_empty_pallets = layout["shelf"]["capacity"]
         self.shelf.append([0, self.shelf_empty_pallets])
         self.empty_stacks = [deque(), deque()]
         self.empty_moves = [[], []]

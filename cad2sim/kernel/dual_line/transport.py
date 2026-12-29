@@ -304,15 +304,22 @@ class TransportMixin:
         else:
             self.robot_arrival(carton, source, assignment)
 
-    def robot_arrival(self, carton, source, assignment):
+    def robot_arrival(self, carton, source, assignment, deferred=False):
         index = assignment.robot_index
-        branch = self.robots[index].branches[source]
-        branch.arrivals.pop(carton.carton_id)
-        if self.clock.now < branch.last_arrival + branch.pitch / branch.speed - 1e-7:
+        robot = self.robots[index]
+        branch = robot.branches[source]
+        now = self.clock.now
+        if now < branch.last_arrival + branch.pitch / branch.speed - 1e-7:
             raise RuntimeError(f"R{index + 1} 的 {source + 3:02} 分支入口箱距不足")
-        branch.last_arrival = self.clock.now
         if not branch.has_buffer_space():
+            release = robot.working_until if robot.working is not None else robot.buffer_wake
+            if not deferred and release is not None and now <= release <= now + 1e-7:
+                branch.arrivals[carton.carton_id] = release
+                self.clock.after(release - now, self.robot_arrival, carton, source, assignment, True)
+                return
             raise RuntimeError(f"R{index + 1} 的 {source + 3:02} 分支缓存超过容量")
+        branch.arrivals.pop(carton.carton_id)
+        branch.last_arrival = now
         branch.reserve_buffer()
         # 14 套视觉识别系统：采集流水码与一维码、绑定订单并指挥分拣入分支
         self.vision_scans[index][source] += 1

@@ -73,6 +73,17 @@ class Exchange(unittest.TestCase):
         self.assertEqual(t["jobs"][0]["start"], 220)
         self.assertEqual(t["kpi"]["seconds"]["charge"], 0)
 
+    def test_queue_preserves_return_charge(self):
+        c = example(initial_pct=15, trigger_pct=20, duration_s=3000, drain_pct_min=8)
+        for line in c["lines"]:
+            line["period_s"] = 20
+        result = self.study(c)
+        self.assertIsNone(result["kpi"]["depleted_at"])
+        self.assertGreater(result["kpi"]["delivered"], 10)
+        self.assertGreater(result["kpi"]["seconds"]["charge"], 120)
+        with self.assertRaisesRegex(ValueError, "满电不足"):
+            simulate_exchange(example(speed_mps=0.1, drain_pct_min=60))
+
     def test_stop(self):
         c = example(speed_mps=0.12, duration_s=700)
         t = self.study(c)

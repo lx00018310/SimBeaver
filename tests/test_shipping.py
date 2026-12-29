@@ -11,6 +11,45 @@ from cad2sim.quality.shipping import shipping_errors
 
 
 class ShippingTests(unittest.TestCase):
+    def test_arrival_at_pack_completion_waits_for_reserved_slot_only_once(self):
+        from cad2sim.kernel.dual_line.models import CartonBuffer
+
+        for delay in [0.0, 1e-9, 1.0]:
+            sim = LineSimulation.__new__(LineSimulation)
+            sim.clock = Clock(10)
+            branch = CartonBuffer(1, 1, 1, 1, buffer_reserved=1, arrivals={"box": 0})
+            robot = SimpleNamespace(working=True, working_until=delay, branches=[branch])
+            sim.robots = [robot]
+            sim.pump_robot = lambda i: None
+            sim.pump_transport = lambda: None
+            sim.vision_scans = [[0]]
+            sim.vision_last_scan = [[0]]
+            sim.clock.after(0, sim.robot_arrival, SimpleNamespace(carton_id="box"), 0,
+                            SimpleNamespace(robot_index=0))
+            sim.clock.after(delay, setattr, branch, "buffer_reserved", 0)
+            if delay == 1.0:
+                with self.assertRaisesRegex(RuntimeError, "缓存超过容量"):
+                    sim.clock.run()
+            else:
+                sim.clock.run()
+                self.assertEqual(branch.peak_buffer_reserved, 1)
+                self.assertEqual(len(branch.queue), 1)
+                self.assertFalse(branch.arrivals)
+
+    def test_sync_estimate_uses_next_lane_and_directed_return(self):
+        lengths = {("asrs_out", "loading:1"): 1, ("loading:1", "asrs_out"): 10}
+        sim = SimpleNamespace(
+            config=dict(shipping_manifest={"direct": {"A": [{"pallets": 1}]}},
+                        lane_release_policy="sync_estimated", agv_speed_mps=1, agv_dock_seconds=0),
+            batches=[dict(truck_ids=["A"])], batch_index=0, loading_dock_boxes=[0, 0],
+            router=SimpleNamespace(distance_m=lambda a, b: lengths[a, b]), robot_time=[1])
+        shipping = Shipping(sim, [Order("A", 0, Counter(S=10))])
+        shipping.free.popleft()
+        shipping.wip_staged_boxes["A"] = 1
+        self.assertTrue(shipping._is_truck_eligible("A")[0])
+        lengths["loading:1", "asrs_out"] = 1
+        self.assertFalse(shipping._is_truck_eligible("A")[0])
+
     def test_split_and_exclusion(self):
         data = _vehicle_orders(
             iter(

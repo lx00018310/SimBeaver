@@ -433,6 +433,8 @@ class AdmissionMixin:
         if not alternatives:
             return
         sku = max(alternatives, key=lambda candidate: (score(candidate), candidate == st.sku))
+        if self.sku_policy != "default" or self.custom_hooks.get("sku"):
+            sku = self.choose_sku(side, station, forecast, alternatives, sku)
         limit = self.run_limit(sku, forecast)
         if sku == st.sku:
             if limit is not None and st.planned_unassigned > limit:
@@ -534,12 +536,12 @@ class AdmissionMixin:
             )
         return (round(throughput(1), 6), round(throughput(2), 6), near_done, sum(qa) + sum(qb))
 
-    def choose_sku(self, side, station, demand):
-        skus = self.available_skus(demand)
+    def choose_sku(self, side, station, demand, options=None, preferred=None):
+        skus = self.available_skus(demand) if options is None else options
         if not skus:
             return None
         scores = {sku: self.sku_sets_score(self.lane_sets({(side, station): sku}), demand) for sku in skus}
-        default_sku = max(skus, key=lambda sku: scores[sku])
+        default_sku = preferred or max(skus, key=lambda sku: scores[sku])
         custom_sku_fn = self.custom_hooks.get("sku")
         chosen, reason = default_sku, "default"
         if self.sku_policy != "default" or custom_sku_fn is not None:

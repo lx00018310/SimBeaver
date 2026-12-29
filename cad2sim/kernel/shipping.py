@@ -92,12 +92,12 @@ class Shipping:
             speed = max(0.1, float(self.sim.config.get("agv_speed_mps", 1.2)))
             dock = float(self.sim.config.get("agv_dock_seconds", 8.0))
             direct_fleet = max(1, int(self.sim.config.get("direct_fleet", 1)))
-            # Approximate per-pallet direct cycle from asrs_out to lane 0
-            try:
-                dist_m = self.sim.router.distance_m("asrs_out", "loading:0")
-            except Exception:
-                dist_m = 40.0
-            est_direct_s = direct_pallets * (2.0 * dist_m / speed + 2.0 * dock) / direct_fleet
+            cycle_m = 0.0
+            if direct_pallets:
+                lane = f"loading:{self.free[0]}"
+                distance = self.sim.router.distance_m
+                cycle_m = distance("asrs_out", lane) + distance(lane, "asrs_out")
+            est_direct_s = direct_pallets * (cycle_m / speed + 2.0 * dock) / direct_fleet
             avg_robot_s = sum(self.sim.robot_time) / max(1, len(self.sim.robot_time))
             est_rem_pick_s = max(0, pick_target - staged) * avg_robot_s
             if est_rem_pick_s <= est_direct_s + 1e-6:
