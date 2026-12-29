@@ -255,6 +255,7 @@ def create_default_registry() -> PluginRegistry:
     from cad2sim.plugins.middleware.conservation_guard import ConservationGuardPlugin
     from cad2sim.plugins.middleware.physics_validator import PhysicsValidatorPlugin
     from cad2sim.plugins.middleware.verification_gate import VerificationGatePlugin
+    from cad2sim.plugins.outputs.compare_html import CompareHtmlPlugin
     from cad2sim.plugins.outputs.html_bundle import HtmlBundlePlugin
     from cad2sim.plugins.outputs.mcp_server import McpServerPlugin
     from cad2sim.plugins.outputs.report_html import ReportHtmlPlugin
@@ -281,6 +282,7 @@ def create_default_registry() -> PluginRegistry:
         OpenFlow3DEnginePlugin,
         Web25dPlugin,
         HtmlBundlePlugin,
+        CompareHtmlPlugin,
         ReportHtmlPlugin,
         McpServerPlugin,
     ):

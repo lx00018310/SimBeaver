@@ -1776,3 +1776,506 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
     st["quarantined_attempts"] = quarantined
     st["requeued_candidates"] = sorted(set(requeued))
     return st
+
+
+# --- P10 Candidate Adoption, Formal Re-Verification, Reproduction, and Protected Archival ---
+
+_UNIT_BY_PARAM_LEAF = {
+    "count": "count",
+    "speed_mps": "m/s",
+    "dock_seconds": "s",
+    "conveyor_speed_mps": "m/s",
+    "item_pitch_m": "m",
+    "palletizer_bpm": "bpm",
+    "depalletizer_bpm": "bpm",
+    "empty_pallet_swap_s": "s",
+    "finished_pallet_boxes": "boxes",
+    "source_pallet_boxes": "boxes",
+    "shift_hours": "h",
+}
+
+
+def propose_adoption(
+    hub,
+    experiment_id: str,
+    candidate_id: str,
+    *,
+    reason: str = "",
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    """Generate a standard core/changes.py draft for adopting a verified candidate WITHOUT mutating confirmed files!"""
+    from cad2sim.core import changes as changes_mod
+    from cad2sim.plugins.strategies.policies import is_registered_strategy_or_extension
+
+    ws = hub.ws
+    edir = experiment_dir(ws, experiment_id)
+    spec = load_experiment_spec(ws, experiment_id)
+    state = load_experiment_state(ws, experiment_id)
+    freshness = check_experiment_freshness(hub, experiment_id)
+
+    if freshness["stale"]:
+        raise ExperimentError(
+            "所属实验已过期（当前确认工程或资料已变动），禁止直接采纳，请先重新冻结基准并复算实验："
+            + "；".join(freshness["reasons"]),
+            status="conflict",
+            code="stale_experiment",
+            data=freshness,
+        )
+
+    if candidate_id not in state["candidates"]:
+        raise ExperimentError(f"实验中不存在候选 {candidate_id}", status="failed", code="candidate_not_found")
+    cand = state["candidates"][candidate_id]
+    if cand.get("status") != "completed":
+        raise ExperimentError(
+            f"候选 {candidate_id} 尚未通过完整独立审查（status={cand.get('status')}），严禁采纳",
+            status="failed",
+            code="candidate_not_verified",
+        )
+    cand_atts = [a for a in state["attempts"].values() if a["candidate_id"] == candidate_id]
+    if not cand_atts or any(a.get("status") != "ok" or a.get("physically_valid") != "pass" for a in cand_atts):
+        raise ExperimentError(
+            f"候选 {candidate_id} 存在未通过物理审查的尝试，严禁采纳",
+            status="failed",
+            code="audit_failed",
+        )
+
+    # Check strategy availability
+    if not is_registered_strategy_or_extension(hub, cand["strategy"]):
+        raise ExperimentError(
+            f"候选所需策略 {cand['strategy']} 当前不可用或已缺失，无法采纳",
+            status="failed",
+            code="missing_strategy",
+        )
+
+    # Check if any Layer B resource requires layout confirmation first
+    lb_fields = {
+        b["field"]: b
+        for b in ((spec.get("allowed_changes") or {}).get("layer_b_resources", {}).get("fields") or [])
+    }
+    layout_confirm_needed = [
+        f
+        for f in (cand.get("resource_overrides") or {})
+        if lb_fields.get(f, {}).get("requires_layout_confirm")
+    ]
+    if layout_confirm_needed:
+        raise ExperimentError(
+            f"候选涉及需布局/几何确认的资源项 {', '.join(layout_confirm_needed)}，请先经 propose_design / confirm_design 完成布局核图确认",
+            status="needs_input",
+            code="requires_layout_confirm",
+            data={"fields": layout_confirm_needed},
+        )
+
+    # Build minimal object-level change list against current confirmed design & manifest
+    cur_design = model.current_design(ws)
+    cur_rules = cur_design.get("rules") or {}
+    cur_params = ws.resolve_params()
+    cur_manifest = ws.load_manifest()
+    cur_strategy = cur_manifest.get("strategy", "fifo-default")
+    cur_rev = model.saved_design(ws).get("revision") or "reviewed"
+
+    change_items: list[dict[str, Any]] = []
+    allowed_keys: list[str] = []
+
+    # 1. Strategy change
+    if cand["strategy"] != cur_strategy:
+        change_items.append(
+            {
+                "op": "set",
+                "target": "strategy",
+                "field": "id",
+                "old": cur_strategy,
+                "value": cand["strategy"],
+                "unit": "none",
+            }
+        )
+        allowed_keys.append("strategy.id")
+
+    # 2. Policy hooks (merged from strategy_params + rule_overrides -> design.rules)
+    effective_rule_updates: dict[str, Any] = {}
+    for k, v in (cand.get("strategy_params") or {}).items():
+        if k != "base_algorithm":
+            effective_rule_updates[k] = copy.deepcopy(v)
+    for k, v in (cand.get("rule_overrides") or {}).items():
+        effective_rule_updates[k] = copy.deepcopy(v)
+
+    # 3. Resource overrides (split params.* vs rules.*)
+    for dotted, val in (cand.get("resource_overrides") or {}).items():
+        if dotted.startswith("rules."):
+            effective_rule_updates[dotted.removeprefix("rules.")] = copy.deepcopy(val)
+        elif dotted.startswith("params."):
+            rel = dotted.removeprefix("params.")
+            parts = rel.split(".")
+            target_str = "params." + ".".join(parts[:-1]) if len(parts) > 1 else "params"
+            field_str = parts[-1]
+            old_v = _get_dotted(cur_params, rel)
+            unit_str = _UNIT_BY_PARAM_LEAF.get(field_str, "none")
+            change_items.append(
+                {
+                    "op": "set",
+                    "target": target_str,
+                    "field": field_str,
+                    "old": old_v,
+                    "value": val,
+                    "unit": unit_str,
+                }
+            )
+            allowed_keys.append(f"{target_str}.{field_str}")
+
+    # Auto-assign extra_starts if agv.count increased on dual-line shipping
+    if cand.get("layer") == "B_resource" and cur_rules.get("loading_fleet") and "params.agv.count" in (cand.get("resource_overrides") or {}):
+        new_agv = int(cand["resource_overrides"]["params.agv.count"])
+        layout = ws.read_ir("layout") or {}
+        road_nodes = layout.get("road_network", {}).get("nodes") or []
+        homes = [n["id"] for n in road_nodes if n.get("home")]
+        extra = list(cur_rules.get("extra_starts") or [])
+        used = set(homes) | set(extra)
+        if len(homes) + len(extra) < new_agv:
+            for n in road_nodes:
+                if len(homes) + len(extra) >= new_agv:
+                    break
+                if not n.get("leaf") and n["id"] not in used:
+                    extra.append(n["id"])
+                    used.add(n["id"])
+            effective_rule_updates["extra_starts"] = extra
+
+    for rfield, rval in sorted(effective_rule_updates.items()):
+        old_r = cur_rules.get(rfield)
+        if old_r == rval:
+            continue
+        change_items.append(
+            {
+                "op": "set",
+                "target": "rules",
+                "field": rfield,
+                "old": old_r,
+                "value": rval,
+                "unit": "none",
+            }
+        )
+        allowed_keys.append(f"rules.{rfield}")
+
+    if not change_items:
+        return {
+            "experiment_id": experiment_id,
+            "candidate_id": candidate_id,
+            "no_op": True,
+            "draft_id": None,
+            "summary": "选中候选与当前已确认配置一致，无需生成变更草稿",
+            "base_revision": cur_rev,
+        }
+
+    req_id = request_id or f"adopt-{experiment_id}-{candidate_id}-{cur_rev[:8]}"
+    payload = {
+        "tool_id": "change_propose",
+        "project_id": ws.root.name,
+        "base_revision": cur_rev,
+        "request_id": req_id,
+        "reason": reason or f"采纳冻结实验 {experiment_id} 候选 {candidate_id}（{cand.get('layer')} / {cand.get('strategy')}）",
+        "allowed_changes": sorted(set(allowed_keys)),
+        "changes": change_items,
+    }
+    draft_resp = changes_mod.propose_change(hub, payload)
+    if draft_resp.get("status") != "ok":
+        raise ExperimentError(
+            f"生成采纳变更草稿失败：{draft_resp.get('summary')}",
+            status=draft_resp.get("status", "failed"),
+            code=(draft_resp.get("issues") or [{}])[0].get("code", "adoption_draft_failed"),
+            data=draft_resp.get("data"),
+        )
+
+    draft_id = draft_resp["data"]["draft_id"]
+    with ws.write_lock():
+        st = load_experiment_state(ws, experiment_id)
+        st["selected_candidate_id"] = candidate_id
+        st["adoption_draft_id"] = draft_id
+        st["version"] += 1
+        _save_experiment_state_unlocked(ws, edir, st)
+
+    # Summarize expected KPIs from primary verified attempt
+    primary_att = cand_atts[0]
+    expected_kpis = {
+        k: v.get("value")
+        for k, v in (primary_att.get("metrics") or {}).items()
+        if k in ("system_clear_s", "in_shift_handover_boxes", "in_shift_complete_truck_boxes", "max_batch_overtime_s", "dispatch_overflow_count")
+    }
+    return {
+        "experiment_id": experiment_id,
+        "candidate_id": candidate_id,
+        "layer": cand["layer"],
+        "strategy": cand["strategy"],
+        "strategy_version": cand.get("strategy_version"),
+        "base_revision": cur_rev,
+        "draft_id": draft_id,
+        "no_op": False,
+        "diff": draft_resp["data"]["diff"],
+        "expected_kpis": expected_kpis,
+        "verified_run_ids": [a.get("run_id") for a in cand_atts if a.get("run_id")],
+        "confirmed_mutated": False,
+        "next_steps": [
+            f"1. 人工审核草稿差异后调用 confirm_change(draft_id='{draft_id}') 原子确认新版本",
+            "2. 调用 run_simulation 执行正式仿真并运行 audit_run 独立复核（与 expected_kpis 核对一致）",
+            "3. 复核通过后调用 deliver_run(output_format='html-bundle') 更新工程根目录 cad2sim_offline.html",
+            f"4. 如需回退，调用 restore_revision(target_revision='{cur_rev}') 显式恢复（不破坏历史）",
+        ],
+    }
+
+
+def verify_adopted_run(
+    hub,
+    experiment_id: str,
+    candidate_id: str,
+    formal_run_id: str,
+    *,
+    rel_tol: float = 1e-4,
+) -> dict[str, Any]:
+    """Compare a formal post-adoption run against the original experiment candidate KPIs and audit."""
+    ws = hub.ws
+    state = load_experiment_state(ws, experiment_id)
+    if candidate_id not in state["candidates"]:
+        raise ExperimentError(f"实验中不存在候选 {candidate_id}", status="failed", code="candidate_not_found")
+    formal_trace = ws.load_run_trace(formal_run_id)
+    if formal_trace is None:
+        raise ExperimentError(f"未找到正式运行轨迹 {formal_run_id}", status="failed", code="missing_run")
+
+    formal_diag = diagnose_trace(formal_trace, snapshot=formal_trace.get("snapshot"))
+    cand_atts = [a for a in state["attempts"].values() if a["candidate_id"] == candidate_id and a["status"] == "ok"]
+    if not cand_atts:
+        raise ExperimentError(f"候选 {candidate_id} 无有效对照尝试", status="failed", code="missing_candidate_attempt")
+    ref_metrics = cand_atts[0].get("metrics") or {}
+    new_metrics = formal_diag.get("metrics") or {}
+
+    mismatches: list[dict[str, Any]] = []
+    compared: dict[str, dict[str, Any]] = {}
+    for mid in ("system_clear_s", "in_shift_handover_boxes", "in_shift_complete_truck_boxes", "dispatch_overflow_count"):
+        ev = (ref_metrics.get(mid) or {}).get("value")
+        av = (new_metrics.get(mid) or {}).get("value")
+        if ev is None or av is None:
+            continue
+        diff = abs(float(av) - float(ev))
+        ok = diff <= max(1e-6, abs(float(ev)) * rel_tol)
+        compared[mid] = {"expected": ev, "actual": av, "abs_diff": round(diff, 6), "match": ok}
+        if not ok:
+            mismatches.append({"metric_id": mid, "expected": ev, "actual": av, "abs_diff": round(diff, 6)})
+
+    return {
+        "ok": len(mismatches) == 0,
+        "experiment_id": experiment_id,
+        "candidate_id": candidate_id,
+        "formal_run_id": formal_run_id,
+        "compared": compared,
+        "mismatches": mismatches,
+    }
+
+
+def reproduce_candidate(
+    hub,
+    experiment_id: str,
+    candidate_id: str,
+    *,
+    execute: bool = False,
+    scenario_id: str | None = None,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    """Build (and persist) a reproduction manifest and optionally re-execute within budget for parity check."""
+    from cad2sim.plugins.strategies.policies import (
+        is_registered_strategy_or_extension,
+        resolve_strategy_instance,
+        strategy_code_digest,
+    )
+
+    ws = hub.ws
+    edir = experiment_dir(ws, experiment_id)
+    spec = load_experiment_spec(ws, experiment_id)
+    state = load_experiment_state(ws, experiment_id)
+
+    if candidate_id not in state["candidates"]:
+        raise ExperimentError(f"实验中不存在候选 {candidate_id}", status="failed", code="candidate_not_found")
+    cand = state["candidates"][candidate_id]
+    sc = scenario_id or cand["scenarios"][0]
+    sd = int(seed if seed is not None else cand["seeds"][0])
+    aid = f"att-{candidate_id}-{sc}-s{sd}"
+    orig_att = state["attempts"].get(aid)
+
+    missing_items: list[str] = []
+    warnings: list[str] = []
+    snap_path = edir / "snapshots" / f"{spec['snapshot_digest']}.json"
+    snapshot = None
+    if not snap_path.is_file():
+        missing_items.append(f"冻结快照缺失: snapshots/{spec['snapshot_digest']}.json")
+    else:
+        try:
+            snapshot = ws.read_json(snap_path)
+            if snapshot.get("snapshot_digest") != spec["snapshot_digest"]:
+                missing_items.append("冻结快照摘要校验失败（文件已损坏）")
+                snapshot = None
+        except Exception as exc:
+            missing_items.append(f"冻结快照损坏: {exc}")
+
+    # Check strategy existence & version/code_digest match
+    strat_available = is_registered_strategy_or_extension(hub, cand["strategy"])
+    cur_strat_digest = None
+    cur_strat_version = None
+    if not strat_available:
+        missing_items.append(f"策略插件缺失或未注册: {cand['strategy']}")
+    else:
+        try:
+            inst = resolve_strategy_instance(hub, cand["strategy"], cand.get("strategy_params") or {})
+            cur_strat_version = inst.manifest.version
+            cur_strat_digest = strategy_code_digest(inst)
+            if cand.get("strategy_version") and cur_strat_version != cand["strategy_version"]:
+                warnings.append(f"策略版本变化: 原 {cand['strategy_version']} -> 当前 {cur_strat_version}")
+        except Exception as exc:
+            missing_items.append(f"策略实例化失败: {exc}")
+
+    if snapshot and snapshot.get("tool_version") != __version__:
+        warnings.append(f"工具版本变化: 原 {snapshot.get('tool_version')} -> 当前 {__version__}")
+
+    if missing_items:
+        level = "historical_read_only"
+        recovery_steps = [
+            "无法在当前环境精确复算该历史候选（缺失项见 missing_items）",
+            "仅可只读查阅已持久化的 comparison.json 与历史审计记录",
+            "如需继续分析，请先补齐缺失策略/快照或基于最新确认工程新建实验",
+        ]
+    elif warnings:
+        level = "comparable_cross_version"
+        recovery_steps = [
+            f"环境或策略版本与原实验有差异（{'; '.join(warnings)}），可按同口径复算但结果需跨版本核对",
+            f"调用 reproduce_candidate(experiment_id='{experiment_id}', candidate_id='{candidate_id}', execute=True) 触发预算内复算",
+        ]
+    else:
+        level = "exact_same_version"
+        recovery_steps = [
+            f"快照、工具与策略版本均一致，支持同版本精确复算",
+            f"调用 reproduce_candidate(experiment_id='{experiment_id}', candidate_id='{candidate_id}', execute=True) 触发预算内复算",
+        ]
+
+    manifest_doc: dict[str, Any] = {
+        "schema_version": "1.0.0",
+        "experiment_id": experiment_id,
+        "candidate_id": candidate_id,
+        "attempt_id": aid,
+        "scenario_id": sc,
+        "seed": sd,
+        "base_revision": spec["base_revision"],
+        "snapshot_digest": spec["snapshot_digest"],
+        "workload_digest": spec["workload_digest"],
+        "canonical_config_digest": cand.get("canonical_config_digest"),
+        "tool_version_recorded": snapshot.get("tool_version") if snapshot else None,
+        "tool_version_current": __version__,
+        "strategy": {
+            "id": cand["strategy"],
+            "recorded_version": cand.get("strategy_version"),
+            "current_version": cur_strat_version,
+            "recorded_digest": cand.get("strategy_digest"),
+            "current_code_digest": cur_strat_digest,
+            "params": cand.get("strategy_params") or {},
+        },
+        "rule_overrides": cand.get("rule_overrides") or {},
+        "resource_overrides": cand.get("resource_overrides") or {},
+        "original_attempt_ref": {
+            "run_id": orig_att.get("run_id") if orig_att else None,
+            "status": orig_att.get("status") if orig_att else None,
+            "trace_digest": orig_att.get("trace_digest") if orig_att else None,
+            "audit_ref": orig_att.get("audit_ref") if orig_att else None,
+        },
+        "reproducibility_level": level,
+        "missing_items": missing_items,
+        "warnings": warnings,
+        "recovery_steps": recovery_steps,
+        "generated_at": _now_iso(),
+        "live_verification": None,
+    }
+
+    if execute:
+        if level == "historical_read_only":
+            raise ExperimentError(
+                f"当前复现等级为 historical_read_only，拒绝承诺精确复算；缺失项：{'; '.join(missing_items)}",
+                status="unsupported",
+                code="historical_read_only",
+                data=manifest_doc,
+            )
+        # Explicit budget consumption check
+        budget = spec["budget"]
+        if int(state["budget_used"].get("solves", 0)) >= int(budget["max_solves"]):
+            raise ExperimentError(
+                "实验求解预算已耗尽，无法执行在线复算（如需查询清单请设 execute=False）",
+                status="failed",
+                code="budget_exhausted",
+                data=manifest_doc,
+            )
+        re_att, _tr, _aud, _diag = execute_single_attempt_pure(hub, spec, snapshot, cand, sc, sd, retry_of=aid)
+        # Charge solve budget transparently without overwriting original attempt
+        with ws.write_lock():
+            st = load_experiment_state(ws, experiment_id)
+            st["budget_used"]["solves"] = int(st["budget_used"].get("solves", 0)) + int(re_att.get("internal_solves", 1))
+            st["budget_used"]["wall_seconds"] = round(
+                float(st["budget_used"].get("wall_seconds", 0.0)) + float(re_att.get("wall_seconds", 0.0)), 4
+            )
+            st["version"] += 1
+            _save_experiment_state_unlocked(ws, edir, st)
+
+        exact_digest_match = bool(orig_att and orig_att.get("trace_digest") == re_att.get("trace_digest"))
+        kpi_diffs = {}
+        if orig_att and orig_att.get("status") == "ok" and re_att.get("status") == "ok":
+            for mid in ("system_clear_s", "in_shift_handover_boxes", "dispatch_overflow_count"):
+                v0 = (orig_att.get("metrics") or {}).get(mid, {}).get("value")
+                v1 = (re_att.get("metrics") or {}).get(mid, {}).get("value")
+                if v0 is not None and v1 is not None:
+                    kpi_diffs[mid] = {"original": v0, "reproduced": v1, "diff": round(float(v1) - float(v0), 6)}
+        manifest_doc["live_verification"] = {
+            "executed": True,
+            "status": re_att["status"],
+            "reproduced_trace_digest": re_att.get("trace_digest"),
+            "exact_digest_match": exact_digest_match,
+            "kpi_diffs": kpi_diffs,
+            "wall_seconds": re_att.get("wall_seconds"),
+            "error": re_att.get("error"),
+        }
+
+    with ws.write_lock():
+        ws.write_json(edir / "reproduction.json", manifest_doc)
+    return manifest_doc
+
+
+def archive_experiment(
+    hub,
+    experiment_id: str,
+    *,
+    expected_version: int | None = None,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Safely archive an experiment while protecting all unique evidence and root-delivery references."""
+    ws = hub.ws
+    edir = experiment_dir(ws, experiment_id)
+    spec = load_experiment_spec(ws, experiment_id)
+
+    deliveries = ws.load_deliveries()
+    referenced_deliveries = [
+        fname
+        for fname, rec in deliveries.items()
+        if rec.get("experiment_id") == experiment_id
+    ]
+    has_repro = (edir / "reproduction.json").is_file()
+
+    with ws.write_lock():
+        state = load_experiment_state(ws, experiment_id)
+        if expected_version is not None and state["version"] != expected_version:
+            raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
+        if state["status"] == "running":
+            raise ExperimentError("实验正在运行中，请先暂停后再归档", status="conflict", code="experiment_running")
+        state["status"] = "archived"
+        state["archived_at"] = _now_iso()
+        state["archive_reason"] = reason or "explicit_archive"
+        state["version"] += 1
+        _save_experiment_state_unlocked(ws, edir, state)
+
+    return {
+        "experiment_id": experiment_id,
+        "status": "archived",
+        "version": state["version"],
+        "evidence_preserved": True,
+        "referenced_root_deliveries": referenced_deliveries,
+        "has_reproduction_manifest": has_repro,
+        "note": "归档仅将实验标记为只读历史状态，所有冻结快照、尝试证据、审计记录及根目录引用交付物均完整保留。",
+    }

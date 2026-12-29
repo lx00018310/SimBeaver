@@ -310,6 +310,85 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
             else:
                 return _conflict_resp(cur_rev, req_id, "unsupported_op", f"参数不支持操作 {op}", target)
 
+        # 2b. Scheduling & fleet rule targets: target == "rules"
+        elif target == "rules":
+            allowed_rule_fields = {
+                "admission_policy",
+                "admission_weights",
+                "batch_policy",
+                "sku_policy",
+                "palletizer_policy",
+                "agv_dispatch_policy",
+                "agv_aging_scale_s",
+                "lane_release_policy",
+                "lane_release_kit_ratio",
+                "lane_release_max_wait_s",
+                "slice_minutes",
+                "dispatch_buffer_target",
+                "enable_wip_buffer",
+                "wip_idle_seconds",
+                "loading_fleet",
+                "direct_fleet",
+                "extra_starts",
+            }
+            if op != "set" or field not in allowed_rule_fields:
+                return _conflict_resp(cur_rev, req_id, "unknown_field", f"不支持的规则字段或操作：{change_key}", change_key)
+            rules_obj = new_design.setdefault("rules", {})
+            before = rules_obj.get(field)
+            if "old" in item and before != item["old"]:
+                return _conflict_resp(
+                    cur_rev,
+                    req_id,
+                    "old_value_mismatch",
+                    f"rules.{field} 当前值为 {before}，与预期旧值 {item['old']} 不符",
+                    change_key,
+                )
+            if before == item["value"]:
+                no_op_count += 1
+                continue
+            rules_obj[field] = copy.deepcopy(item["value"])
+            diff_items.append(
+                {
+                    "op": "set",
+                    "target": "rules",
+                    "field": field,
+                    "before": before,
+                    "after": item["value"],
+                    "unit": item.get("unit"),
+                }
+            )
+
+        # 2c. Default simulation strategy target: target == "strategy", field == "id"
+        elif target == "strategy":
+            if op != "set" or field != "id" or not isinstance(item.get("value"), str) or not item["value"].strip():
+                return _conflict_resp(cur_rev, req_id, "unknown_field", "strategy 目标仅支持 set field='id'", change_key)
+            from cad2sim.plugins.strategies.policies import is_registered_strategy_or_extension
+
+            if not is_registered_strategy_or_extension(hub, item["value"]):
+                return _conflict_resp(cur_rev, req_id, "strategy_not_found", f"目标策略不可用：{item['value']}", change_key)
+            cur_strat = parent.get("strategy_after") if parent else ws.load_manifest().get("strategy", "fifo-default")
+            if "old" in item and cur_strat != item["old"]:
+                return _conflict_resp(
+                    cur_rev,
+                    req_id,
+                    "old_value_mismatch",
+                    f"当前默认策略为 {cur_strat}，与预期旧值 {item['old']} 不符",
+                    change_key,
+                )
+            if cur_strat == item["value"]:
+                no_op_count += 1
+                continue
+            diff_items.append(
+                {
+                    "op": "set",
+                    "target": "strategy",
+                    "field": "id",
+                    "before": cur_strat,
+                    "after": item["value"],
+                    "unit": item.get("unit"),
+                }
+            )
+
         # 3. Layout / equipment targets: station:<id> / conveyor:<id> / mapping:<key>
         elif target.startswith(("station:", "conveyor:", "mapping:")):
             kind, obj_id = target.split(":", 1)
@@ -422,6 +501,10 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
     round_diff = diff_items
     diff_items = parent.get("diff", []) + round_diff
     affected_runs = [r["run_id"] for r in ws.list_runs() if r.get("model_revision") == cur_rev]
+    strat_after = parent.get("strategy_after") if parent else None
+    for d in round_diff:
+        if d.get("target") == "strategy" and d.get("field") == "id":
+            strat_after = d["after"]
     draft_record = {
         "project_id": ws.root.name,
         "profile_key": profile,
@@ -432,6 +515,7 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         "base_revision": cur_rev,
         "source_key": source,
         "design": checked_design,
+        "strategy_after": strat_after,
         "diff": diff_items,
         "allowed_changes": sorted(allowed),
         "affected_runs": affected_runs,
@@ -494,27 +578,40 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
                 or not _valid(draft, draft_id, ws.root.name, cur_rev, cur_source, model.profile_key(ws))):
             return _conflict_resp(cur_rev, draft.get("request_id"), "stale_draft", "草稿、来源或基线已变化", draft_id)
         prev_conf = model.saved_design(ws)
-        if prev_conf.get("revision") and ws.load_revision_snapshot(prev_conf["revision"]) is None:
-            ws.save_revision_snapshot(
-                prev_conf["revision"],
-                {
-                    "revision": prev_conf["revision"],
-                    "parent_revision": prev_conf.get("parent_revision"),
-                    "source": prev_conf.get("source"),
-                    "design": prev_conf.get("design", {}),
-                    "drawing": prev_conf.get("drawing"),
-                    "summary": "Confirmed snapshot before change",
-                    "change_diff": prev_conf.get("change_diff", []),
-                },
-            )
-        new_rev = "rev-" + model.digest([cur_source, draft["design"], cur_rev, draft_id])[:12]
+        prev_manifest = ws.load_manifest()
+        prev_strategy = prev_manifest.get("strategy", "fifo-default")
+        if prev_conf.get("revision"):
+            existing_prev_snap = ws.load_revision_snapshot(prev_conf["revision"])
+            if existing_prev_snap is None:
+                ws.save_revision_snapshot(
+                    prev_conf["revision"],
+                    {
+                        "revision": prev_conf["revision"],
+                        "parent_revision": prev_conf.get("parent_revision"),
+                        "source": prev_conf.get("source"),
+                        "design": prev_conf.get("design", {}),
+                        "strategy": prev_strategy,
+                        "drawing": prev_conf.get("drawing"),
+                        "summary": "Confirmed snapshot before change",
+                        "change_diff": prev_conf.get("change_diff", []),
+                    },
+                )
+            elif "strategy" not in existing_prev_snap:
+                existing_prev_snap["strategy"] = prev_strategy
+                ws.write_json(ws.record_path(ws.revisions_dir, prev_conf["revision"], ".json"), existing_prev_snap)
+        new_strategy = draft.get("strategy_after") or prev_strategy
+        if draft.get("strategy_after"):
+            prev_manifest["strategy"] = new_strategy
+            ws.save_manifest(prev_manifest)
+        eff_source = model.source_key(ws)
+        new_rev = "rev-" + model.digest([eff_source, draft["design"], new_strategy, cur_rev, draft_id])[:12]
         new_conf = {
-            "source": cur_source,
+            "source": eff_source,
             "design": draft["design"],
             "revision": new_rev,
             "parent_revision": cur_rev,
             "drawing": prev_conf.get("drawing"),
-            "content_key": model.digest([cur_source, draft["design"], new_rev]),
+            "content_key": model.digest([eff_source, draft["design"], new_rev]),
             "change_diff": draft["diff"],
             "confirmed_at": _now_iso(),
         }
@@ -524,8 +621,9 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
             {
                 "revision": new_rev,
                 "parent_revision": cur_rev,
-                "source": cur_source,
+                "source": eff_source,
                 "design": draft["design"],
+                "strategy": new_strategy,
                 "drawing": prev_conf.get("drawing"),
                 "change_diff": draft["diff"],
                 "summary": f"Confirmed change draft {draft_id} ({len(draft['diff'])} edits)",
@@ -576,17 +674,34 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 return dict(status="ok", summary="该撤回已执行", data=dict(revision=item["revision"],
                             restored_from=target_revision), issues=[], artifacts=[], effective_revision=cur_rev,
                             run_id=None, request_id=request_id)
-        if snap.get("source") != cur_source or cur_source != model.source_key(ws) or _current_revision(ws) != cur_rev:
+        restored_strategy = snap.get("strategy")
+        # Verify source files match snapshot (allowing manifest.strategy itself to differ when restoring a prior strategy!)
+        source_matches = snap.get("source") == cur_source
+        if not source_matches and restored_strategy:
+            from cad2sim.plugins.inputs.cad_dxf import source_hash
+
+            m_sim = ws.load_manifest()
+            m_sim.pop("reviewed_source", None)
+            m_sim.pop("name", None)
+            m_sim["strategy"] = restored_strategy
+            sim_key = model.digest([m_sim, [(e["path"], source_hash(p)) for e, p in model.sources(ws)]])
+            source_matches = snap.get("source") == sim_key
+        if not source_matches or cur_source != model.source_key(ws) or _current_revision(ws) != cur_rev:
             return _conflict_resp(cur_rev, request_id, "source_changed", "资料或版本已改变，不能套用旧绑定", target_revision)
-        new_rev = "rev-" + model.digest([cur_source, snap["design"], cur_rev, "restore", target_revision])[:12]
+        if restored_strategy:
+            m = ws.load_manifest()
+            m["strategy"] = restored_strategy
+            ws.save_manifest(m)
+        eff_source = model.source_key(ws)
+        new_rev = "rev-" + model.digest([eff_source, snap["design"], restored_strategy, cur_rev, "restore", target_revision])[:12]
         new_conf = {
-            "source": cur_source,
+            "source": eff_source,
             "design": snap["design"],
             "revision": new_rev,
             "parent_revision": cur_rev,
             "restored_from": target_revision,
             "drawing": snap.get("drawing"),
-            "content_key": model.digest([cur_source, snap["design"], new_rev]),
+            "content_key": model.digest([eff_source, snap["design"], new_rev]),
             "confirmed_at": _now_iso(),
         }
         ws.write_json(ws.root / "design.json", new_conf)
@@ -597,8 +712,9 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 "parent_revision": cur_rev,
                 "restored_from": target_revision,
                 "request_id": request_id,
-                "source": cur_source,
+                "source": eff_source,
                 "design": snap["design"],
+                "strategy": restored_strategy,
                 "drawing": snap.get("drawing"),
                 "summary": f"Restored from {target_revision}",
             },

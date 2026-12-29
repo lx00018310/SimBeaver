@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CAD2Sim 多方案离线对比与 2.5D 回放</title>
+<style>
+  :root{
+    --bg:#f4f7fb;--card:#ffffff;--ink:#0f172a;--muted:#475569;--line:#dbe4f0;
+    --accent:#1d4ed8;--ok:#0f766e;--warn:#b45309;--bad:#b91c1c;--soft:#eef4ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  header{background:#0f172a;color:#f8fafc;padding:16px 22px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+  header h1{margin:0;font-size:18px;font-weight:700}
+  header .sub{font-size:12px;color:#cbd5e1;margin-top:4px}
+  main{max-width:1520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+  .sec-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
+  .sec-head h2{margin:0;font-size:16px}
+  .muted{color:var(--muted);font-size:12px}
+  .banner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+  .stat-box{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .stat-box .lbl{font-size:11px;color:var(--muted)}
+  .stat-box .val{font-size:17px;font-weight:700;margin-top:2px;word-break:break-all}
+  .rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+  .rec-card{border:1px solid var(--line);border-radius:8px;padding:11px 12px;background:#fcfdff;display:flex;flex-direction:column;gap:4px}
+  .rec-card.primary{border-color:#93c5fd;background:var(--soft)}
+  .rec-card.unavail{opacity:.82;background:#f8fafc}
+  .badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid transparent}
+  .b-ok{background:#ecfdf5;color:var(--ok);border-color:#a7f3d0}
+  .b-warn{background:#fffbeb;color:var(--warn);border-color:#fde68a}
+  .b-bad{background:#fef2f2;color:var(--bad);border-color:#fecaca}
+  .b-info{background:#eff6ff;color:var(--accent);border-color:#bfdbfe}
+  .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  select,input,button{font:inherit;padding:5px 9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:var(--ink)}
+  button{cursor:pointer}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .table-wrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:7px 9px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}
+  th{background:#f1f5f9;position:sticky;top:0;z-index:1;white-space:nowrap}
+  tr.selected-row{background:#eff6ff}
+  tr.excluded-row{background:#fff5f5;color:#7f1d1d}
+  .stage-wrap{position:relative;width:100%;height:500px;background:#eef2f7;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  #simCanvas{width:100%;height:100%;display:block}
+  .hud{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100% - 20px)}
+  .hud b{display:block;font-size:14px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .controls input[type=range]{flex:1;min-width:180px}
+  .two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
+  .note-box{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:9px 12px;font-size:12px;color:#78350f}
+  .layout-diff-banner{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:8px}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="pageTitle">CAD2Sim 多方案离线对比与 2.5D 回放</h1>
+    <div class="sub" id="pageSub"></div>
+  </div>
+  <div class="toolbar">
+    <span class="badge b-info" id="stopReasonBadge"></span>
+    <span class="badge" id="staleBadge" hidden></span>
+  </div>
+</header>
+
+<main>
+  <section class="card" id="secOverview">
+    <div class="sec-head">
+      <h2>实验总览与覆盖边界</h2>
+      <span class="muted" id="bundleMeta"></span>
+    </div>
+    <div class="banner-grid" id="overviewGrid"></div>
+    <div class="note-box" id="claimNote" style="margin-top:10px"></div>
+    <div class="note-box" id="omittedNote" style="margin-top:8px" hidden></div>
+  </section>
+
+  <section class="card" id="secRecommendations">
+    <div class="sec-head">
+      <h2>多目标推荐与权衡说明</h2>
+      <span class="muted">硬约束与物理有效优先；缺失成本/能耗标为未知（不填零）</span>
+    </div>
+    <div class="rec-grid" id="recGrid"></div>
+  </section>
+
+  <section class="card" id="secTable">
+    <div class="sec-head">
+      <h2>候选方案对比总表（Layer A 固定资源 vs Layer B 获准资源）</h2>
+      <div class="toolbar">
+        <label>层级
+          <select id="filterLayer">
+            <option value="all">全部层级</option>
+            <option value="baseline">基准</option>
+            <option value="A_strategy">Layer A（固定资源策略）</option>
+            <option value="B_resource">Layer B（获准资源调整）</option>
+          </select>
+        </label>
+        <label>筛选
+          <select id="filterStatus">
+            <option value="all">全部候选</option>
+            <option value="feasible">仅业务达标</option>
+            <option value="valid">仅物理有效</option>
+            <option value="excluded">仅被排除/失败/不支持</option>
+          </select>
+        </label>
+        <label>排序
+          <select id="sortMetric"></select>
+        </label>
+        <select id="sortDir">
+          <option value="auto">按目标最优方向</option>
+          <option value="asc">升序（小→大）</option>
+          <option value="desc">降序（大→小）</option>
+        </select>
+        <input id="searchBox" type="search" placeholder="过滤候选ID/策略/变更…">
+      </div>
+    </div>
+    <div class="table-wrap" id="candTableWrap"></div>
+  </section>
+
+  <section class="card" id="secReplay">
+    <div class="sec-head">
+      <h2>2.5D 原图坐标交互回放（基准与候选独立隔离）</h2>
+      <div class="toolbar">
+        <label>当前回放方案
+          <select id="replaySelect"></select>
+        </label>
+        <button id="planView">平面核图</button>
+        <button id="plus">＋</button>
+        <button id="minus">－</button>
+        <button id="reset">重置视角与时间</button>
+      </div>
+    </div>
+    <div class="layout-diff-banner" id="layoutDiffBanner" hidden></div>
+    <div class="muted" id="replayIdentity" style="margin-bottom:8px"></div>
+    <div class="stage-wrap">
+      <canvas id="simCanvas"></canvas>
+      <div class="hud" id="hudBar"></div>
+    </div>
+    <div class="controls">
+      <button id="play" class="primary">▶</button>
+      <button id="stepPrev" title="上一事件时刻">⏮ 单步</button>
+      <button id="stepNext" title="下一事件时刻">单步 ⏭</button>
+      <button id="fastFwd" title="快进 5%">⏩ 快进</button>
+      <input id="seek" type="range" min="0" max="100" step="0.1" value="0">
+      <span id="clockTxt" style="min-width:92px;font-variant-numeric:tabular-nums">00:00:00</span>
+      <select id="speed" title="回放倍率">
+        <option value="1">1×</option>
+        <option value="5">5×</option>
+        <option value="30" selected>30×</option>
+        <option value="120">120×</option>
+        <option value="600">600×</option>
+      </select>
+    </div>
+  </section>
+
+  <section class="card" id="secDrilldown">
+    <div class="sec-head">
+      <h2>瓶颈诊断、批次与装车线下钻对比</h2>
+      <span class="muted" id="drillIdentity"></span>
+    </div>
+    <div class="two-col">
+      <div>
+        <h3 style="margin:0 0 8px;font-size:14px">批次执行与超时对比（当前选中方案 vs 基准）</h3>
+        <div class="table-wrap" id="batchCompareWrap"></div>
+      </div>
+      <div>
+        <h3 style="margin:0 0 8px;font-size:14px">装车线占线 vs 实际作业 / 独立诊断发现</h3>
+        <div class="table-wrap" id="findingsWrap"></div>
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <h3 style="margin:0 0 8px;font-size:14px">不可入排名的排除/失败/不支持候选明细</h3>
+      <div class="table-wrap" id="excludedWrap"></div>
+    </div>
+  </section>
+</main>
+
+<!--__RENDERER_25D__-->
+<!--__DATA_BOOTSTRAP__-->
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[<>&"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmtNum = (v, digits = 2) => (v === null || v === undefined || Number.isNaN(Number(v))) ? '未知' : Number(v).toLocaleString('zh-CN', {maximumFractionDigits: digits});
+function clockStr(t) {
+  const sec = Math.max(0, Number(t) || 0);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, s = Math.floor(sec % 60);
+  const frac = sec < 120 && sec % 1 ? '.' + Math.floor((sec % 1) * 10) : '';
+  return [h, m, s].map(n => String(n).padStart(2, '0')).join(':') + frac;
+}
+
+// Pure binary-search timeline evaluator (identical to viewer_25d.html -> deterministic seek == continuous play!)
+function upper(rows, t, get = x => x) {
+  let a = 0, b = rows.length;
+  while (a < b) { const m = (a + b) >> 1; if (get(rows[m]) <= t) a = m + 1; else b = m; }
+  return a;
+}
+function pathPoint(points, ratio) {
+  const lengths = points.slice(1).map(([x, y], i) => Math.hypot(x - points[i][0], y - points[i][1]));
+  let left = Math.max(0, Math.min(1, ratio)) * lengths.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i] && lengths[i]) {
+      const [x, y] = points[i], dx = points[i + 1][0] - x, dy = points[i + 1][1] - y;
+      return {x: x + dx * left / lengths[i], y: y + dy * left / lengths[i], dx, dy};
+    }
+    left -= lengths[i];
+  }
+  const [x, y] = points.at(-1);
+  return {x, y};
+}
+function buildTimeline({trace: q, layout: l, params}) {
+  const nodes = new Map(l.road_network.nodes.map(n => [n.id, [n.x, n.y]]));
+  const routes = q.topology.routes || [], done = [], pals = new Map(), depals = new Map(), buffer = new Map();
+  const dual = q.dispatch?.feed;
+  const at = (events, t) => events[upper(events, t, x => x[0]) - 1];
+  const record = (node, time, qty) => {
+    if (!buffer.has(node)) buffer.set(node, []);
+    buffer.get(node).push([time, qty]);
+  };
+  const stations = new Map();
+  for (const r of routes) for (const op of r.operations || []) {
+    const key = JSON.stringify(op.point);
+    if (!stations.has(key)) stations.set(key, {point: op.point, ops: []});
+    const st = stations.get(key);
+    if (!st.ops.some(o => o.after === op.after && o.name === op.name)) st.ops.push(op);
+  }
+  let horizon = 0;
+  for (const s of l.stations || []) {
+    if (s.kind === 'palletizer') pals.set(s.id, {picks: [], racks: (s.racks || [null]).map(() => ({filled: [], cleared: []}))});
+    if (s.kind === 'depalletizer') depals.set(s.id, {moves: [], feed: [[], []]});
+  }
+  for (const m of q.movements || []) {
+    const [entry, pick, end, r, , slot, rack] = m;
+    if (m[7] !== null && m[7] !== undefined) done.push(m[7]);
+    const route = routes[r];
+    if (!route?.pal) continue;
+    horizon = Math.max(horizon, pick - entry);
+    const pal = pals.get(route.pal), dep = depals.get(route.depal);
+    if (pal) { pal.picks.push(m); pal.racks[rack].filled.push(end); }
+    if (dep) { dep.moves.push(m); dep.feed[slot].push([entry, -1]); }
+  }
+  done.sort((a, b) => a - b);
+  for (const {picks} of pals.values()) picks.sort((a, b) => a[1] - b[1]);
+  for (const v of q.vehicles || []) for (const trip of v.trips || []) {
+    if (dual) {
+      const [kind, slot] = trip.loaded.at(-1).split(':');
+      if (['dispatch', 'wip', 'loading'].includes(kind)) record(kind + ':' + slot, trip.end, trip.boxes);
+      const source = trip.loaded[0];
+      if (/^(dispatch|wip):/.test(source)) record(source, trip.pickup, 0);
+      if (trip.mission === 'wip_store') {
+        const [, r, k] = source.split(':');
+        pals.get('R' + (+r + 1))?.racks[k]?.cleared.push(trip.pickup);
+      }
+      if (trip.mission === 'wip_return') {
+        const [, r, k] = trip.loaded.at(-1).split(':');
+        pals.get('R' + (+r + 1))?.racks[k]?.filled.push(...Array(trip.boxes).fill(trip.end));
+      }
+      continue;
+    }
+    if (trip.mission !== 'supply') continue;
+    for (const [id, dep] of depals) {
+      const slot = (q.topology.docks?.[id] || []).indexOf(trip.loaded.at(-1));
+      if (slot >= 0) dep.feed[slot].push([trip.end, trip.boxes]);
+    }
+  }
+  for (const dep of depals.values()) for (const events of dep.feed) {
+    events.sort((a, b) => a[0] - b[0]);
+    for (let i = 1; i < events.length; i++) events[i][1] += events[i - 1][1];
+  }
+  for (const r of q.racks || []) pals.get(r.pal)?.racks[r.rack]?.cleared.push(r.end);
+  for (const pal of pals.values()) for (const rack of pal.racks) { rack.filled.sort((a, b) => a - b); rack.cleared.sort((a, b) => a - b); }
+  for (const events of buffer.values()) events.sort((a, b) => a[0] - b[0]);
+  const pitch = params.physical.item_pitch_m;
+  return t => {
+    const issued = upper(q.movements || [], t, m => m[0]);
+    const delivered = upper(done, t);
+    const frame = {
+      t, delivered, in_transit: issued - delivered, remaining: (q.kpis?.target_boxes || 0) - issued,
+      stations: {}, depalletizers: {}, cartons: [], vision_active: {}
+    };
+    if (q.topology.mode === 'conveyor') {
+      frame.cells = [...stations.values()].map(s => ({...s, active: [], paused: s.ops.some(op => (op.pauses || []).some(([a, b]) => a <= t && t < b))}));
+    }
+    if (dual) {
+      frame.zones = {zone_dispatch: [], zone_wip: [], zone_loading: [], zone_shelf: at(q.dispatch.shelf || [], t)?.[1] || 0};
+      for (const [key, events] of buffer) {
+        const [kind, slot] = key.split(':');
+        if (frame.zones['zone_' + kind]) frame.zones['zone_' + kind][slot] = at(events, t)?.[1] || 0;
+      }
+    }
+    frame.agvs = (q.vehicles || []).map((v, index) => {
+      const trip = v.trips[upper(v.trips, t, x => x.start) - 1];
+      const busy = !!trip && t < trip.end, loaded = busy && t >= trip.pickup;
+      const from = loaded ? trip.pickup : trip?.start, to = loaded ? trip.end : trip?.pickup;
+      const path = busy ? (loaded ? trip.loaded : trip.empty) : [trip ? trip.loaded.at(-1) : v.home];
+      const pts = path.map(n => nodes.get(n)).filter(Boolean);
+      const pos = pts.length ? pathPoint(pts, busy ? (t - from) / Math.max(.0001, to - from - (loaded ? (trip.drop_dock ?? trip.dock) : trip.dock)) : 0) : {x: 0, y: 0};
+      return {...pos, id: v.id, index, busy, fleet: v.fleet, mission: trip?.mission, carrying_board: loaded, cargo: loaded ? trip.boxes : 0, state: busy ? (loaded ? '载货' : '空驶') : '待命'};
+    });
+    if (q.topology.mode === 'agv') return frame;
+    const front = new Map();
+    const maxTravel = routes.length ? Math.max(...routes.map(r => r.travel || 0)) : 0;
+    const start = upper(q.movements || [], t - (horizon || maxTravel) - .001, m => m[0]);
+    for (let i = start; i < issued; i++) {
+      const [entry, pick, , k] = q.movements[i];
+      if (t >= pick) continue;
+      const r = routes[k];
+      if (!r) continue;
+      if (r.steps) {
+        const elapsed = t - entry;
+        const step = r.steps[upper(r.steps, elapsed, s => s[0]) - 1];
+        const [from, to, a, b, work] = step;
+        const pt = pathPoint([a, b], (elapsed - from) / Math.max(1e-6, to - from));
+        const cell = work && frame.cells?.find(c => c.point[0] === b[0] && c.point[1] === b[1]);
+        if (cell) cell.active.push({work, phase: (elapsed - from) / Math.max(1e-6, to - from)});
+        frame.cartons.push({...pt, work, slot: cell ? cell.active.length - 1 : 0});
+        continue;
+      }
+      const depart = dual ? q.movements[i][8] : entry;
+      const staging = dual ? r.staging_s * params.physical.conveyor_speed_mps : 0;
+      const progress = t < depart ? staging * Math.min(1, (t - entry) / Math.max(1e-6, r.staging_s)) : staging + (t - depart) / Math.max(1e-6, r.travel) * (r.length_m - staging);
+      const dist = Math.min(front.get(k) ?? r.length_m, progress);
+      front.set(k, dist - pitch);
+      frame.cartons.push(pathPoint(r.points, dist / Math.max(1e-6, r.length_m)));
+    }
+    for (const [id, p] of pals) {
+      const m = p.picks[upper(p.picks, t, m => m[1]) - 1];
+      const busy = !!m && m[2] > t;
+      const counts = p.racks.map(r => {
+        const last = r.cleared[upper(r.cleared, t) - 1] ?? -1;
+        return upper(r.filled, t) - upper(r.filled, last);
+      });
+      frame.stations[id] = {busy, pickPoint: busy ? routes[m[3]]?.points.at(-1) : null, done: p.racks.reduce((n, r) => n + upper(r.filled, t), 0), sku: busy ? q.lines?.[m[4]]?.sku || '' : '', active_slot: m?.[6] ?? 0, rack_boxes: counts, waiting_racks: counts.map(n => n >= params.physical.finished_pallet_boxes), arm_phase: busy ? (t - m[1]) / Math.max(1e-6, m[2] - m[1]) : 0};
+    }
+    for (const [id, d] of depals) {
+      const m = d.moves[upper(d.moves, t, m => m[0])];
+      if (dual) {
+        const side = Number(id.at(-1)) - 3;
+        const [, slots = [], empty] = at(q.dispatch.feed[side] || [], t) || [];
+        const lift = at(q.dispatch.lifts[side] || [], t);
+        const phase = lift && t < lift[1] ? (t - lift[0]) / Math.max(1e-6, lift[1] - lift[0]) : 0;
+        const [a = [], b = []] = slots;
+        frame.depalletizers[id] = {arm_phase: phase, carrying: phase > 0, slot: lift?.[3], pallets: a, infeed_pallets: a.length, a_boxes: a[0] || 0, b_boxes: b[0] || 0, b_loaded: !!b.length, empty_stack: empty};
+        continue;
+      }
+      const phase = m ? 1 - (m[0] - t) / Math.max(1e-6, q.depal_s || 1) : 0;
+      const [a, b] = d.feed.map(f => f[upper(f, t, e => e[0]) - 1]?.[1] || 0);
+      frame.depalletizers[id] = {arm_phase: Math.max(0, phase), carrying: phase > .1 && phase < .65, slot: m?.[5], infeed_pallets: +!!a, a_boxes: a, b_boxes: b, b_loaded: !!b};
+    }
+    return frame;
+  };
+}
+
+function collectEventTimes(trace) {
+  const times = new Set([0]);
+  if (trace.replay_s) times.add(Number(trace.replay_s));
+  for (const v of trace.vehicles || []) {
+    for (const j of v.trips || []) {
+      times.add(Number(j.start));
+      times.add(Number(j.pickup));
+      times.add(Number(j.end));
+    }
+  }
+  const movs = trace.movements || [];
+  const step = Math.max(1, Math.floor(movs.length / 400));
+  for (let i = 0; i < movs.length; i += step) {
+    times.add(Number(movs[i][0]));
+    if (movs[i][7] !== null && movs[i][7] !== undefined) times.add(Number(movs[i][7]));
+  }
+  return [...times].filter(Number.isFinite).sort((a, b) => a - b);
+}
+
+const DATA = window.__CAD2SIM_COMPARE__;
+const cmp = DATA.comparison;
+const allRows = [
+  ...(cmp.ranked_valid_candidates || []),
+  ...(cmp.excluded_candidates || []).map(x => ({
+    ...x,
+    round: x.round ?? '-',
+    metrics: {},
+    deltas_vs_baseline: {},
+    business_feasible: 'fail',
+    hook_changed_decisions: 0,
+    no_decision_diff: false,
+    run_ids: [],
+    attempt_ids: [],
+    strategy_params: {},
+    resource_overrides: {},
+    _is_excluded: true,
+  })),
+];
+const rowsById = new Map(allRows.map(r => [r.candidate_id, r]));
+const objectives = cmp.pareto?.objectives || [];
+
+const renderer = new GenericPlantRenderer($('simCanvas'), () => {});
+let activeCandId = null, activeBundle = null, activeSample = null, activeEvents = [0];
+let cursor = 0, playing = false, lastTs = 0;
+renderer.onRepaint = () => paint();
+
+function setPlaying(v) {
+  playing = !!v;
+  $('play').textContent = playing ? 'Ⅱ' : '▶';
+}
+
+function paint() {
+  if (!activeBundle || !activeSample) return;
+  const frame = activeSample(cursor);
+  renderer.render(activeBundle.layout, frame, cursor, activeBundle.underlay, activeBundle.geometry_check);
+  $('seek').value = cursor;
+  $('clockTxt').textContent = clockStr(cursor);
+  const busyAgv = (frame.agvs || []).filter(a => a.busy).length;
+  $('hudBar').innerHTML =
+    `<div><span>方案</span><b>${esc(activeCandId)}</b></div>` +
+    `<div><span>时间</span><b>${esc(clockStr(cursor))}</b></div>` +
+    `<div><span>已交接箱数</span><b>${esc(fmtNum(frame.delivered, 0))}</b></div>` +
+    `<div><span>在途</span><b>${esc(fmtNum(frame.in_transit, 0))}</b></div>` +
+    `<div><span>忙碌 AGV</span><b>${busyAgv} / ${(frame.agvs || []).length}</b></div>`;
+}
+
+function switchCandidate(candId) {
+  const bundle = DATA.embedded_replays[candId];
+  if (!bundle) return false;
+  setPlaying(false);
+  activeCandId = candId;
+  activeBundle = bundle;
+  cursor = 0;
+  activeEvents = collectEventTimes(bundle.trace);
+  activeSample = buildTimeline(bundle);
+  $('replaySelect').value = candId;
+  $('seek').max = Math.max(1, Number(bundle.trace.replay_s || 1));
+  $('seek').value = 0;
+
+  // Check layout difference vs baseline (never silently overlay differing layouts!)
+  const baseBundle = DATA.embedded_replays[cmp.baseline_candidate_id];
+  if (baseBundle && bundle.layout_digest !== baseBundle.layout_digest) {
+    $('layoutDiffBanner').hidden = false;
+    $('layoutDiffBanner').textContent = `布局差异提示：当前候选布局摘要 (${bundle.layout_digest.slice(0, 12)}) 与基准 (${baseBundle.layout_digest.slice(0, 12)}) 不同，已完全隔离各自坐标与轨迹，不强制叠合。`;
+  } else {
+    $('layoutDiffBanner').hidden = true;
+  }
+  $('replayIdentity').textContent = `当前回放：${candId} · run_id=${bundle.run_id} · attempt_id=${bundle.attempt_id} · trace_digest=${bundle.trace_digest.slice(0, 16)} · layout=${bundle.layout_digest.slice(0, 12)}`;
+
+  renderer.bgKey = null;
+  renderer.camera = {scale: 1.0, tx: 0, ty: 0};
+  renderer.fit = renderer._computeFit(bundle.layout);
+  paint();
+  renderDrilldown(candId);
+  renderTable();
+  return true;
+}
+
+function seekTo(t) {
+  if (!activeBundle) return null;
+  const maxT = Number(activeBundle.trace.replay_s || 0);
+  cursor = Math.max(0, Math.min(maxT, Number(t) || 0));
+  paint();
+  return activeSample(cursor);
+}
+
+function renderOverview() {
+  $('pageTitle').textContent = `CAD2Sim 多方案离线对比 — ${DATA.project.name || DATA.project.id}`;
+  $('pageSub').textContent = `实验 ${cmp.experiment_id} · 冻结基线版本 ${cmp.base_revision} · 快照 ${cmp.snapshot_digest.slice(0, 16)} · 生成于 ${DATA.generated_at}`;
+  $('stopReasonBadge').textContent = `停止原因：${cmp.coverage?.stop_reason || '手动运行'}`;
+  if (cmp.stale) {
+    $('staleBadge').hidden = false;
+    $('staleBadge').className = 'badge b-bad';
+    $('staleBadge').textContent = '已过期（源工程已变动，禁直接采纳）';
+  }
+  const embedCount = Object.keys(DATA.embedded_replays || {}).length;
+  $('bundleMeta').textContent = `内嵌回放 ${embedCount} 套 · 体积预算 ${DATA.embed_budget_mb} MB · 实际嵌入 ${DATA.embedded_size_mb} MB`;
+
+  const cards = [
+    ['基准策略', DATA.spec.baseline.strategy],
+    ['Layer A（固定资源）', `${cmp.layer_a_report.valid} 有效 / ${cmp.layer_a_report.total} 总计（达标 ${cmp.layer_a_report.feasible}）`],
+    ['Layer B（获准资源）', cmp.layer_b_report.authorized ? `${cmp.layer_b_report.valid} 有效 / ${cmp.layer_b_report.total} 总计（达标 ${cmp.layer_b_report.feasible}）` : '未授权（仅 A 层）'],
+    ['排除 / 失败 / 不支持', `${cmp.coverage.excluded_candidates} 项（不入排名）`],
+    ['已用预算（求解 / 候选）', `${cmp.coverage.budget_used.solves} / ${cmp.coverage.budget.max_solves} 求解 · ${cmp.coverage.budget_used.candidates_evaluated} / ${cmp.coverage.budget.max_candidates} 候选`],
+    ['Pareto 非支配解', `${(cmp.pareto.feasible_pareto_ids?.length || cmp.pareto.all_valid_pareto_ids?.length || 0)} 项`],
+  ];
+  $('overviewGrid').innerHTML = cards.map(([l, v]) => `<div class="stat-box"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join('');
+  $('claimNote').textContent = `结论边界声明：${cmp.coverage.claim_limit_note}。本页不覆盖正式主交付 cad2sim_offline.html，浏览与导出均不修改确认设计。`;
+
+  const omitted = DATA.omitted_replay_candidates || [];
+  if (omitted.length) {
+    $('omittedNote').hidden = false;
+    $('omittedNote').innerHTML = `<b>未嵌入完整动画的候选（受体积预算限制，共 ${omitted.length} 项）：</b>` +
+      omitted.map(o => `<code>${esc(o.candidate_id)}</code>（可用 <code>deliver_candidate(experiment_id="${esc(cmp.experiment_id)}", candidate_id="${esc(o.candidate_id)}")</code> 导出至根目录）`).join('；');
+  }
+}
+
+function renderRecommendations() {
+  const keys = ['recommended', 'fastest', 'min_resource_feasible', 'min_cost_feasible', 'min_energy_feasible'];
+  $('recGrid').innerHTML = keys.map(k => {
+    const r = cmp.recommendations?.[k];
+    if (!r) return '';
+    if (!r.available) {
+      return `<div class="rec-card unavail"><b>${esc(r.label)}</b><span class="badge b-warn">暂无 / 未知</span><div class="muted">${esc(r.reason)}</div></div>`;
+    }
+    const deltaItems = Object.entries(r.deltas_vs_baseline || {}).slice(0, 3).map(([m, d]) => {
+      const pct = d.pct_delta !== null && d.pct_delta !== undefined ? ` (${d.pct_delta > 0 ? '+' : ''}${d.pct_delta}%)` : '';
+      return `${m}: ${fmtNum(d.candidate)}${pct}`;
+    }).join(' · ');
+    const canReplay = !!DATA.embedded_replays[r.candidate_id];
+    return `<div class="rec-card ${k === 'recommended' ? 'primary' : ''}">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b>${esc(r.label)}</b>
+        <span class="badge ${r.business_feasible === 'pass' ? 'b-ok' : 'b-warn'}">${r.business_feasible === 'pass' ? '业务达标' : '未完全达标'}</span>
+      </div>
+      <div><code>${esc(r.candidate_id)}</code> · ${esc(r.layer)} · ${esc(r.strategy)}</div>
+      <div class="muted">${esc(r.scope_qualification || r.basis)}</div>
+      <div style="font-size:12px">${esc(deltaItems)}</div>
+      ${(r.risks || []).length ? `<div class="muted" style="color:#b45309">风险：${esc(r.risks.join('；'))}</div>` : ''}
+      ${canReplay ? `<button onclick="switchCandidate('${esc(r.candidate_id)}')" style="align-self:flex-start;margin-top:4px">切换 2.5D 回放</button>` : `<div class="muted">按需导出回放</div>`}
+    </div>`;
+  }).join('');
+}
+
+function renderTable() {
+  const layerF = $('filterLayer').value;
+  const statusF = $('filterStatus').value;
+  const sortM = $('sortMetric').value;
+  const sortDir = $('sortDir').value;
+  const q = ($('searchBox').value || '').trim().toLowerCase();
+
+  let list = allRows.filter(r => {
+    if (layerF !== 'all' && r.layer !== layerF) return false;
+    if (statusF === 'feasible' && !(r.physically_valid === 'pass' && r.business_feasible === 'pass')) return false;
+    if (statusF === 'valid' && r.physically_valid !== 'pass') return false;
+    if (statusF === 'excluded' && r.physically_valid === 'pass') return false;
+    if (q) {
+      const hay = `${r.candidate_id} ${r.strategy} ${(r.changed_fields || []).join(' ')} ${r.reason || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const objSpec = objectives.find(o => o.metric_id === sortM) || objectives[0];
+  const effDir = sortDir === 'auto' ? (objSpec?.direction === 'max' ? 'desc' : 'asc') : sortDir;
+
+  // Strict sort: physically invalid / excluded / missing / null ALWAYS sort LAST (never disguised as 0!)
+  list.sort((a, b) => {
+    const aValid = a.physically_valid === 'pass' ? 0 : 1;
+    const bValid = b.physically_valid === 'pass' ? 0 : 1;
+    if (aValid !== bValid) return aValid - bValid;
+    const va = a.metrics?.[sortM]?.value;
+    const vb = b.metrics?.[sortM]?.value;
+    const aNull = (va === null || va === undefined) ? 1 : 0;
+    const bNull = (vb === null || vb === undefined) ? 1 : 0;
+    if (aNull !== bNull) return aNull - bNull;
+    if (aNull === 0 && bNull === 0 && Number(va) !== Number(vb)) {
+      return effDir === 'asc' ? (Number(va) - Number(vb)) : (Number(vb) - Number(va));
+    }
+    return String(a.candidate_id).localeCompare(String(b.candidate_id));
+  });
+
+  const paretoSet = new Set([...(cmp.pareto?.feasible_pareto_ids || []), ...(cmp.pareto?.infeasible_pareto_ids || [])]);
+  const cols = [
+    '候选 ID', '层级/轮次', '策略与变更摘要', '物理审查', '业务达标',
+    ...objectives.map(o => `${o.metric_id} (${o.unit})`),
+    '成本 / 能耗', '钩子变化', '回放 / 导出'
+  ];
+
+  const rowsHtml = list.map(r => {
+    const isSel = r.candidate_id === activeCandId;
+    const isEx = r.physically_valid !== 'pass';
+    const trCls = isEx ? 'excluded-row' : (isSel ? 'selected-row' : '');
+    const pBadge = paretoSet.has(r.candidate_id) && !isEx ? ' <span class="badge b-info">Pareto</span>' : '';
+    const noDiffBadge = r.no_decision_diff ? ' <span class="badge b-warn">无决策差异</span>' : '';
+    const costV = r.metrics?.total_cost?.value;
+    const energyV = r.metrics?.energy_kwh?.value;
+    const ceText = `${costV === null || costV === undefined ? '成本未知' : fmtNum(costV)} / ${energyV === null || energyV === undefined ? '能耗未知' : fmtNum(energyV)}`;
+    const hasReplay = !!DATA.embedded_replays[r.candidate_id];
+    const actionCell = isEx
+      ? `<span class="muted">${esc(r.reason || r.rejection_reason || '未通过审查')}</span>`
+      : (hasReplay
+          ? `<button onclick="switchCandidate('${esc(r.candidate_id)}')">${isSel ? '回放中' : '查看回放'}</button>`
+          : `<span class="muted">需独立导出</span>`);
+    const objCells = objectives.map(o => {
+      const val = r.metrics?.[o.metric_id]?.value;
+      if (isEx || val === null || val === undefined) return '<td><span class="muted">未知/无效</span></td>';
+      const d = r.deltas_vs_baseline?.[o.metric_id];
+      const pct = d && d.pct_delta !== null && d.pct_delta !== undefined ? `<div class="muted">${d.pct_delta > 0 ? '+' : ''}${d.pct_delta}%</div>` : '';
+      return `<td><b>${esc(fmtNum(val))}</b>${pct}</td>`;
+    }).join('');
+    return `<tr class="${trCls}" data-cid="${esc(r.candidate_id)}">
+      <td><code>${esc(r.candidate_id)}</code>${pBadge}${noDiffBadge}</td>
+      <td>${esc(r.layer)} / R${esc(r.round)}</td>
+      <td><b>${esc(r.strategy)}</b><div class="muted">${esc((r.changed_fields || []).join(', ') || '基准配置')}</div></td>
+      <td><span class="badge ${r.physically_valid === 'pass' ? 'b-ok' : 'b-bad'}">${esc(r.physically_valid || r.status)}</span></td>
+      <td><span class="badge ${r.business_feasible === 'pass' ? 'b-ok' : 'b-warn'}">${esc(r.business_feasible || 'fail')}</span></td>
+      ${objCells}
+      <td>${esc(ceText)}</td>
+      <td>${isEx ? '—' : esc(r.hook_changed_decisions)}</td>
+      <td>${actionCell}</td>
+    </tr>`;
+  }).join('');
+
+  $('candTableWrap').innerHTML = list.length
+    ? `<table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rowsHtml}</tbody></table>`
+    : '<div style="padding:12px" class="muted">无匹配候选</div>';
+}
+
+function renderDrilldown(candId) {
+  const candDiag = DATA.diagnoses?.[candId];
+  const baseDiag = DATA.diagnoses?.[cmp.baseline_candidate_id];
+  const row = rowsById.get(candId);
+  $('drillIdentity').textContent = `方案 ${candId} · run_id=${(row?.run_ids || []).join(', ') || '无'} · attempt_id=${(row?.attempt_ids || []).join(', ') || '无'}`;
+
+  const cBatches = candDiag?.drilldowns?.batches || [];
+  const bBatches = baseDiag?.drilldowns?.batches || [];
+  if (cBatches.length) {
+    $('batchCompareWrap').innerHTML = `<table><thead><tr><th>批次</th><th>车次</th><th>实出/计划箱</th><th>当前耗时(s)</th><th>基准耗时(s)</th><th>超窗(s)</th></tr></thead><tbody>` +
+      cBatches.map((cb, idx) => {
+        const bb = bBatches[idx];
+        return `<tr><td>B${esc(cb.batch)}</td><td>${esc(cb.trucks)}</td><td>${esc(fmtNum(cb.actual_boxes, 0))} / ${esc(fmtNum(cb.planned_boxes, 0))}</td><td>${esc(fmtNum(cb.elapsed_s))}</td><td>${bb ? esc(fmtNum(bb.elapsed_s)) : '—'}</td><td>${esc(fmtNum(cb.overtime_s))}</td></tr>`;
+      }).join('') + `</tbody></table>`;
+  } else {
+    $('batchCompareWrap').innerHTML = '<div style="padding:10px" class="muted">当前拓扑无分批下钻数据</div>';
+  }
+
+  const findings = candDiag?.findings || [];
+  $('findingsWrap').innerHTML = findings.length
+    ? `<table><thead><tr><th>发现 ID</th><th>观测现象</th><th>建议控制变量实验</th><th>证据引用</th></tr></thead><tbody>` +
+      findings.map(f => `<tr><td><code>${esc(f.finding_id)}</code></td><td>${esc(f.observation)}</td><td>${esc(f.controlled_experiment?.change || f.hypothesis)}</td><td><code>${esc((f.evidence_refs || []).slice(0, 2).join(', '))}</code></td></tr>`).join('') +
+      `</tbody></table>`
+    : '<div style="padding:10px" class="muted">该候选无显著瓶颈异常发现</div>';
+
+  const ex = cmp.excluded_candidates || [];
+  $('excludedWrap').innerHTML = ex.length
+    ? `<table><thead><tr><th>候选 ID</th><th>层级</th><th>策略</th><th>状态</th><th>排除原因</th></tr></thead><tbody>` +
+      ex.map(e => `<tr class="excluded-row"><td><code>${esc(e.candidate_id)}</code></td><td>${esc(e.layer)}</td><td>${esc(e.strategy)}</td><td><span class="badge b-bad">${esc(e.status)}</span></td><td>${esc(e.reason)}</td></tr>`).join('') +
+      `</tbody></table>`
+    : '<div style="padding:10px" class="muted">本次实验无被排除/失败候选</div>';
+}
+
+// Init controls & events
+$('sortMetric').innerHTML = objectives.map(o => `<option value="${esc(o.metric_id)}">${esc(o.metric_id)} (${o.direction === 'min' ? '越小越优' : '越大越优'})</option>`).join('');
+for (const id of ['filterLayer', 'filterStatus', 'sortMetric', 'sortDir']) $(id).onchange = renderTable;
+$('searchBox').oninput = renderTable;
+
+const replayIds = Object.keys(DATA.embedded_replays || {});
+$('replaySelect').innerHTML = replayIds.map(cid => {
+  const r = rowsById.get(cid);
+  const tag = cid === cmp.baseline_candidate_id ? ' [基准]' : (cid === cmp.recommendations?.recommended?.candidate_id ? ' [综合推荐]' : '');
+  return `<option value="${esc(cid)}">${esc(cid)}${tag} (${esc(r?.strategy || '')})</option>`;
+}).join('');
+$('replaySelect').onchange = e => switchCandidate(e.target.value);
+
+$('play').onclick = () => {
+  if (!activeBundle) return;
+  if (cursor >= Number(activeBundle.trace.replay_s || 0)) cursor = 0;
+  setPlaying(!playing);
+  lastTs = performance.now();
+};
+$('stepNext').onclick = () => {
+  setPlaying(false);
+  const idx = upper(activeEvents, cursor + 1e-6);
+  if (idx < activeEvents.length) seekTo(activeEvents[idx]);
+};
+$('stepPrev').onclick = () => {
+  setPlaying(false);
+  const idx = upper(activeEvents, cursor - 1e-6) - 1;
+  if (idx >= 0) seekTo(activeEvents[idx]);
+};
+$('fastFwd').onclick = () => {
+  if (!activeBundle) return;
+  const maxT = Number(activeBundle.trace.replay_s || 0);
+  seekTo(Math.min(maxT, cursor + maxT * 0.05));
+};
+$('seek').oninput = e => { setPlaying(false); seekTo(Number(e.target.value)); };
+$('planView').onclick = () => {
+  if (!activeBundle) return;
+  renderer.plan = !renderer.plan;
+  renderer.fit = renderer._computeFit(activeBundle.layout);
+  renderer.camera = {scale: 1.0, tx: 0, ty: 0};
+  renderer.bgKey = null;
+  $('planView').textContent = renderer.plan ? '返回 2.5D' : '平面核图';
+  paint();
+};
+$('plus').onclick = () => renderer.zoomAt(800, 410, 1.3);
+$('minus').onclick = () => renderer.zoomAt(800, 410, 1 / 1.3);
+$('reset').onclick = () => {
+  setPlaying(false);
+  renderer.camera = {scale: 1.0, tx: 0, ty: 0};
+  renderer.bgKey = null;
+  seekTo(0);
+};
+
+function tick(now) {
+  if (playing && activeBundle) {
+    const dt = Math.min(0.1, (now - lastTs) / 1000) * Number($('speed').value || 30);
+    lastTs = now;
+    const maxT = Number(activeBundle.trace.replay_s || 0);
+    cursor = Math.min(maxT, cursor + dt);
+    paint();
+    if (cursor >= maxT) setPlaying(false);
+  }
+  requestAnimationFrame(tick);
+}
+
+renderOverview();
+renderRecommendations();
+if (replayIds.length) {
+  switchCandidate(replayIds[0]);
+} else {
+  renderTable();
+}
+requestAnimationFrame(tick);
+
+// Read-only debug/verification bridge for offline Playwright verification
+window.__COMPARE_DEBUG__ = {
+  get activeCandId() { return activeCandId; },
+  get runId() { return activeBundle?.run_id || null; },
+  get traceDigest() { return activeBundle?.trace_digest || null; },
+  get layoutDigest() { return activeBundle?.layout_digest || null; },
+  get cursor() { return cursor; },
+  get eventTimes() { return activeEvents; },
+  get renderer() { return renderer; },
+  get activeBundle() { return activeBundle; },
+  sampleAt: t => activeSample ? activeSample(t) : null,
+  switchCandidate,
+  seekTo,
+};
+</script>
+</body>
+</html>

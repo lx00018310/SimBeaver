@@ -296,7 +296,7 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "experiments_and_optimization",
         "title_zh": "冻结实验管理与多方案自动寻优",
-        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集，必要时用 create_strategy_extension / distill_strategy 受控扩展与提炼能力卡。",
+        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集；查看/导出（deliver_experiment / deliver_candidate）、复现（reproduce_candidate）、采纳提案（propose_adoption）与归档（archive_experiment）权限严格分离。",
         "tools": (
             "list_strategies",
             "validate_strategy",
@@ -306,9 +306,14 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
             "run_experiment",
             "optimize_experiment",
             "compare_experiment",
+            "deliver_experiment",
+            "deliver_candidate",
+            "propose_adoption",
+            "reproduce_candidate",
             "experiment_status",
             "pause_experiment",
             "resume_experiment",
+            "archive_experiment",
             "distill_strategy",
         ),
     },
@@ -1764,6 +1769,142 @@ class ToolCatalog:
 
         self.register(
             {
+                "tool_id": "deliver_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.plugins",
+                "kind": "standard",
+                "title_zh": "发布实验多方案离线对比 HTML 至根目录",
+                "description_zh": "核验所有嵌入轨迹与独立审查摘要后，将多方案分层对比与 2.5D 回放原子发布至工程根目录 cad2sim_compare.html（绝不覆盖主交付 cad2sim_offline.html）。",
+                "scope": "project",
+                "side_effect": "export",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "max_embed_mb": {"type": "number", "exclusiveMinimum": 0},
+                        "embed_candidate_ids": {"type": "array", "items": {"type": "string"}},
+                        "conflict_policy": {"type": "string", "enum": ["reject", "overwrite", "backup_and_replace"]},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_deliver_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "deliver_candidate",
+                "version": "1.0.0",
+                "provider": "cad2sim.plugins",
+                "kind": "standard",
+                "title_zh": "导出单个已验证候选 2.5D 离线 HTML 至根目录",
+                "description_zh": "将指定已验证候选独立导出至工程根目录 cad2sim_<短实验ID>_<短候选ID>.html，绝不覆盖主页面且不修改确认设计。",
+                "scope": "project",
+                "side_effect": "export",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id", "candidate_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "candidate_id": {"type": "string", "minLength": 1},
+                        "scenario_id": {"type": "string"},
+                        "seed": {"type": "integer"},
+                        "conflict_policy": {"type": "string", "enum": ["reject", "overwrite", "backup_and_replace"]},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_deliver_candidate,
+        )
+
+        self.register(
+            {
+                "tool_id": "propose_adoption",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "基于已验证候选生成正式采纳变更草稿",
+                "description_zh": "核对实验未过期、候选已过审且策略可用后，通过既有 changes 草稿机制生成最小差异与验证清单，不直接改写确认设计或主页面。",
+                "scope": "revision",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id", "candidate_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "candidate_id": {"type": "string", "minLength": 1},
+                        "reason": {"type": "string"},
+                        "request_id": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_propose_adoption,
+        )
+
+        self.register(
+            {
+                "tool_id": "reproduce_candidate",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "生成候选复现清单或执行预算内复算",
+                "description_zh": "评估复现等级（同版本精确复算 / 跨版本可比较 / 仅历史只读）并持久化 reproduction.json；默认只读不耗预算，传 execute=true 时在预算内重跑并核对摘要与 KPI。",
+                "scope": "project",
+                "side_effect": "simulate",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id", "candidate_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "candidate_id": {"type": "string", "minLength": 1},
+                        "execute": {"type": "boolean"},
+                        "scenario_id": {"type": "string"},
+                        "seed": {"type": "integer"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_reproduce_candidate,
+        )
+
+        self.register(
+            {
+                "tool_id": "archive_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "受保护归档实验记录",
+                "description_zh": "显式将非运行态实验标记为归档状态，完整保护冻结快照、审计证据及被根目录交付物引用的数据。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "expected_version": {"type": "integer", "minimum": 1},
+                        "reason": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_archive_experiment,
+        )
+
+        self.register(
+            {
                 "tool_id": "distill_strategy",
                 "version": "1.0.0",
                 "provider": "cad2sim.recipes",
@@ -2746,6 +2887,88 @@ class ToolCatalog:
             f"实验比较完成：有效 {res['coverage']['valid_candidates']} 项，达标 {res['coverage']['feasible_candidates']} 项",
             res,
         )
+
+    def _handle_deliver_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.outputs.compare_html import deliver_experiment_compare
+
+        hub = self._resolve_hub(args, ctx)
+        res = deliver_experiment_compare(
+            hub,
+            args["experiment_id"],
+            max_embed_mb=float(args.get("max_embed_mb", 40.0)),
+            conflict_policy=args.get("conflict_policy", "reject"),
+            embed_candidate_ids=args.get("embed_candidate_ids"),
+        )
+        return ok_response(
+            f"已将实验对比页发布至工程根目录 {res['filename']}（嵌入 {len(res['embedded_candidates'])} 套回放，{res['size_mb']} MB）",
+            res,
+            artifacts=[{"kind": "html", "path": res["html_path"], "sha256": res["sha256"]}],
+        )
+
+    def _handle_deliver_candidate(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.plugins.outputs.compare_html import deliver_single_candidate
+
+        hub = self._resolve_hub(args, ctx)
+        res = deliver_single_candidate(
+            hub,
+            args["experiment_id"],
+            args["candidate_id"],
+            scenario_id=args.get("scenario_id"),
+            seed=args.get("seed"),
+            conflict_policy=args.get("conflict_policy", "reject"),
+        )
+        return ok_response(
+            f"已将候选 {args['candidate_id']} 独立导出至工程根目录 {res['filename']}",
+            res,
+            run_id=res.get("run_id"),
+            artifacts=[{"kind": "html", "path": res["html_path"], "sha256": res["sha256"]}],
+        )
+
+    def _handle_propose_adoption(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.propose_adoption(
+            hub,
+            args["experiment_id"],
+            args["candidate_id"],
+            reason=args.get("reason", ""),
+            request_id=args.get("request_id"),
+        )
+        return ok_response(
+            f"已生成采纳变更草稿 {res.get('draft_id')}（待人工确认，尚未修改正式设计）",
+            res,
+            effective_revision=res.get("base_revision"),
+        )
+
+    def _handle_reproduce_candidate(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.reproduce_candidate(
+            hub,
+            args["experiment_id"],
+            args["candidate_id"],
+            execute=bool(args.get("execute", False)),
+            scenario_id=args.get("scenario_id"),
+            seed=args.get("seed"),
+        )
+        return ok_response(
+            f"复现等级：{res['reproducibility_level']}（{'已完成预算内复算' if args.get('execute') else '已生成只读复现清单'}）",
+            res,
+        )
+
+    def _handle_archive_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.archive_experiment(
+            hub,
+            args["experiment_id"],
+            expected_version=args.get("expected_version"),
+            reason=args.get("reason", ""),
+        )
+        return ok_response(f"实验 {args['experiment_id']} 已受保护归档", res)
 
     def _handle_distill_strategy(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.plugins.strategies.policies import distill_strategy_card
