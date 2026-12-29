@@ -53,9 +53,7 @@ def _set_nested(obj: dict[str, Any], path: list[str], value: Any) -> None:
 def _check_profile_override(ws, section_path: list[str], new_value: Any) -> dict[str, Any] | None:
     manifest = ws.load_manifest()
     prof = manifest.get("active_profile", "baseline")
-    if prof not in ws.list_profiles():
-        return None
-    prof_data = ws.load_profile(prof)
+    prof_data = ws.profile_overrides(prof)
     found, val = _get_nested(prof_data, section_path)
     if found and val != new_value:
         return {
@@ -473,8 +471,7 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         data = model.collect(hub, checked_design)
         from cad2sim.core.ir import deep_merge
         active = ws.load_manifest().get("active_profile", "baseline")
-        if active in ws.list_profiles():
-            data["params"] = deep_merge(data["params"], ws.load_profile(active))
+        data["params"] = deep_merge(data["params"], ws.profile_overrides(active))
         from cad2sim.plugins.strategies.policies import resolve_strategy_instance, require_strategy_support
         strat = resolve_strategy_instance(hub, strategy_id, strategy_params)
         require_strategy_support(strat, data["layout"], data["process"], data["params"])
@@ -488,6 +485,8 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         with ws.write_lock():
             if cur_rev != _current_revision(ws) or source != model.source_key(ws) or profile != model.profile_key(ws):
                 return _conflict_resp(cur_rev, req_id, "stale_draft", "基线已改变，请重新提案", "base_revision")
+            if any(item.get("request_id") == req_id for item in ws.list_revisions()):
+                return _conflict_resp(cur_rev, req_id, "request_id_conflict", "请求号已用于撤回", "request_id")
             req_store = ws.read_json(req_store_path, {})
             if req_id in req_store and req_store[req_id]["payload_hash"] != payload_hash:
                 return _conflict_resp(cur_rev, req_id, "request_id_conflict", "请求号已存在", "request_id")
@@ -697,18 +696,39 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
     cur_source = model.source_key(ws)
     with ws.revision_write():
         if request_id:
+            if request_id in ws.read_json(ws.history_dir / "requests.json", {}):
+                return _conflict_resp(cur_rev, request_id, "request_id_conflict", "请求号已用于变更", "request_id")
             for item in ws.list_revisions():
                 if item.get("request_id") != request_id:
                     continue
                 if item["restored_from"] != target_revision:
                     return _conflict_resp(cur_rev, request_id, "request_id_conflict", "撤回请求号与目标不符", target_revision)
                 return dict(status="ok", summary="该撤回已执行", data=dict(revision=item["revision"],
-                            restored_from=target_revision), issues=[], artifacts=[], effective_revision=cur_rev,
+                            restored_from=target_revision, idempotent_replay=True), issues=[], artifacts=[], effective_revision=item["revision"],
                             run_id=None, request_id=request_id)
         restored_strategy = snap.get("strategy")
         # Verify source files match snapshot (allowing manifest.strategy itself to differ when restoring a prior strategy!)
         source_matches = snap.get("source") == cur_source
-        if not source_matches:
+        restored_manifest = None
+        if "manifest_subset" in snap:
+            from cad2sim.plugins.inputs.cad_dxf import source_hash
+
+            restored_manifest = ws.load_manifest()
+            for key in ("active_profile", "plugins", "strategy", "strategy_params"):
+                restored_manifest.pop(key, None)
+                if key in snap["manifest_subset"]:
+                    restored_manifest[key] = snap["manifest_subset"][key]
+            profile = restored_manifest.get("active_profile", "baseline")
+            if ((profile != "baseline" and profile not in ws.list_profiles())
+                    or snap["profile_key"] != model.profile_key(ws, profile)):
+                return _conflict_resp(cur_rev, request_id, "profile_changed", "目标工况文件内容已变化", profile)
+            check = dict(restored_manifest)
+            check.pop("reviewed_source", None)
+            check.pop("name", None)
+            if "sources" in check:
+                check["sources"] = [e for e in check["sources"] if e.get("role") != "diff_base"]
+            source_matches = model.digest([check, [(e["path"], source_hash(p)) for e, p in model.sources(ws)]]) == snap["source"]
+        elif not source_matches:
             from cad2sim.plugins.inputs.cad_dxf import source_hash
 
             candidate_strats: list[str] = []
@@ -739,7 +759,14 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                     break
         if not source_matches or cur_source != model.source_key(ws) or _current_revision(ws) != cur_rev:
             return _conflict_resp(cur_rev, request_id, "source_changed", "资料或版本已改变，不能套用旧绑定", target_revision)
-        if restored_strategy:
+        if restored_manifest is not None:
+            ws.save_manifest(restored_manifest)
+            keep = [r for r in list_requirements(ws) if not r.get("template_generated")]
+            ids = {r["req_id"] for r in keep}
+            keep.extend(r for r in snap["template_requirements"] if r["req_id"] not in ids)
+            if keep != list_requirements(ws):
+                ws.write_json(ws.history_dir / "requirements.json", keep)
+        elif restored_strategy:
             m = ws.load_manifest()
             m["strategy"] = restored_strategy
             _set_strategy_params(m, snap.get("strategy_params"))
@@ -859,6 +886,8 @@ def add_question(ws, *, question_id: str | None = None, target_id: str, prompt: 
         if existing:
             if (existing["target_id"], existing["prompt"], existing["consequence"]) != (target_id, prompt, consequence):
                 raise ValueError("问题编号已存在且内容不一致")
+            if existing["status"] != "open":
+                raise ValueError("该问题已解决，新增问题请使用新的 question_id")
             return existing
         rec = {
             "question_id": qid,
@@ -879,7 +908,7 @@ def add_question(ws, *, question_id: str | None = None, target_id: str, prompt: 
 def resolve_question(ws, *, question_id: str, answer: Any, rationale: str = "") -> dict[str, Any]:
     with ws.write_lock():
         items = ws.read_json(ws.history_dir / "questions.json", [])
-        if answer is None or (isinstance(answer, str) and not answer.strip()):
+        if answer is None or (isinstance(answer, str) and not answer.strip()) or (isinstance(answer, (list, dict)) and not answer):
             raise ValueError("请填写实际答复")
         found = None
         for q in items:

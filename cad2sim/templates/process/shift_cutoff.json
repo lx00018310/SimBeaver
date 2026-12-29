@@ -47,6 +47,6 @@
   },
   "audit_bindings": {
     "check_groups": ["Q01", "Q06"],
-    "required_checks": ["Q06.order_tail_closure"]
+    "required_checks": ["Q06.order_balance"]
   }
 }

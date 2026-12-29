@@ -44,9 +44,9 @@ def source_key(ws, *, legacy=False):
     return digest([manifest, [(e["path"], source_hash(p)) for e, p in sources(ws)]])
 
 
-def profile_key(ws):
-    name = ws.load_manifest().get("active_profile", "baseline")
-    return digest([name, ws.load_profile(name) if name in ws.list_profiles() else {}])
+def profile_key(ws, name=None):
+    name = name or ws.load_manifest().get("active_profile", "baseline")
+    return digest([name, ws.profile_overrides(name)])
 
 
 def saved_design(ws):
@@ -332,12 +332,11 @@ def stage(hub, patch, use_ai=False, *, intent=None):
     design = Design(**merged).checked()
     data = collect(hub, design)
     profile = ws.load_manifest().get("active_profile", "baseline")
-    if profile in ws.list_profiles():
-        data["params"] = deep_merge(data["params"], ws.load_profile(profile))
+    if overrides := ws.profile_overrides(profile):
+        data["params"] = deep_merge(data["params"], overrides)
         data["warnings"].append(f"方案 {profile} 中的同名参数优先，试算可在运行工况覆盖")
     summary = summarize(data)
-    if design["intent"]:
-        summary["profile_key"] = profile_key(ws)
+    summary["profile_key"] = profile_key(ws)
     check = hub.registry.safe_call("physics-validator", "before_simulate", data)
     problems = edits + [i["message"] for i in check["issues"]]
     problems.extend(row["question"] for row in design["intent"] if row.get("question"))

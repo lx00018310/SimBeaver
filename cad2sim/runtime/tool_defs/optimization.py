@@ -339,6 +339,13 @@ class OptimizationHandlersMixin:
             effective_revision=res.get("base_revision"),
         )
 
+    def _handle_verify_adopted_run(self, args, ctx):
+        from cad2sim.core.experiments import verify_adopted_run
+
+        result = verify_adopted_run(self._resolve_hub(args, ctx), args["experiment_id"], args["candidate_id"],
+                                    args["formal_run_id"])
+        return ok_response("采纳结果核对完成", {"validation": result}, run_id=args["formal_run_id"])
+
     def _handle_reproduce_candidate(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.core import experiments
 
@@ -403,6 +410,8 @@ class OptimizationHandlersMixin:
         return ok_response(f"实验 {args['experiment_id']} 已核验并恢复", res)
 
 def register(catalog) -> None:
+    from cad2sim.plugins.strategies.policies import ALL_HOOKS, ENGINE_HOOK_MATRIX
+
     catalog.register(
         {
             "tool_id": "list_strategies",
@@ -417,8 +426,8 @@ def register(catalog) -> None:
                 "type": "object",
                 "properties": {
                     "project_id": {"type": "string"},
-                    "engine_mode": {"type": "string"},
-                    "hook": {"type": "string"},
+                    "engine_mode": {"enum": list(ENGINE_HOOK_MATRIX)},
+                    "hook": {"enum": list(ALL_HOOKS)},
                 },
                 "additionalProperties": False,
             },
@@ -639,10 +648,8 @@ def register(catalog) -> None:
                     "proposal": {"type": "object"},
                     "policies": {"type": "object"},
                     "supported_engines": {"type": "array", "items": {"type": "string"}},
-                    "execution_policy": {"type": "string", "enum": ["declarative_dsl", "approved_local_sandbox"]},
+                    "execution_policy": {"type": "string", "enum": ["declarative_dsl"]},
                     "approved_by_user": {"type": "boolean"},
-                    "sandbox_script": {"type": "string"},
-                    "sandbox_timeout_s": {"type": "number", "exclusiveMinimum": 0},
                 },
                 "additionalProperties": False,
             },
@@ -785,6 +792,16 @@ def register(catalog) -> None:
         },
         catalog._handle_propose_adoption,
     )
+    catalog.register(
+        dict(tool_id="verify_adopted_run", version="1.0.0", provider="cad2sim.core", kind="check",
+             title_zh="核对正式运行与已采纳候选", description_zh="核验首工况首种子的审查证据并比较正式运行 KPI。",
+             scope="project", side_effect="read_only", output_schema={"type": "object"},
+             input_schema={"type": "object", "additionalProperties": False,
+                           "required": ["experiment_id", "candidate_id", "formal_run_id"],
+                           "properties": {key: {"type": "string", "minLength": 1} for key in
+                                          ("project_id", "experiment_id", "candidate_id", "formal_run_id")}}),
+        catalog._handle_verify_adopted_run,
+    )
 
     catalog.register(
         {
@@ -844,7 +861,7 @@ def register(catalog) -> None:
         {
             "tool_id": "distill_strategy",
             "version": "1.0.0",
-            "provider": "cad2sim.recipes",
+            "provider": "cad2sim.plugins",
             "kind": "standard",
             "title_zh": "脱敏提炼策略通用能力卡提案",
             "description_zh": "核验正例决策差异、反例/反向场景、第二拓扑验证、旧策略回归与客户信息泄漏扫描后，生成待评审能力卡草稿（绝不自动改写全局目录或默认策略）。",

@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **88** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **89** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -15,7 +15,7 @@
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
-| 10 | **冻结实验管理与多方案自动寻优** | 17 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集；查看/导出（deliver_experiment / deliver_candidate）、复现（reproduce_candidate）、采纳提案（propose_adoption）与归档（archive_experiment）权限严格分离。 |
+| 10 | **冻结实验管理与多方案自动寻优** | 18 | 冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集；查看/导出（deliver_experiment / deliver_candidate）、复现（reproduce_candidate）、采纳提案（propose_adoption）与归档（archive_experiment）权限严格分离。 |
 | 11 | **结果交付与可复用能力/配方** | 14 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，定制/重构高可读浅色离线报告调 compose_report_html（并自动执行视觉规范硬校验），独立复核 HTML 视觉规范调 check_html_ui，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
@@ -138,7 +138,7 @@
 | `explain_wait` | 解释物件或资源等待原因 | `run` | `read_only` | `target_id` | 可用 | 基于运行事件流分析阻塞、缺料、故障、等空托或互斥段等待，严格区分事件实证与推测线索。 |
 | `inspect_issue` | 定位运行首个异常与上下文事件 | `run` | `read_only` | `checks_report` | 可用 | 按运行事件与检查结论定位首个异常对象、发生时刻与前后上下文事件。 |
 
-## 10. 冻结实验管理与多方案自动寻优（17）
+## 10. 冻结实验管理与多方案自动寻优（18）
 
 > **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先用 list_strategies / validate_strategy 查策略边界，在 Layer A 固定资源对比策略，获准后再用 optimize_experiment / compare_experiment 评估资源边界与多目标 Pareto 集；查看/导出（deliver_experiment / deliver_candidate）、复现（reproduce_candidate）、采纳提案（propose_adoption）与归档（archive_experiment）权限严格分离。
 
@@ -155,6 +155,7 @@
 | `deliver_experiment` | 更新离线 HTML 的方案对比页 | `project` | `export` | `experiment_id` | 可用 | 核验所有嵌入轨迹与独立审查摘要后，更新根目录 cad2sim_offline.html 中的方案对比页，保留主仿真和其他页面。 |
 | `deliver_candidate` | 更新离线 HTML 的候选回放页 | `project` | `export` | `experiment_id`, `candidate_id` | 可用 | 将已验证候选作为单独页面写入 cad2sim_offline.html，保留其他页面，不修改确认设计。 |
 | `propose_adoption` | 基于已验证候选生成正式采纳变更草稿 | `revision` | `write_draft` | `experiment_id`, `candidate_id` | 可用 | 核对实验未过期、候选已过审且策略可用后，通过既有 changes 草稿机制生成最小差异与验证清单，不直接改写确认设计或主页面。 |
+| `verify_adopted_run` | 核对正式运行与已采纳候选 | `project` | `read_only` | `experiment_id`, `candidate_id`, `formal_run_id` | 可用 | 核验首工况首种子的审查证据并比较正式运行 KPI。 |
 | `reproduce_candidate` | 生成候选复现清单或执行预算内复算 | `project` | `simulate` | `experiment_id`, `candidate_id` | 可用 | 评估复现等级（同版本精确复算 / 跨版本可比较 / 仅历史只读）并持久化 reproduction.json；默认只读不耗预算，传 execute=true 时在预算内重跑并核对摘要与 KPI。 |
 | `experiment_status` | 查询实验状态与剩余预算 | `project` | `read_only` | — | 可用 | 只读查询实验排队、完成、失败、跳过计数、剩余预算、过期状态及候选列表。 |
 | `pause_experiment` | 暂停实验执行 | `project` | `write_draft` | `experiment_id` | 可用 | 在任务边界标记实验为暂停状态，保留已提交的原子尝试记录与检查点。 |

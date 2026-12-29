@@ -296,7 +296,7 @@ def extract_events_from_openflow3d(
     }
 
 
-def get_events(
+def get_events_page(
     events: list[dict[str, Any]],
     *,
     object_id: str | None = None,
@@ -307,8 +307,9 @@ def get_events(
     t_max: float | None = None,
     limit: int = 500,
     offset: int = 0,
-) -> list[dict[str, Any]]:
-    """Filter normalized events read-only."""
+) -> dict[str, Any]:
+    """Count matches without retaining more than the requested page."""
+    total = 0
     if offset < 0 or limit < 1 or (t_min is not None and t_max is not None and t_min > t_max):
         raise ValueError("分页或时间范围无效")
     out: list[dict[str, Any]] = []
@@ -326,13 +327,15 @@ def get_events(
             continue
         if t_max is not None and t > t_max:
             continue
-        if offset:
-            offset -= 1
-            continue
-        out.append(ev)
-        if len(out) >= limit:
-            break
-    return out
+        if offset <= total < offset + limit:
+            out.append(ev)
+        total += 1
+    more = total > offset + len(out)
+    return dict(events=out, total_matched=total, truncated=more, next_offset=offset + limit if more else None)
+
+
+def get_events(events: list[dict[str, Any]], **filters) -> list[dict[str, Any]]:
+    return get_events_page(events, **filters)["events"]
 
 
 def trace_load(events: list[dict[str, Any]], object_id: str) -> dict[str, Any]:
@@ -442,12 +445,15 @@ def inspect_issue(
     window_s: float = 15.0,
 ) -> dict[str, Any]:
     """Locate the earliest failing check anomaly and attach nearby events."""
+    if window_s < 0:
+        raise ValueError("时间窗口不能为负数")
     checks = checks_report.get("data", checks_report).get("checks")
     if not isinstance(checks, list) or not all(isinstance(c, dict) and "status" in c for c in checks):
         raise ValueError("请传入包含 checks 数组的审查结果")
     failing = [c for c in checks if c["status"] in ("fail", "unverified")]
     if not failing:
-        return {"has_issue": False, "first_issue": None, "nearby_events": []}
+        return {"has_issue": False, "first_issue": None, "check_id": None, "status": None,
+                "reason": "", "first_violation": {}, "nearby_events": []}
     first = min(failing, key=lambda c: (c["status"] != "fail",
                 (c.get("first_violation") or {}).get("time_s", float("inf"))))
     fv = first.get("first_violation") or {}

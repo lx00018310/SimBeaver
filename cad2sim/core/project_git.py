@@ -207,11 +207,17 @@ def execute(ws, action, args, target=None):
         or (root / ".gitattributes").read_text("utf8") != ATTR
     ):
         raise ValueError("工程忽略规则异常")
-    ws.write_json(root / "cad2sim.lock.json", version())
+    lock = root / "cad2sim.lock.json"
+    previous = lock.read_bytes() if lock.is_file() else None
+    ws.write_json(lock, version())
     try:
         git(root, "add", "-A", "--", ".")
         git(root, "commit", "-m", args["message"])
-    except ValueError:
+    except (ValueError, OSError):
+        if previous is None:
+            lock.unlink(missing_ok=True)
+        else:
+            ws._atomic_delivery(lock, previous)
         git(root, "reset", "--", ".")
         raise
     return {"head": revision(root, "HEAD")}

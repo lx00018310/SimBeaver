@@ -33,6 +33,20 @@ DELIVERY_KINDS = (
 )
 
 
+def _replace_staged(temp_name: str, path: Path) -> None:
+    try:
+        for attempt in range(4):
+            try:
+                os.replace(temp_name, path)
+                return
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in (5, 32) or attempt == 3:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
+    finally:
+        Path(temp_name).unlink(missing_ok=True)
+
+
 class DeliveryConflictError(ValueError):
     """Raised when publishing a formal HTML deliverable would overwrite an unknown or hand-edited file."""
 
@@ -114,42 +128,44 @@ class ProjectWorkspace:
         """Cross-process exclusive lock file for atomic workspace mutations."""
         self.ensure_dirs()
         deadline = time.monotonic() + timeout_s
-        fd: int | None = None
-        while True:
-            try:
-                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
-                os.write(fd, f"{os.getpid()}:{time.time()}".encode("ascii"))
-                break
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"无法获取工程写入锁: {self.root.name}")
-                time.sleep(0.02)
-        try:
+        if self.lock_path.resolve() != self.lock_path:
+            raise ValueError("工程锁路径不能重定向")
+        with self.lock_path.open("a+b") as lock:
+            lock.seek(0)
+            while True:
+                try:
+                    if os.name == "nt":
+                        import msvcrt
+                        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except (BlockingIOError, PermissionError):
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"无法获取工程写入锁: {self.root.name}")
+                    time.sleep(0.02)
             yield
-        finally:
-            if fd is not None:
-                os.close(fd)
-            try:
-                self.lock_path.unlink(missing_ok=True)
-            except OSError:
-                pass
 
     @contextlib.contextmanager
     def revision_write(self):
         with self.write_lock():
             files = (self.manifest_path, self.root / "design.json", self.history_dir / "revisions_index.json")
-            cached = [*self.ir_dir.glob("*.json"), *self.revisions_dir.glob("*.json")]
+            revisions = set(self.revisions_dir.glob("*.json"))
+            cached = [*self.ir_dir.glob("*.json"), self.history_dir / "requirements.json"]
             saved = {p: p.read_bytes() for p in [*files, *cached] if p.is_file()}
             try:
                 yield
             except BaseException:
-                for p in [*files, *self.ir_dir.glob("*.json"), *self.revisions_dir.glob("*.json")]:
+                for p in set(self.revisions_dir.glob("*.json")) - revisions:
+                    p.unlink()
+                for p in {*files, *cached, *self.ir_dir.glob("*.json")}:
                     if p not in saved:
                         p.unlink(missing_ok=True)
                     elif not p.exists() or p.read_bytes() != saved[p]:
                         with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as tmp:
                             tmp.write(saved[p])
-                        os.replace(tmp.name, p)
+                        _replace_staged(tmp.name, p)
                 raise
 
     def load_manifest(self) -> dict[str, Any]:
@@ -172,7 +188,7 @@ class ProjectWorkspace:
         ) as f:
             f.write(payload)
             tmp_name = f.name
-        os.replace(tmp_name, self.manifest_path)
+        _replace_staged(tmp_name, self.manifest_path)
 
     def write_ir(self, kind: str, data: dict[str, Any]) -> Path:
         self.ensure_dirs()
@@ -190,7 +206,7 @@ class ProjectWorkspace:
         ) as f:
             f.write(payload)
             tmp_name = f.name
-        os.replace(tmp_name, path)
+        _replace_staged(tmp_name, path)
 
     def read_json(self, path: Path, default: Any = None) -> Any:
         if not path.exists():
@@ -211,10 +227,20 @@ class ProjectWorkspace:
     # --- Persistent revision snapshots ---
     def save_revision_snapshot(self, revision: str, snapshot: dict[str, Any]) -> Path:
         self.ensure_dirs()
+        from cad2sim.core import model
+
         snap = dict(snapshot)
+        manifest = self.load_manifest()
+        snap["manifest_subset"] = {key: manifest[key] for key in ("strategy", "strategy_params", "active_profile", "plugins")
+                                   if key in manifest}
+        snap["profile_key"] = model.profile_key(self)
+        snap["template_requirements"] = [r for r in self.read_json(self.history_dir / "requirements.json", [])
+                                         if r.get("template_generated")]
         snap.setdefault("revision", revision)
         snap.setdefault("saved_at", datetime.now(timezone.utc).isoformat())
         path = self.record_path(self.revisions_dir, revision, ".json")
+        if path.exists():
+            raise ValueError("确认版本已存在，禁止改写历史")
         self.write_json(path, snap)
         index = self.read_json(self.history_dir / "revisions_index.json", [])
         if not any(item.get("revision") == revision for item in index):
@@ -310,10 +336,11 @@ class ProjectWorkspace:
             raise ValueError("无效工况名")
         if prof and prof != "baseline" and not (self.profiles_dir / f"{prof}.json").is_file():
             raise ValueError(f"工况不存在 {prof}")
-        if prof and (self.profiles_dir / f"{prof}.json").exists():
-            override = self.load_profile(prof)
-            return deep_merge(base, override)
-        return base
+        return deep_merge(base, self.profile_overrides(prof or "baseline"))
+
+    def profile_overrides(self, name):
+        base = self.load_profile("baseline") if (self.profiles_dir / "baseline.json").is_file() else {}
+        return base if name == "baseline" else deep_merge(base, self.load_profile(name))
 
     def register_source(self, rel_path: str, plugin_id: str, role: str = "auto") -> dict[str, Any]:
         manifest = self.load_manifest()

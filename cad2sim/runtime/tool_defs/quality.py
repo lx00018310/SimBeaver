@@ -35,13 +35,13 @@ class QualityHandlersMixin:
         return rid, extract_events_from_native_trace(trace, exact_times=exact_times)["events"], trace
 
     def _handle_get_events(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-        from cad2sim.quality.events import get_events
+        from cad2sim.quality.events import get_events_page
 
         hub = self._resolve_hub(args, ctx)
         rid, events, trace = self._load_run_events(hub, args.get("run_id"))
         if trace is None:
             return error_response("failed", "未找到可用运行轨迹，请先执行仿真或提供有效 run_id", "missing_run")
-        filtered = get_events(
+        data = get_events_page(
             events,
             object_id=args.get("object_id"),
             resource_id=args.get("resource_id"),
@@ -49,13 +49,10 @@ class QualityHandlersMixin:
             action=args.get("action"),
             t_min=args.get("t_min"),
             t_max=args.get("t_max"),
-            limit=args.get("limit", 500) + 1,
+            limit=args.get("limit", 500),
             offset=args.get("offset", 0),
         )
-        limit = args.get("limit", 500)
-        more = len(filtered) > limit
-        data = dict(run_id=rid, events=filtered[:limit], truncated=more,
-                    next_offset=args.get("offset", 0) + limit if more else None)
+        data["run_id"] = rid
         return ok_response(f"返回 {len(data['events'])} 条事件", data, run_id=rid)
 
     def _handle_trace_load(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
@@ -87,6 +84,11 @@ class QualityHandlersMixin:
         if "events" not in args and (ctx.get("hub") is not None or args.get("project_id") or ctx.get("project_id")):
             hub = self._resolve_hub(args, ctx)
             rid, events, trace = self._load_run_events(hub, rid, exact_times=True)
+            if trace and trace.get("snapshot_key") and "snapshot" not in trace:
+                saved = hub.ws.load_run_trace(rid)
+                if not saved or {k: v for k, v in saved.items() if k != "snapshot"} != trace:
+                    raise ValueError("缓存轨迹与已登记运行不一致")
+                trace = saved
             if args.get("run_id") and trace is None:
                 return error_response("failed", "指定运行不存在", "missing_run")
             if trace is not None:
@@ -116,6 +118,24 @@ class QualityHandlersMixin:
         if trace is not None:
             from cad2sim.quality.geometry import check_run
             report["geometry_check"] = check_run(trace) if args.get("run_id") else trace["geometry_check"]
+            ledger = (trace.get("snapshot") or {}).get("ledger") or {}
+            bindings = ledger.get("audit_bindings") or {}
+            if bindings and trace.get("engine") != "engine-openflow3d":
+                from cad2sim.quality.audit import audit_trace
+                from cad2sim.quality.checks import summarize_checks
+
+                audit = audit_trace(trace)
+                required = set(bindings.get("required_checks", []))
+                for row in audit["checks"]:
+                    if row["check_id"] in required or "audit_run" in bindings.get("extra_auditors", []):
+                        report["checks"].append(row)
+                report["summary"] = summarize_checks(report["checks"])
+                missing = sorted(required - {row["check_id"] for row in report["checks"]})
+                if missing:
+                    report["summary"]["blocking_failures"].extend(missing)
+                    report["summary"]["overall_status"] = "fail"
+                    report["missing_template_checks"] = missing
+                report["audit_bindings"] = bindings
         return ok_response(
             f"独立质量审查完成（结论：{report['summary']['overall_status']}）",
             report,
@@ -186,7 +206,7 @@ def register(catalog) -> None:
             "scope": "workspace",
             "side_effect": "read_only",
             "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["checks"]},
         },
         catalog._handle_list_checks,
     )
@@ -223,7 +243,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["checks", "summary"]},
         },
         catalog._handle_run_checks,
     )
@@ -254,7 +274,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["run_id", "events", "total_matched", "truncated", "next_offset"]},
         },
         catalog._handle_get_events,
     )
@@ -279,7 +299,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["object_id", "found", "event_count", "parents", "children"]},
         },
         catalog._handle_trace_load,
     )
@@ -302,11 +322,11 @@ def register(catalog) -> None:
                     "run_id": {"type": "string"},
                     "target_id": {"type": "string"},
                     "t_s": {"type": "number"},
-                    "window_s": {"type": "number"},
+                    "window_s": {"type": "number", "minimum": 0},
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["evidence_backed", "primary_cause", "nearby_events"]},
         },
         catalog._handle_explain_wait,
     )
@@ -328,11 +348,11 @@ def register(catalog) -> None:
                     "project_id": {"type": "string"},
                     "run_id": {"type": "string"},
                     "checks_report": {"type": "object"},
-                    "window_s": {"type": "number"},
+                    "window_s": {"type": "number", "minimum": 0},
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["has_issue", "first_issue", "check_id", "status", "reason", "first_violation", "nearby_events"]},
         },
         catalog._handle_inspect_issue,
     )
@@ -355,7 +375,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["findings"]},
         },
         catalog._handle_diagnose_run,
     )

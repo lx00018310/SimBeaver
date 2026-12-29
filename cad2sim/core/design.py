@@ -152,13 +152,13 @@ def extract(text):
         ("agv", "count", r"(\d+)\s*台\s*AGV"),
         ("agv", "speed_mps", r"AGV[^。\n；输送]{0,20}?(?<![\d.])([\d.]+)\s*(?:m/s|米/秒)"),
         ("agv", "dock_seconds", r"对接\s*[:：]?\s*([\d.]+)\s*秒"),
-        ("physical", "source_pallet_boxes", r"(?:来料(?:每托)?|整板|(?<!成品)每托)\s*[:：]?\s*(\d+)\s*箱"),
+        ("physical", "source_pallet_boxes", r"(?:来料(?:每托)?|整板|(?<!成品)(?<!尾托)每托)\s*[:：]?\s*(\d+)\s*箱"),
         ("physical", "finished_pallet_boxes", r"成品(?:每托)?\s*[:：]?\s*(\d+)\s*箱"),
     ]:
         matches = re.findall(pattern, text, re.I)
         if matches:
             dst = result.setdefault(group, {}) if group else result
-            if len(set(matches)) > 1 or field in dst and dst[field] != float(matches[-1]):
+            if len(set(map(float, matches))) > 1 or field in dst and dst[field] != float(matches[-1]):
                 raise ValueError(f"{field} 有多处不同数值，请明确一个生效值")
             dst[field] = (
                 int(matches[-1])
@@ -172,7 +172,7 @@ def extract_rules(text):
     """Require a concrete position, duration and unit to introduce a work cell."""
     rules = {}
     steps = []
-    pattern = r"第\s*(\d+)\s*段(?:末端|末|后)\s*([\u4e00-\u9fff]{1,12}?)\s*(?:用时|耗时|节拍)?\s*([\d.]+)\s*秒(?:[，, ]*\s*(\d+)\s*(?:个)?工位并行)?"
+    pattern = r"第\s*(\d+)\s*段(?:末端|末|后)\s*([\u4e00-\u9fffA-Za-z][\u4e00-\u9fffA-Za-z0-9_-]{0,23}?)\s*(?:用时|耗时|节拍)?\s*([\d.]+)\s*秒(?:[，, ]*\s*(\d+)\s*(?:个)?工位并行)?"
     for after, name, seconds, parallel in re.findall(pattern, text):
         steps.append(dict(after=int(after), name=name, seconds=float(seconds), parallel=int(parallel or 1)))
     if steps:
@@ -192,7 +192,7 @@ def extract_rules(text):
             rules[key] = int(matches.pop())
     if re.search("全部批次|所有批次", text):
         rules["batch"] = None
-    for sid, rate in re.findall(r"\b(R\d+|DEPAL-0[34])\s*(?:节拍|速度|改为)?\s*([\d.]+)\s*箱/分", text, re.I):
+    for sid, rate in re.findall(r"\b([A-Z][A-Z0-9_-]*\d)\s*(?:节拍|速度|改为)?\s*([\d.]+)\s*箱/分", text, re.I):
         rules.setdefault("station_bpm", {})[sid.upper()] = float(rate)
     for key, positive, negative in [
         ("enable_wip_buffer", "启用半托中转", "关闭半托中转"),

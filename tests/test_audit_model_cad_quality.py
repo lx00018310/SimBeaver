@@ -15,6 +15,37 @@ from tests.fixtures.baseline_scenarios import build_two_segment_project
 
 
 class AuditModelCadQuality(unittest.TestCase):
+    def test_overlay_preview_limits_and_process_words(self):
+        from cad2sim.quality.cad_overlay import _covered
+        from cad2sim.core.spatial import inspect_drawing
+        from cad2sim.core.design import extract, extract_rules
+
+        self.assertFalse(_covered((0, 0), (0, 0), [((0, 0), (10, 0))]))
+        self.assertTrue(_covered((0, 0), (5, 0), [((0, 0), (10, 0))]))
+        self.assertNotIn("physical", extract("尾托每托20箱"))
+        self.assertEqual(extract("来料每托40箱，尾托每托20箱")["physical"]["source_pallet_boxes"], 40)
+        self.assertEqual(extract_rules("第2段末端 QC-Test 耗时 3 秒")["operations"][0]["name"], "QC-Test")
+        line = dict(type="LINE", points=[[0, 0], [5, 0]])
+        with self.assertRaises(ValueError):
+            inspect_drawing({"entities": [line]}, layers=[])
+        self.assertIn("<polyline", inspect_drawing({"entities": [line]})["svg"])
+        big = inspect_drawing({"entities": [line] * 10001})
+        self.assertEqual((big["svg_truncated"], big["svg"], big["count"]), (True, "", 10001))
+
+    def test_event_totals_preserve_filter_and_issue_shape(self):
+        from cad2sim.quality.events import get_events_page, inspect_issue
+
+        items = [{"action": str(i % 2), "time_s": i} for i in range(15)]
+        page = get_events_page(items, action="1", offset=3, limit=2)
+        self.assertEqual(page["total_matched"], 7)
+        self.assertEqual(page["next_offset"], 5)
+        self.assertEqual(page["events"], [items[7], items[9]])
+        self.assertFalse(get_events_page(items, action="1", offset=7)["truncated"])
+        with self.assertRaises(ValueError):
+            inspect_issue([], {"checks": []}, window_s=-1)
+        self.assertEqual(set(inspect_issue([], {"checks": []})),
+                         set(inspect_issue([], {"checks": [{"status": "fail"}]})))
+
     def test_units_regions_and_directions(self):
         def layout(scale):
             return dict(unit_m=1 / scale, stations=[dict(id="s", x=scale, y=0)],
@@ -51,6 +82,64 @@ class AuditModelCadQuality(unittest.TestCase):
             with self.assertRaises(ValueError):
                 changes.upsert_requirement(hub.ws, dict(status="implemented", target_field="x",
                                                         expected=True, check_method="undefined"))
+
+    def test_checkpoint_transient_and_permanent_write_lock(self):
+        import os
+        from cad2sim.core.workspace import ProjectWorkspace
+
+        with tempfile.TemporaryDirectory() as td:
+            ws = ProjectWorkspace(Path(td))
+            path = ws.root / "checkpoints" / "state.json"
+            ws.write_json(path, {"version": 1})
+            denied = PermissionError("file in use")
+            denied.winerror = 5
+            replace = os.replace
+            attempts = []
+
+            def transient(src, dst):
+                attempts.append(ws.read_json(dst))
+                if len(attempts) == 1:
+                    raise denied
+                replace(src, dst)
+
+            with patch("cad2sim.core.workspace.os.replace", transient):
+                ws.write_json(path, {"version": 2})
+            self.assertEqual(attempts, [{"version": 1}] * 2)
+            with patch("cad2sim.core.workspace.os.replace", side_effect=denied) as locked:
+                with self.assertRaises(PermissionError):
+                    ws.write_json(path, {"version": 3})
+                self.assertEqual(locked.call_count, 4)
+            self.assertEqual(ws.read_json(path), {"version": 2})
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_profile_restore_and_lock_recovery(self):
+        with tempfile.TemporaryDirectory() as td:
+            hub = Cad2SimHub(build_two_segment_project(Path(td) / "p"))
+            ws = hub.ws
+            revision = model.saved_design(ws)["revision"]
+            ws.lock_path.write_text("99999999:0")
+            with ws.write_lock():
+                with self.assertRaises(TimeoutError):
+                    with ws.write_lock(timeout_s=0):
+                        self.fail("lock contention ignored")
+            ws.save_profile("extra", {"physical": {"item_pitch_m": .5}})
+            original = ws.load_manifest()
+            ws.save_manifest(dict(original, active_profile="extra", plugins={"settings": {"x": 1}}))
+            rows = [{"req_id":"tplq-q", "template_generated":True, "status":"pending_confirmation"},
+                    {"req_id":"manual", "status":"excluded"}]
+            ws.write_json(ws.history_dir / "requirements.json", rows)
+            with patch.object(hub, "ingest_all", side_effect=ValueError("rebuild")):
+                with self.assertRaisesRegex(ValueError, "rebuild"):
+                    changes.restore_revision(hub, revision)
+            self.assertEqual(ws.load_manifest()["active_profile"], "extra")
+            self.assertEqual(changes.list_requirements(ws), rows)
+            self.assertEqual(changes.restore_revision(hub, revision, "revert")["status"], "ok")
+            self.assertEqual(ws.load_manifest(), original)
+            self.assertEqual(changes.list_requirements(ws), rows[1:])
+            self.assertTrue(changes.restore_revision(hub, revision, "revert")["data"]["idempotent_replay"])
+            ws.save_profile("baseline", {"physical": {"conveyor_speed_mps": .75}})
+            self.assertEqual(ws.resolve_params("extra")["physical"]["conveyor_speed_mps"], .75)
+            self.assertEqual(changes.restore_revision(hub, revision)["status"], "conflict")
 
     def test_units_and_missing_evidence(self):
         self.assertAlmostEqual(normalize_patch_value("params.rework.defect_rate", .02, "ratio"), .02)

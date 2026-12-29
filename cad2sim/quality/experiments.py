@@ -192,7 +192,7 @@ def diagnose_trace(trace: dict[str, Any], *, snapshot: dict[str, Any] | None = N
     order_done_in_shift: Counter[str] = Counter()
     for row in lines:
         oid = str(row["order_id"])
-        order_release[oid] = float(row.get("release_minute", 0.0)) * 60.0
+        order_release[oid] = min(order_release.get(oid, float("inf")), float(row.get("release_minute", 0.0)) * 60.0)
         order_boxes[oid] += int(row.get("boxes", 0))
     for m in movements:
         li = int(m[4])

@@ -555,7 +555,10 @@ def role_for(e, mapping):
     for key in ("id:" + e["id"], "block:" + e.get("name", ""), "layer:" + e["layer"]):
         if key in mapping:
             return mapping[key]
-    for label in (e.get("name", ""), e["layer"], e.get("text", "")):
+    labels = [e.get("name", ""), e["layer"]]
+    if e["type"] not in ("TEXT", "MTEXT", "ATTRIB"):
+        labels.append(e.get("text", ""))
+    for label in labels:
         v = label.strip().upper()
         if v in ALIASES:
             return ALIASES[v]

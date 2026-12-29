@@ -72,6 +72,9 @@ class TestProcessTemplates(unittest.TestCase):
             self.assertTrue(len(tpl["required_questions"]) >= 2, tid)
             self.assertIn("required_roles", tpl["layout_requirements"])
             self.assertIn("check_groups", tpl["audit_bindings"])
+            from cad2sim.quality.checks import list_checks
+            self.assertLessEqual(set(tpl["audit_bindings"].get("required_checks", [])),
+                                 {row["check_id"] for row in list_checks()})
 
     def test_02_sanitization_gate_zero_customer_names_or_factory_coordinates(self) -> None:
         for path in sorted(TEMPLATES_DIR.glob("*.json")):
@@ -92,7 +95,7 @@ class TestProcessTemplates(unittest.TestCase):
         self.assertEqual(composed["template_id"], "dual_line_zero_pick")
         self.assertEqual(composed["mixins"], ["amr_charging", "tail_pallet_policy", "shift_cutoff"])
         self.assertIn("charging_station", composed["layout_requirements"]["required_roles"])
-        self.assertIn("audit_battery_balance", composed["audit_bindings"]["extra_auditors"])
+        self.assertIn("audit_exchange", composed["audit_bindings"]["extra_auditors"])
         self.assertEqual(composed["defaults"]["params"]["battery"]["low_soc_pct"], 25.0)
         self.assertEqual(composed["defaults"]["rules"]["tail_pallet_policy"], "seal_and_handover")
 

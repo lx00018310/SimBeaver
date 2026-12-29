@@ -28,7 +28,8 @@ def current_inputs(hub):
     design = Design(**design).checked()
     raw = deepcopy(design)
     if raw.get("route_source"):
-        raw["layout"].pop("conveyors", None)
+        if raw.get("marks") or hub.ws.read_ir("draft_cad") or hub.ws.read_ir("cad"):
+            raw["layout"].pop("conveyors", None)
         raw["route_source"] = ""
     data = model.collect(hub, raw)
     if not data["layout"].get("conveyors"):
@@ -44,7 +45,7 @@ def _interior(point, belt):
     a, b = belt["start"], belt["end"]
     dx, dy = b[0] - a[0], b[1] - a[1]
     x, y = point[0] - a[0], point[1] - a[1]
-    return abs(dx * y - dy * x) < 1e-7 and 0 < dx * x + dy * y < dx * dx + dy * dy
+    return abs(dx * y - dy * x) <= 1e-7 * dist(a, b) and 0 < dx * x + dy * y < dx * dx + dy * dy
 
 
 def _split(belts, decisions, issues, source):

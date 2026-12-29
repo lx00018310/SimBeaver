@@ -25,7 +25,7 @@ class MergeReview(TestCase):
         hub = self.project()
         desc = cat.describe_tool("run_experiment")
         self.assertIn("retry_candidate_ids", desc["input_schema"]["properties"])
-        self.assertEqual(cat.list_tools_grouped()["total"], 88)
+        self.assertEqual(cat.list_tools_grouped()["total"], 89)
         hub.ws.invalidate()
         result = cat.call_tool("inspect_drawing", {}, {"hub": hub})
         self.assertNotEqual(result["status"], "ok")

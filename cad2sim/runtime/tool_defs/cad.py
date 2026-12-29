@@ -17,7 +17,10 @@ class CadHandlersMixin:
             raise ValueError("请先解析当前图纸")
         from cad2sim.core.model import inspection_cad
         result = inspect_drawing(inspection_cad(hub.ws), **{k:v for k,v in args.items() if k != "project_id"})
-        return ok_response("候选角色待核图", result)
+        summary = "候选角色待核图"
+        if result["svg_truncated"]:
+            summary += "，图元过多，已省略预览。请限定图层或区域后核图"
+        return ok_response(summary, result)
 
     def _resolve_layout_arg(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         if args.get("layout") is not None:
@@ -87,7 +90,7 @@ def register(catalog) -> None:
         title_zh="图纸核图与设备候选", description_zh="按图层、原图区域和重复次数核对块，返回编号 SVG、图元 ID 和反证。可排除例外。",
         scope="project", side_effect="read_only", output_schema={"type": "object"},
         input_schema={"type": "object", "additionalProperties": False, "properties": {
-            "project_id": {"type": "string"}, "layers": strings, "excluded_ids": strings,
+            "project_id": {"type": "string"}, "layers": dict(strings, minItems=1), "excluded_ids": strings,
             "repeat_count": {"type": "integer", "minimum": 1},
             "bbox": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "number"}}}}),
         catalog._inspect_drawing)

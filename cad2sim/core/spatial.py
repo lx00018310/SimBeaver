@@ -238,6 +238,8 @@ def inspect_drawing(cad, *, layers=None, bbox=None, excluded_ids=None, repeat_co
         raise ValueError("请先解析图纸")
     if bbox and (bbox[0] >= bbox[2] or bbox[1] >= bbox[3]):
         raise ValueError("区域应按最小、最大坐标排列")
+    if layers == []:
+        raise ValueError("请指定非空图层列表，或省略 layers 以查看全部图层")
     blocks, shapes = [], []
     for i, e in enumerate(cad["entities"]):
         pts = e.get("points")
@@ -267,13 +269,17 @@ def inspect_drawing(cad, *, layers=None, bbox=None, excluded_ids=None, repeat_co
     size = max(width, height)/120
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {-y1} {width} {height}">',
            f'<g fill="none" stroke="#62738a" stroke-width="{size/14}">']
-    for x,y in shapes:
+    preview = len(shapes) <= 10000 and sum(len(x) for x, _ in shapes) <= 50000
+    for x,y in (shapes if preview else ()):
         points = " ".join(f"{a:g},{-b:g}" for a,b in zip(x,y))
         svg.append(f'<polyline points="{points}"/>')
     svg.append(f'</g><g fill="#c32723" font-size="{size}" text-anchor="middle">')
     for idx, group in enumerate(result["groups"], 1):
         for j, m in enumerate(group["members"], 1):
             m["label"] = f"{idx}.{j}"
+            if not preview:
+                continue
             svg.append(f'<text x="{m["x"]}" y="{-m["y"]}"><title>{escape(m["id"])}</title>{m["label"]}</text>')
-    return dict(result, svg="".join(svg)+"</g></svg>", unit_mm=cad.get("unit_mm"), source=cad.get("sha256"),
+    return dict(result, svg="".join(svg)+"</g></svg>" if preview else "", svg_truncated=not preview,
+                unit_mm=cad.get("unit_mm"), source=cad.get("sha256"),
                 diagnostic=cad.get("diagnostic"), unsupported=cad.get("unsupported"), count=len(shapes))

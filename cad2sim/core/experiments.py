@@ -236,7 +236,7 @@ def build_frozen_snapshot(hub, scenarios: list[dict[str, Any]]) -> dict[str, Any
         if pname == "baseline" and pname not in ws.list_profiles():
             profiles_frozen[pname] = {}
         else:
-            profiles_frozen[pname] = ws.load_profile(pname)
+            profiles_frozen[pname] = ws.profile_overrides(pname)
 
     first_prof = scenarios[0]["profile"]
     eff_params, prov = compute_param_provenance(
@@ -318,7 +318,7 @@ def check_experiment_freshness(hub, exp_id: str) -> dict[str, Any]:
     for sc in spec.get("scenarios", []):
         pname = sc["profile"]
         frozen_p = (snap.get("profiles") or {}).get(pname, {})
-        cur_p = ws.load_profile(pname) if pname in ws.list_profiles() else {}
+        cur_p = ws.profile_overrides(pname) if pname == "baseline" or pname in ws.list_profiles() else None
         if cur_p != frozen_p:
             reasons.append(f"工况 {pname} 内容已变化")
     if hub.ledger() != (snap.get("ledger") or {}):
@@ -1366,7 +1366,8 @@ def _attach_cost_and_energy_metrics(
         )
 
     energy_model = lb.get("energy_model")
-    if isinstance(energy_model, dict) and energy_model.get("agv_kw") is not None:
+    clear = (metrics.get("system_clear_s") or {}).get("value")
+    if isinstance(energy_model, dict) and energy_model.get("agv_kw") is not None and clear is not None:
         agv_kw = float(energy_model["agv_kw"])
         idle_kw = float(energy_model.get("agv_idle_kw", 0.0))
         busy_s = sum(
@@ -1945,6 +1946,7 @@ def propose_adoption(
             code="audit_failed",
         )
 
+    primary_att = _primary_attempt(state, candidate_id)
     for record in cand_atts:
         verify_attempt_files(ws, edir, record)
 
@@ -2104,7 +2106,6 @@ def propose_adoption(
         _save_experiment_state_unlocked(ws, edir, st)
 
     # Summarize expected KPIs from primary verified attempt
-    primary_att = cand_atts[0]
     expected_kpis = {
         k: v.get("value")
         for k, v in (primary_att.get("metrics") or {}).items()
@@ -2132,6 +2133,15 @@ def propose_adoption(
     }
 
 
+def _primary_attempt(state, candidate_id):
+    cand = state["candidates"][candidate_id]
+    aid = f"att-{candidate_id}-{cand['scenarios'][0]}-s{cand['seeds'][0]}"
+    record = state["attempts"].get(aid)
+    if not record or record["status"] != "ok" or record.get("physically_valid") != "pass":
+        raise ExperimentError("首工况首种子没有通过审查的运行", code="missing_candidate_attempt")
+    return record
+
+
 def verify_adopted_run(
     hub,
     experiment_id: str,
@@ -2149,11 +2159,10 @@ def verify_adopted_run(
     if formal_trace is None:
         raise ExperimentError(f"未找到正式运行轨迹 {formal_run_id}", status="failed", code="missing_run")
 
+    primary = _primary_attempt(state, candidate_id)
+    _, _, reference = verify_attempt_files(ws, experiment_dir(ws, experiment_id), primary)
     formal_diag = diagnose_trace(formal_trace, snapshot=formal_trace.get("snapshot"))
-    cand_atts = [a for a in state["attempts"].values() if a["candidate_id"] == candidate_id and a["status"] == "ok"]
-    if not cand_atts:
-        raise ExperimentError(f"候选 {candidate_id} 无有效对照尝试", status="failed", code="missing_candidate_attempt")
-    ref_metrics = cand_atts[0].get("metrics") or {}
+    ref_metrics = reference["metrics"]
     new_metrics = formal_diag.get("metrics") or {}
 
     mismatches: list[dict[str, Any]] = []
@@ -2161,7 +2170,10 @@ def verify_adopted_run(
     for mid in ("system_clear_s", "in_shift_handover_boxes", "in_shift_complete_truck_boxes", "dispatch_overflow_count"):
         ev = (ref_metrics.get(mid) or {}).get("value")
         av = (new_metrics.get(mid) or {}).get("value")
+        if ev is None and av is None:
+            continue
         if ev is None or av is None:
+            mismatches.append({"metric_id": mid, "expected": ev, "actual": av})
             continue
         diff = abs(float(av) - float(ev))
         ok = diff <= max(1e-6, abs(float(ev)) * rel_tol)
@@ -2170,7 +2182,7 @@ def verify_adopted_run(
             mismatches.append({"metric_id": mid, "expected": ev, "actual": av, "abs_diff": round(diff, 6)})
 
     return {
-        "ok": len(mismatches) == 0,
+        "ok": bool(compared) and not mismatches,
         "experiment_id": experiment_id,
         "candidate_id": candidate_id,
         "formal_run_id": formal_run_id,
@@ -2207,8 +2219,8 @@ def reproduce_candidate(
     sc = scenario_id or cand["scenarios"][0]
     sd = int(seed if seed is not None else cand["seeds"][0])
     aid = f"att-{candidate_id}-{sc}-s{sd}"
-    if sc not in cand["scenarios"]:
-        raise ExperimentError("该候选没有指定工况", code="invalid_input")
+    if sc not in cand["scenarios"] or sd not in cand["seeds"]:
+        raise ExperimentError("该候选没有指定工况或种子", code="invalid_input")
     orig_att = state["attempts"].get(aid)
     if orig_att and orig_att.get("status") == "ok":
         verify_attempt_files(ws, edir, orig_att)
@@ -2229,14 +2241,16 @@ def reproduce_candidate(
             missing_items.append(f"冻结快照损坏: {exc}")
 
     # Check strategy existence & version/code_digest match
-    strat_available = is_registered_strategy_or_extension(hub, cand["strategy"])
+    frozen = (snapshot or {}).get("strategies")
+    strat_available = (cand["strategy"] in frozen if frozen is not None and cand["strategy"] not in hub.registry._plugins
+                       else is_registered_strategy_or_extension(hub, cand["strategy"]))
     cur_strat_digest = None
     cur_strat_version = None
     if not strat_available:
         missing_items.append(f"策略插件缺失或未注册: {cand['strategy']}")
     else:
         try:
-            inst = resolve_strategy_instance(hub, cand["strategy"], cand.get("strategy_params") or {})
+            inst = resolve_strategy_instance(hub, cand["strategy"], cand.get("strategy_params") or {}, frozen=frozen)
             cur_strat_version = inst.manifest.version
             cur_strat_digest = strategy_code_digest(inst)
             if cand.get("strategy_version") and cur_strat_version != cand["strategy_version"]:
@@ -2248,7 +2262,7 @@ def reproduce_candidate(
         missing_items.append("旧实验未冻结独立底稿和完整证据摘要")
     if snapshot and snapshot.get("package_sha256") and cur_strat_digest:
         metadata = hub.registry._plugins.get(cand["strategy"])
-        implementation = (cur_strat_digest if metadata else
+        implementation = (cur_strat_digest if metadata else frozen.get(cand["strategy"]) if frozen is not None else
                           ws.read_json(ws.experiments_dir / "_strategies" / (cand["strategy"] + ".json")))
         if model.digest([implementation, cand.get("strategy_params") or {}]) != cand.get("strategy_digest"):
             warnings.append("策略实现或参数摘要发生变化")
@@ -2327,7 +2341,7 @@ def reproduce_candidate(
             raise ExperimentError("旧实验缺少独立底稿，仅允许查阅", status="unsupported", code="historical_read_only")
         # Explicit budget consumption check
         budget = spec["budget"]
-        if int(state["budget_used"].get("solves", 0)) >= int(budget["max_solves"]):
+        if int(state["budget_used"].get("solves", 0)) + solve_bound(snapshot, cand, sc) > int(budget["max_solves"]):
             raise ExperimentError(
                 "实验求解预算已耗尽，无法执行在线复算（如需查询清单请设 execute=False）",
                 status="failed",
@@ -2383,15 +2397,15 @@ def archive_experiment(
     edir = experiment_dir(ws, experiment_id)
     spec = load_experiment_spec(ws, experiment_id)
 
-    deliveries = ws.load_deliveries()
-    referenced_deliveries = [
-        fname
-        for fname, rec in deliveries.items()
-        if any(page.get("experiment_id") == experiment_id for page in rec.get("pages", {"single": rec}).values())
-    ]
-    has_repro = (edir / "reproduction.json").is_file()
-
     with ws.write_lock():
+        deliveries = ws.load_deliveries()
+        referenced_deliveries = [
+            fname
+            for fname, rec in deliveries.items()
+            if any(page.get("experiment_id") == experiment_id for page in rec.get("pages", {"single": rec}).values())
+        ]
+        has_repro = (edir / "reproduction.json").is_file()
+
         state = load_experiment_state(ws, experiment_id)
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")

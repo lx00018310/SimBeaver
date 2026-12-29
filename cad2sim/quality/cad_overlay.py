@@ -10,6 +10,8 @@ def _covered(a, b, segments):
     """Union of collinear intervals. A crossing or two isolated endpoints is insufficient."""
     x, y = a
     length = math.dist(a, b)
+    if not length:
+        return False
     dx, dy = (b[0] - x) / length, (b[1] - y) / length
     intervals = []
     for (u, v), (s, t) in segments:

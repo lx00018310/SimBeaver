@@ -25,12 +25,13 @@ def _compile_plant_detail_to_generic_ir(pd: dict[str, Any], drawing: str = "CAD_
         })
     if "shelf" in pd:
         s = pd["shelf"]
+        capacity = s.get("capacity", len(s["bays"]) * 3)
         zones.append({
-            "id": "zone_shelf", "name": f"托盘货架临存区 ({len(s['bays'])*3}位)", "kind": "shelf",
+            "id": "zone_shelf", "name": f"托盘货架临存区 ({capacity}位)", "kind": "shelf",
             "x_min": s["zone_x"][0], "x_max": s["zone_x"][1],
             "y_min": s["zone_y"][0], "y_max": s["zone_y"][1],
             "color": "#2563eb", "slot_size": s.get("slot_size", 1550),
-            "bays": s["bays"], "capacity": len(s["bays"]) * 3,
+            "bays": s["bays"], "capacity": capacity,
         })
     if "dispatch_buffer" in pd:
         d = pd["dispatch_buffer"]
@@ -149,7 +150,7 @@ class PresetJsonPlugin(InputPlugin):
     )
 
     def ingest(self, source_path: Path, context: dict[str, Any] | None = None) -> dict[str, Any]:
-        data = json.loads(source_path.read_text(encoding="utf-8"))
+        data = json.loads(source_path.read_text(encoding="utf-8-sig"))
         if "plant_detail" in data:
             layout = _compile_plant_detail_to_generic_ir(data["plant_detail"], source_path.name)
             if "routing" in data:
@@ -162,40 +163,32 @@ class PresetJsonPlugin(InputPlugin):
         if "layout" in data or "process" in data or "params" in data:
             return {k: data[k] for k in ("layout", "process", "params") if k in data}
         if "depalletizer_boxes_per_minute" in data or "robot_boxes_per_minute" in data:
-            depal = data.get("depalletizer_boxes_per_minute", [60])
-            robot = data.get("robot_boxes_per_minute", [12])
-            return {
-                "params": {
-                    "version": "1.0", "seed": 20261207, "shift_hours": float(data.get("shift_hours", 24)),
-                    "physical": {
-                        "conveyor_speed_mps": float(data.get("conveyor_speed_mps", 4.0)),
-                        "item_pitch_m": float(data.get("carton_pitch_m", 0.4)),
-                        "source_pallet_boxes": int(data.get("source_pallet_boxes", 106)),
-                        "boxes_per_layer": int(data.get("boxes_per_layer", 10)),
-                        "finished_pallet_boxes": int(data.get("finished_pallet_boxes", 60)),
-                    },
-                    "equipment": {
-                        "depalletizer_bpm": float(sum(depal) / max(len(depal), 1)),
-                        "depalletizer_pick_positions": int(data.get("depalletizer_pick_positions", 2)),
-                        "palletizer_bpm": float(sum(robot) / max(len(robot), 1)),
-                        "order_slots_per_palletizer": int(data.get("order_slots_per_robot", 2)),
-                        "empty_pallet_swap_s": float(data.get("empty_pallet_swap_seconds", 10.0)),
-                    },
-                    "agv": {
-                        "count": int(data.get("agv_count", 6)),
-                        "speed_mps": float(data.get("agv_speed_mps", 1.2)),
-                        "dock_seconds": float(data.get("agv_dock_seconds", 8.0)),
-                        "enable_finished_pickup": bool(data.get("enable_finished_agv_pickup", True)),
-                        "enable_prefetch": bool(data.get("enable_dispatch_buffer_prefetch", True)),
-                    },
-                    "demand": {
-                        "total_boxes": int(data.get("total_boxes", 220000)),
-                        "target_pick_boxes": int(data.get("target_pick_boxes", 77000)),
-                        "sku_profiles": data.get("sku_profiles", {}),
-                    },
-                    "assumptions": [],
-                }
+            params = {"version": "1.0", "assumptions": []}
+            for field in ("shift_hours", "seed"):
+                if field in data:
+                    params[field] = data[field]
+            fields = {
+                "physical": {"conveyor_speed_mps": "conveyor_speed_mps", "carton_pitch_m": "item_pitch_m",
+                             "source_pallet_boxes": "source_pallet_boxes", "boxes_per_layer": "boxes_per_layer",
+                             "finished_pallet_boxes": "finished_pallet_boxes"},
+                "equipment": {"depalletizer_pick_positions": "depalletizer_pick_positions",
+                              "order_slots_per_robot": "order_slots_per_palletizer",
+                              "empty_pallet_swap_seconds": "empty_pallet_swap_s"},
+                "agv": {"agv_count": "count", "agv_speed_mps": "speed_mps", "agv_dock_seconds": "dock_seconds",
+                        "enable_finished_agv_pickup": "enable_finished_pickup",
+                        "enable_dispatch_buffer_prefetch": "enable_prefetch"},
+                "demand": {k: k for k in ("total_boxes", "target_pick_boxes", "sku_profiles", "orders", "shipping_manifest")},
             }
-        if "sku_profiles" in data:
-            return {"params": {"demand": {"sku_profiles": data["sku_profiles"]}}}
+            for section, mapping in fields.items():
+                params[section] = {target: data[key] for key, target in mapping.items() if key in data}
+            for key, target in (("depalletizer_boxes_per_minute", "depalletizer_bpm"),
+                                ("robot_boxes_per_minute", "palletizer_bpm")):
+                if values := data.get(key):
+                    params["equipment"][target] = sum(values) / len(values)
+            return {"params": params}
+        if "sku_profiles" in data or "orders" in data:
+            demand = data.setdefault("demand", {})
+            for key in ("sku_profiles", "orders", "total_boxes", "target_pick_boxes", "shipping_manifest"):
+                if key in data:
+                    demand[key] = data.pop(key)
         return {"params": data}

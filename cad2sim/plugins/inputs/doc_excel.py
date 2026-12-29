@@ -40,11 +40,14 @@ class DocExcelPlugin(InputPlugin):
                         "values": "Excel 缓存值，未重新计算，空白可能是公式缺少缓存"}
             finally:
                 wb.close()
-        if next(wb.worksheets[0].values, ())[:3] == ("排车号码", "物料", "物料号码"):
-            try:
-                return {"params": {"demand": _vehicle_orders(wb.worksheets[0].values)}}
-            finally:
-                wb.close()
+        try:
+            return self._read_demand(wb, source_path)
+        finally:
+            wb.close()
+
+    @staticmethod
+    def _read_demand(wb, source_path):
+        vehicle_tables = []
         sku_profiles: dict[str, dict[str, Any]] = {}
         orders: list[dict[str, Any]] = []
 
@@ -52,6 +55,9 @@ class DocExcelPlugin(InputPlugin):
             ws = wb[name]
             rows = list(ws.iter_rows(values_only=True))
             if not rows:
+                continue
+            if rows[0][:3] == ("排车号码", "物料", "物料号码"):
+                vehicle_tables.append(_vehicle_orders(iter(rows)))
                 continue
             headers = [str(c).strip().lower() if c is not None else "" for c in rows[0]]
 
@@ -66,11 +72,11 @@ class DocExcelPlugin(InputPlugin):
                     sku = str(r[idx_sku]).strip()
                     sku_profiles[sku] = {
                         "name": str(r[idx_name]).strip() if idx_name >= 0 and r[idx_name] else sku,
-                        "pallet_boxes": int(r[idx_pb]),
-                        "layer_boxes": int(r[idx_lb]) if idx_lb >= 0 and r[idx_lb] else None,
+                        "pallet_boxes": _quantity(r[idx_pb]),
+                        "layer_boxes": _quantity(r[idx_lb]) if idx_lb >= 0 and r[idx_lb] else None,
                         "source": source_path.name,
                     }
-            elif "order_id" in headers and "boxes" in headers:
+            if "order_id" in headers and "boxes" in headers:
                 idx_oid = headers.index("order_id")
                 idx_sku = headers.index("sku") if "sku" in headers else -1
                 idx_box = headers.index("boxes")
@@ -83,13 +89,34 @@ class DocExcelPlugin(InputPlugin):
                         {
                             "order_id": str(r[idx_oid]).strip(),
                             "sku": str(r[idx_sku]).strip() if idx_sku >= 0 and r[idx_sku] else "",
-                            "boxes": int(r[idx_box] or 0),
+                            "boxes": _quantity(r[idx_box] or 0),
                             "flow": str(r[idx_flow]).strip() if idx_flow >= 0 and r[idx_flow] else "pick",
                             "release_minute": float(r[idx_rel] or 0.0) if idx_rel >= 0 else 0.0,
                         }
                     )
 
-        wb.close()
+        if vehicle_tables:
+            if orders:
+                raise ValueError("排车明细和通用订单表不能同时作为主订单")
+            demand = vehicle_tables[0]
+            for extra in vehicle_tables[1:]:
+                if demand["vehicle_totals"].keys() & extra["vehicle_totals"].keys():
+                    raise ValueError("多个排车明细表车次重名，请先区分车次")
+                demand["vehicle_totals"].update(extra["vehicle_totals"])
+                demand["orders"].extend(extra["orders"])
+                for key in ("total_boxes", "target_pick_boxes", "vehicles", "excluded_boxes"):
+                    demand[key] += extra[key]
+                for key in ("totals", "direct"):
+                    demand["shipping_manifest"][key].update(extra["shipping_manifest"][key])
+                demand["shipping_manifest"]["excluded"] += extra["shipping_manifest"]["excluded"]
+                for sku, spec in extra["sku_profiles"].items():
+                    if demand["sku_profiles"].setdefault(sku, spec)["pallet_boxes"] != spec["pallet_boxes"]:
+                        raise ValueError(f"{sku} 整板规格冲突")
+            for sku, spec in sku_profiles.items():
+                if demand["sku_profiles"].get(sku, spec)["pallet_boxes"] != spec["pallet_boxes"]:
+                    raise ValueError(f"{sku} 整板规格冲突")
+                demand["sku_profiles"][sku] = spec
+            return {"params": {"demand": demand}}
         pick_boxes = sum(o["boxes"] for o in orders if o.get("flow", "pick") == "pick")
         total_boxes = sum(o["boxes"] for o in orders)
         if not sku_profiles and not orders:
@@ -105,6 +132,12 @@ class DocExcelPlugin(InputPlugin):
             demand["target_pick_boxes"] = pick_boxes
 
         return {"params": {"demand": demand}}
+
+
+def _quantity(value):
+    if type(value) is bool or isinstance(value, float) and not value.is_integer():
+        raise ValueError("箱数必须是整数")
+    return int(value)
 
 
 def _vehicle_orders(rows):
@@ -131,7 +164,9 @@ def _vehicle_orders(rows):
     for i, row in enumerate(rows, 2):
         if not any(v is not None for v in row):
             continue
-        vehicle, sku, name, size, qty, whole, pallets, remainder, _ = row[:9]
+        vehicle, sku, name, size, qty, whole, pallets, remainder, _ = (
+            int(v) if isinstance(v, float) and v.is_integer() else v for v in row[:9]
+        )
         if sku is None and name is None and size is None and type(vehicle) is int:
             if (vehicle, qty, whole, remainder) != (seen.total(), total, full, rest):
                 raise ValueError("车次或交货合计与表尾不一致")

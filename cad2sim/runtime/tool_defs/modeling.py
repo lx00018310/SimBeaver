@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from cad2sim.core import changes
+from cad2sim.core.validator import load_schema
 from cad2sim.runtime.tool_defs._common import error_response, ok_response, register_mcp_bridge_tools
 
 
@@ -115,7 +116,9 @@ def register(catalog) -> None:
             title_zh=title, description_zh=title + "，待确认或未支持的要求会阻止正式计算。",
             scope="project", side_effect="write_draft", output_schema={"type": "object"},
             input_schema={"type": "object", "required": required, "additionalProperties": False,
-                "properties": {k: {} if k == "expected" else {"type": "string", "minLength": 1} for k in ["project_id", *fields]}}),
+                "properties": {k: {} if k == "expected" else {"enum": list(changes.VALID_REQ_STATES)}
+                               if k == "status" else {"type": "string", "minLength": int(k != "consequence")}
+                               for k in ["project_id", *fields]}}),
             lambda args, ctx, name=name: catalog._ledger(name, args, ctx))
     register_mcp_bridge_tools(catalog, allowed_names={"propose_design", "confirm_design"})
     catalog.register(
@@ -139,7 +142,7 @@ def register(catalog) -> None:
                     "request_id": {"type": "string"},
                     "reason": {"type": "string"},
                     "allowed_changes": {"type": "array", "items": {"type": "string"}},
-                    "changes": {"type": "array", "minItems": 1},
+                    "changes": load_schema("change")["properties"]["changes"],
                 },
                 "additionalProperties": False,
             },

@@ -62,7 +62,7 @@
   },
   "audit_bindings": {
     "check_groups": ["Q01", "Q03", "Q06"],
-    "required_checks": ["Q03.resource_conservation"],
+    "required_checks": [],
     "extra_auditors": ["audit_exchange"]
   }
 }

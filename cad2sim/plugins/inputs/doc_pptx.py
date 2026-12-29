@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
+import posixpath
 
 from cad2sim.runtime.contracts import InputPlugin, PluginManifest
 
@@ -19,6 +20,16 @@ _NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
     "p": "http://schemas.openxmlformats.org/presentationml/2006/main",
 }
+
+
+def _relations(zf, part):
+    folder, name = posixpath.split(part)
+    path = posixpath.join(folder, "_rels", name + ".rels")
+    if path not in zf.namelist():
+        return {}
+    return {r.attrib["Id"]: (r.attrib["Type"].rsplit("/", 1)[-1],
+                              posixpath.normpath(posixpath.join(folder, r.attrib["Target"])).lstrip("/"))
+            for r in ET.fromstring(zf.read(path)) if r.get("TargetMode") != "External"}
 
 
 def extract_pptx(path: Path) -> dict[str, Any]:
@@ -38,8 +49,14 @@ def extract_pptx(path: Path) -> dict[str, Any]:
         ]
         slide_names.sort(key=lambda n: int(re.search(r"slide(\d+)\.xml$", n).group(1)))
 
-        for sname in slide_names:
-            slide_num = int(re.search(r"slide(\d+)\.xml$", sname).group(1))
+        presentation = "ppt/presentation.xml"
+        parts = _relations(zf, presentation)
+        if parts and presentation in zf.namelist():
+            ids = ET.fromstring(zf.read(presentation)).findall("./p:sldIdLst/p:sldId", _NS)
+            rid = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+            if ids:
+                slide_names = [parts[item.attrib[rid]][1] for item in ids]
+        for slide_num, sname in enumerate(slide_names, 1):
             xml_bytes = zf.read(sname)
             root = ET.fromstring(xml_bytes)
 
@@ -50,6 +67,14 @@ def extract_pptx(path: Path) -> dict[str, Any]:
                 line = "".join(parts).strip()
                 if line:
                     texts.append(line)
+
+            for kind, part in _relations(zf, sname).values():
+                if kind in ("notesSlide", "diagramData"):
+                    related = ET.fromstring(zf.read(part))
+                    for paragraph in related.findall(".//a:p", _NS):
+                        value = "".join(t.text or "" for t in paragraph.findall(".//a:t", _NS)).strip()
+                        if value:
+                            texts.append(("备注 " if kind == "notesSlide" else "图示 ") + value)
 
             # Extract structured tables
             tables: list[list[list[str]]] = []

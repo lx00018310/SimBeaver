@@ -180,7 +180,7 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             main_html = root / "cad2sim_offline.html"
             main_html_0 = main_html.read_bytes()
 
-            # Register a project-local strategy extension to test both adoption & missing-strategy historical_read_only later
+            # Register a private strategy to exercise frozen reproduction and live adoption separately
             create_strategy_extension(
                 hub,
                 strategy_id="p10-local-strat",
@@ -218,7 +218,7 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
                     {
                         "layer": "A_strategy",
                         "strategy": "p10-local-strat",
-                        "hypothesis": "用于测试策略缺失降级为 historical_read_only",
+                        "hypothesis": "验证冻结策略的独立复算与证据缺失降级",
                     },
                     {
                         "layer": "A_strategy",
@@ -255,15 +255,25 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             self.assertTrue(repro_live["data"]["live_verification"]["exact_digest_match"])
             self.assertGreater(exp.load_experiment_state(hub.ws, eid)["budget_used"]["solves"], solves_before)
 
-            # 4. Missing strategy downgrades reproduction to historical_read_only & refuses execute=True
+            # 4. Frozen declarative policies survive source deletion. Missing snapshots must still block execution.
             local_strat_file = hub.ws.experiments_dir / "_strategies" / "p10-local-strat.json"
             local_strat_file.unlink()
+            frozen_args = {"experiment_id": eid, "candidate_id": local_cid, "execute": True}
+            frozen_replay = cat.call_tool("reproduce_candidate", frozen_args, ctx)
+            self.assertEqual(frozen_replay["status"], "ok", frozen_replay["summary"])
+            self.assertTrue(frozen_replay["data"]["live_verification"]["exact_digest_match"])
+            self.assertEqual(cat.call_tool("propose_adoption", {"experiment_id": eid, "candidate_id": local_cid},
+                                           ctx)["status"], "failed")
+            snap = exp.experiment_dir(hub.ws, eid) / "snapshots" / (created["snapshot_digest"] + ".json")
+            snap_bytes = snap.read_bytes()
+            snap.unlink()
             repro_hist = cat.call_tool("reproduce_candidate", {"experiment_id": eid, "candidate_id": local_cid, "execute": False}, ctx)
             self.assertEqual(repro_hist["status"], "ok")
             self.assertEqual(repro_hist["data"]["reproducibility_level"], "historical_read_only")
             self.assertTrue(repro_hist["data"]["missing_items"])
             repro_hist_exec = cat.call_tool("reproduce_candidate", {"experiment_id": eid, "candidate_id": local_cid, "execute": True}, ctx)
             self.assertEqual(repro_hist_exec["status"], "unsupported")
+            snap.write_bytes(snap_bytes)
 
             # 5. Propose adoption -> generates standard changes draft WITHOUT mutating design.json!
             adopt_res = cat.call_tool("propose_adoption", {"experiment_id": eid, "candidate_id": adopt_cid}, ctx)
@@ -288,6 +298,9 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             formal1 = hub.simulate("baseline", hub.ws.load_manifest().get("strategy"))
             parity = exp.verify_adopted_run(hub, eid, adopt_cid, formal1["run_id"])
             self.assertTrue(parity["ok"], parity)
+            verified = cat.call_tool("verify_adopted_run", {"experiment_id": eid, "candidate_id": adopt_cid,
+                                                           "formal_run_id": formal1["run_id"]}, ctx)
+            self.assertEqual(verified["data"]["validation"], parity)
 
             # Hand-edited cad2sim_offline.html conflict guard before publishing new formal HTML
             main_html.write_text(main_html.read_text(encoding="utf-8") + "\n<!-- user hand edit -->", encoding="utf-8")

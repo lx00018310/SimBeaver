@@ -309,6 +309,7 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
             "deliver_experiment",
             "deliver_candidate",
             "propose_adoption",
+            "verify_adopted_run",
             "reproduce_candidate",
             "experiment_status",
             "pause_experiment",

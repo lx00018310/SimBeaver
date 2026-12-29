@@ -1091,9 +1091,9 @@ def distill_strategy_card(
         raise StrategyViolationError(f"非法能力卡版本: {version}")
     if not legacy_regression_verified:
         raise StrategyViolationError("提炼通用策略必须先完成历史默认策略回归验证（legacy_regression_verified=True）")
-    if not negative_case_evidence or not negative_case_evidence.get("description"):
+    if not negative_case_evidence or not str(negative_case_evidence.get("description") or "").strip():
         raise StrategyViolationError("必须提供至少一个策略失效或反向排序反例证据（negative_case_evidence）")
-    if not second_topology_evidence or not second_topology_evidence.get("topology"):
+    if not second_topology_evidence or not str(second_topology_evidence.get("topology") or "").strip():
         raise StrategyViolationError("必须提供第二个非目标项目拓扑的验证证据（second_topology_evidence）")
 
     ws = hub.ws
@@ -1160,9 +1160,10 @@ def distill_strategy_card(
     for src in manifest.get("sources") or []:
         p = Path(src.get("path", ""))
         if p.name:
-            private_tokens.append(p.name)
+            private_tokens.extend([p.name, p.stem])
     for tok in private_tokens:
-        if tok and len(tok) >= 3 and tok in card_text:
+        tok = tok.strip().casefold()
+        if len(tok) >= 3 and tok in card_text.casefold():
             leaks.append(f"project_private_token:{tok}")
     if leaks:
         raise StrategyViolationError(f"能力卡包含客户/项目私有信息，已拦截提炼：{sorted(set(leaks))}")

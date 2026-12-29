@@ -504,8 +504,7 @@ def _compile(hub, args, design, data, pending_reqs: list[dict[str, Any]] | None 
             intent.extend(r for r in design["intent"] if r["kind"] == "network")
 
     profile = hub.ws.load_manifest().get("active_profile", "baseline")
-    if profile in hub.ws.list_profiles():
-        override = hub.ws.load_profile(profile)
+    if override := hub.ws.profile_overrides(profile):
         for k in staged_params:
             if (
                 k in override
