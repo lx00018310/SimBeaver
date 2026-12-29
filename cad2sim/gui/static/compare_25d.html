@@ -6,89 +6,161 @@
 <title>CAD2Sim 多方案离线对比与 2.5D 回放</title>
 <style>
   :root{
-    --bg:#f4f7fb;--card:#ffffff;--ink:#0f172a;--muted:#475569;--line:#dbe4f0;
-    --accent:#1d4ed8;--ok:#0f766e;--warn:#b45309;--bad:#b91c1c;--soft:#eef4ff;
+    --bg:#f5f7fa;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
+    --accent:#2563eb;--accent-soft:#eff6ff;--ok:#0f766e;--warn:#b45309;--bad:#b91c1c;
+    --radius:14px;--shadow:0 1px 3px rgba(15,23,42,.05),0 1px 2px rgba(15,23,42,.03);
   }
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
-  header{background:#0f172a;color:#f8fafc;padding:16px 22px;display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
-  header h1{margin:0;font-size:18px;font-weight:700}
-  header .sub{font-size:12px;color:#cbd5e1;margin-top:4px}
-  main{max-width:1520px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:14px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-  .sec-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}
-  .sec-head h2{margin:0;font-size:16px}
-  .muted{color:var(--muted);font-size:12px}
-  .banner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
-  .stat-box{background:#f8fafc;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-  .stat-box .lbl{font-size:11px;color:var(--muted)}
-  .stat-box .val{font-size:17px;font-weight:700;margin-top:2px;word-break:break-all}
-  .rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
-  .rec-card{border:1px solid var(--line);border-radius:8px;padding:11px 12px;background:#fcfdff;display:flex;flex-direction:column;gap:4px}
-  .rec-card.primary{border-color:#93c5fd;background:var(--soft)}
-  .rec-card.unavail{opacity:.82;background:#f8fafc}
-  .badge{display:inline-block;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:600;border:1px solid transparent}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  .topbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+  .brand{display:flex;flex-direction:column;gap:2px;min-width:200px}
+  .brand h1{margin:0;font-size:15px;font-weight:700;color:var(--ink)}
+  .brand .sub{font-size:11.5px;color:var(--muted)}
+  .deck-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .deck-tab{border:1px solid var(--line);background:#fff;color:#475569;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+  .deck-tab:hover{border-color:#93c5fd;color:var(--accent);background:#f8fafc}
+  .deck-tab.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .deck-tab .idx{font-size:11px;opacity:.8;font-variant-numeric:tabular-nums}
+  .top-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid transparent}
   .b-ok{background:#ecfdf5;color:var(--ok);border-color:#a7f3d0}
   .b-warn{background:#fffbeb;color:var(--warn);border-color:#fde68a}
   .b-bad{background:#fef2f2;color:var(--bad);border-color:#fecaca}
   .b-info{background:#eff6ff;color:var(--accent);border-color:#bfdbfe}
+  .mode-btn{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:500;cursor:pointer}
+  .mode-btn:hover{border-color:var(--accent);color:var(--accent)}
+
+  main.deck{flex:1;width:100%;max-width:1460px;margin:0 auto;padding:18px 20px 84px;display:flex;flex-direction:column;gap:18px}
+  body.deck-mode section.slide{display:none}
+  body.deck-mode section.slide.active{display:flex;flex-direction:column;gap:14px;animation:fadeIn .18s ease}
+  body.scroll-mode section.slide{display:flex;flex-direction:column;gap:14px}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  .slide-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+  .slide-eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.04em;color:var(--accent);text-transform:uppercase}
+  .slide-head h2{margin:2px 0 0;font-size:20px;font-weight:700;letter-spacing:-.01em}
+  .slide-q{margin:3px 0 0;font-size:13px;color:var(--muted)}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
+  .verdict-banner{background:linear-gradient(135deg,#eff6ff 0%,#f8fafc 100%);border:1px solid #bfdbfe;border-radius:var(--radius);padding:16px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  .verdict-title{font-size:16px;font-weight:700;color:#0f172a;margin:0 0 4px}
+  .verdict-sub{font-size:13px;color:#334155;margin:0}
+
+  .banner-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+  .stat-box{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow)}
+  .stat-box .lbl{font-size:12px;color:var(--muted)}
+  .stat-box .val{font-size:18px;font-weight:700;margin-top:4px;word-break:break-word;color:var(--ink)}
+
+  .rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+  .rec-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow)}
+  .rec-card.primary{border-color:#60a5fa;background:var(--accent-soft)}
+  .rec-card.unavail{opacity:.78;background:#f8fafc}
+
   .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  select,input,button{font:inherit;padding:5px 9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:var(--ink)}
+  select,input,button{font:inherit;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:var(--ink);font-size:13px}
   button{cursor:pointer}
-  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+  button.primary:hover{background:#1d4ed8}
   button:disabled{opacity:.45;cursor:not-allowed}
-  .table-wrap{overflow:auto;max-height:420px;border:1px solid var(--line);border-radius:8px}
-  table{width:100%;border-collapse:collapse;font-size:12.5px}
-  th,td{padding:7px 9px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}
-  th{background:#f1f5f9;position:sticky;top:0;z-index:1;white-space:nowrap}
+
+  .table-wrap{overflow:auto;max-height:58vh;border:1px solid var(--line);border-radius:10px;background:#fff}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:9px 11px;border-bottom:1px solid #edf2f7;text-align:left;vertical-align:top}
+  th{background:#f8fafc;position:sticky;top:0;z-index:1;white-space:nowrap;color:#334155;font-weight:600}
   tr.selected-row{background:#eff6ff}
   tr.excluded-row{background:#fff5f5;color:#7f1d1d}
-  .stage-wrap{position:relative;width:100%;height:500px;background:#eef2f7;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+
+  .stage-wrap{position:relative;width:100%;height:calc(100vh - 285px);min-height:460px;background:#eef2f7;border:1px solid var(--line);border-radius:12px;overflow:hidden}
   #simCanvas{width:100%;height:100%;display:block}
-  .hud{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.92);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12px;display:flex;gap:12px;flex-wrap:wrap;max-width:calc(100% - 20px)}
-  .hud b{display:block;font-size:14px}
-  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+  .hud{position:absolute;top:12px;left:12px;background:rgba(255,255,255,.94);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:12px;display:flex;gap:14px;flex-wrap:wrap;max-width:calc(100% - 24px);box-shadow:var(--shadow)}
+  .hud span{color:var(--muted);font-size:11px}
+  .hud b{display:block;font-size:14px;color:var(--ink)}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .controls input[type=range]{flex:1;min-width:180px}
-  .two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px}
-  .note-box{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:9px 12px;font-size:12px;color:#78350f}
-  .layout-diff-banner{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 12px;font-size:12px;margin-bottom:8px}
-  code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+
+  .two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
+  .muted{color:var(--muted);font-size:12px}
+  .note-box{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#78350f}
+  .layout-diff-banner{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:9px 12px;font-size:12.5px}
+  code{background:#f1f5f9;padding:2px 6px;border-radius:5px;font-size:12px;color:#0f172a}
+
+  details.drawer{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  details.drawer summary{cursor:pointer;padding:11px 16px;font-weight:600;font-size:13px;color:#334155;background:#f8fafc;list-style:none;display:flex;align-items:center;justify-content:space-between}
+  details.drawer summary::-webkit-details-marker{display:none}
+  details.drawer summary::after{content:"展开 ▾";font-size:12px;color:var(--muted);font-weight:500}
+  details.drawer[open] summary::after{content:"收起 ▴"}
+  details.drawer .drawer-body{padding:12px 16px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+
+  .deck-footer{position:fixed;bottom:0;left:0;right:0;z-index:20;background:rgba(255,255,255,.95);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  body.scroll-mode .deck-footer{display:none}
+  .deck-progress{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .nav-btn{border:1px solid #cbd5e1;background:#fff;color:var(--ink);border-radius:10px;padding:7px 14px;font-size:13px;font-weight:500;cursor:pointer}
+  .nav-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:#f8fafc}
+  .nav-btn.next{background:var(--accent);border-color:var(--accent);color:#fff}
+  .nav-btn.next:hover:not(:disabled){background:#1d4ed8;color:#fff}
+  @media print{
+    body.deck-mode section.slide{display:flex !important;page-break-after:always}
+    .topbar,.deck-footer{display:none !important}
+  }
 </style>
 </head>
-<body>
-<header>
-  <div>
-    <h1 id="pageTitle">CAD2Sim 多方案离线对比与 2.5D 回放</h1>
+<body class="deck-mode">
+<header class="topbar">
+  <div class="brand">
+    <h1 id="pageTitle">CAD2Sim 多方案离线对比</h1>
     <div class="sub" id="pageSub"></div>
   </div>
-  <div class="toolbar">
+  <nav class="deck-tabs" id="deckTabs" aria-label="方案对比页序"></nav>
+  <div class="top-actions">
     <span class="badge b-info" id="stopReasonBadge"></span>
     <span class="badge" id="staleBadge" hidden></span>
+    <button class="mode-btn" id="toggleLayoutMode" title="切换 PPT 翻页 / 全页滚动">全页滚动</button>
   </div>
 </header>
 
-<main>
-  <section class="card" id="secOverview">
-    <div class="sec-head">
-      <h2>实验总览与覆盖边界</h2>
+<main class="deck">
+  <!-- Slide 1: 推荐结论与总览 -->
+  <section class="slide active" id="secOverview" data-title="推荐结论" data-question="最终该选哪个方案？相比基准提升了多少？">
+    <div class="slide-head">
+      <div>
+        <div class="slide-eyebrow">SLIDE 01 · 决策总览</div>
+        <h2>多目标推荐结论与实验概览</h2>
+        <div class="slide-q">先看综合推荐与达标概况，边界说明默认收起，点任意推荐方案可直达 2.5D 回放。</div>
+      </div>
       <span class="muted" id="bundleMeta"></span>
     </div>
-    <div class="banner-grid" id="overviewGrid"></div>
-    <div class="note-box" id="claimNote" style="margin-top:10px"></div>
-    <div class="note-box" id="omittedNote" style="margin-top:8px" hidden></div>
-  </section>
-
-  <section class="card" id="secRecommendations">
-    <div class="sec-head">
-      <h2>多目标推荐与权衡说明</h2>
-      <span class="muted">硬约束与物理有效优先；缺失成本/能耗标为未知（不填零）</span>
+    <div class="verdict-banner" id="verdictBanner">
+      <div>
+        <div class="verdict-title" id="verdictTitle">正在加载实验结论…</div>
+        <p class="verdict-sub" id="verdictSub"></p>
+      </div>
+      <button class="primary" id="verdictReplayBtn" hidden>观看推荐方案 2.5D 回放 →</button>
     </div>
-    <div class="rec-grid" id="recGrid"></div>
+    <div class="banner-grid" id="overviewGrid"></div>
+    <div class="card" id="secRecommendations">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <b style="font-size:15px">多目标推荐卡片</b>
+        <span class="muted">硬约束与物理有效优先；缺失成本/能耗标为未知（不填零）</span>
+      </div>
+      <div class="rec-grid" id="recGrid"></div>
+    </div>
+    <details class="drawer">
+      <summary>查看结论边界声明与未嵌入动画候选说明</summary>
+      <div class="drawer-body">
+        <div class="note-box" id="claimNote"></div>
+        <div class="note-box" id="omittedNote" hidden></div>
+      </div>
+    </details>
   </section>
 
-  <section class="card" id="secTable">
-    <div class="sec-head">
-      <h2>候选方案对比总表（Layer A 固定资源 vs Layer B 获准资源）</h2>
+  <!-- Slide 2: 候选方案对比总表 -->
+  <section class="slide" id="secTable" data-title="候选对比表" data-question="全部候选方案在关键指标上如何排序？">
+    <div class="slide-head">
+      <div>
+        <div class="slide-eyebrow">SLIDE 02 · 方案横向对比</div>
+        <h2>候选方案对比总表（Layer A 固定资源 vs Layer B 获准资源）</h2>
+        <div class="slide-q">支持按层级、达标状态与目标指标筛选排序；点击行尾按钮直接切入该方案回放。</div>
+      </div>
       <div class="toolbar">
         <label>层级
           <select id="filterLayer">
@@ -120,9 +192,14 @@
     <div class="table-wrap" id="candTableWrap"></div>
   </section>
 
-  <section class="card" id="secReplay">
-    <div class="sec-head">
-      <h2>2.5D 原图坐标交互回放（基准与候选独立隔离）</h2>
+  <!-- Slide 3: 2.5D 交互回放 -->
+  <section class="slide" id="secReplay" data-title="2.5D 回放" data-question="选中方案在原图坐标上实际如何运行？">
+    <div class="slide-head">
+      <div>
+        <div class="slide-eyebrow">SLIDE 03 · 现场运行验证</div>
+        <h2>2.5D 原图坐标交互回放（基准与候选独立隔离）</h2>
+        <div class="slide-q" id="replayIdentity"></div>
+      </div>
       <div class="toolbar">
         <label>当前回放方案
           <select id="replaySelect"></select>
@@ -134,7 +211,6 @@
       </div>
     </div>
     <div class="layout-diff-banner" id="layoutDiffBanner" hidden></div>
-    <div class="muted" id="replayIdentity" style="margin-bottom:8px"></div>
     <div class="stage-wrap">
       <canvas id="simCanvas"></canvas>
       <div class="hud" id="hudBar"></div>
@@ -156,27 +232,39 @@
     </div>
   </section>
 
-  <section class="card" id="secDrilldown">
-    <div class="sec-head">
-      <h2>瓶颈诊断、批次与装车线下钻对比</h2>
-      <span class="muted" id="drillIdentity"></span>
+  <!-- Slide 4: 瓶颈诊断与批次下钻 -->
+  <section class="slide" id="secDrilldown" data-title="瓶颈与下钻" data-question="选中方案的批次耗时与瓶颈诊断和基准有何差异？">
+    <div class="slide-head">
+      <div>
+        <div class="slide-eyebrow">SLIDE 04 · 归因与排除明细</div>
+        <h2>瓶颈诊断、批次与装车线下钻对比</h2>
+        <div class="slide-q" id="drillIdentity"></div>
+      </div>
     </div>
     <div class="two-col">
-      <div>
-        <h3 style="margin:0 0 8px;font-size:14px">批次执行与超时对比（当前选中方案 vs 基准）</h3>
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:14px">批次执行与超时对比（当前选中方案 vs 基准）</h3>
         <div class="table-wrap" id="batchCompareWrap"></div>
       </div>
-      <div>
-        <h3 style="margin:0 0 8px;font-size:14px">装车线占线 vs 实际作业 / 独立诊断发现</h3>
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:14px">装车线占线 vs 实际作业 / 独立诊断发现</h3>
         <div class="table-wrap" id="findingsWrap"></div>
       </div>
     </div>
-    <div style="margin-top:12px">
-      <h3 style="margin:0 0 8px;font-size:14px">不可入排名的排除/失败/不支持候选明细</h3>
-      <div class="table-wrap" id="excludedWrap"></div>
-    </div>
+    <details class="drawer" id="excludedDrawer">
+      <summary id="excludedSummary">不可入排名的排除 / 失败 / 不支持候选明细</summary>
+      <div class="drawer-body">
+        <div class="table-wrap" id="excludedWrap"></div>
+      </div>
+    </details>
   </section>
 </main>
+
+<footer class="deck-footer" id="deckFooter">
+  <button class="nav-btn" id="prevSlideBtn">← 上一页</button>
+  <span class="deck-progress" id="deckProgress">1 / 4</span>
+  <button class="nav-btn next" id="nextSlideBtn">下一页 →</button>
+</footer>
 
 <!--__RENDERER_25D__-->
 <!--__DATA_BOOTSTRAP__-->
@@ -191,7 +279,66 @@ function clockStr(t) {
   return [h, m, s].map(n => String(n).padStart(2, '0')).join(':') + frac;
 }
 
-// Pure binary-search timeline evaluator (identical to viewer_25d.html -> deterministic seek == continuous play!)
+// Slide Deck Navigation Controller
+const slides = [...document.querySelectorAll('section.slide')];
+let currentSlideIdx = 0;
+let scrollMode = false;
+
+function renderDeckChrome() {
+  const tabs = $('deckTabs');
+  tabs.innerHTML = slides.map((s, i) =>
+    `<button class="deck-tab ${i === currentSlideIdx ? 'active' : ''}" data-idx="${i}"><span class="idx">0${i + 1}</span>${esc(s.dataset.title || '')}</button>`
+  ).join('');
+  tabs.querySelectorAll('.deck-tab').forEach(btn => {
+    btn.onclick = () => goSlide(Number(btn.dataset.idx));
+  });
+  const prev = $('prevSlideBtn'), next = $('nextSlideBtn');
+  prev.disabled = currentSlideIdx <= 0;
+  next.disabled = currentSlideIdx >= slides.length - 1;
+  prev.textContent = currentSlideIdx > 0 ? `← ${slides[currentSlideIdx - 1].dataset.title}` : '← 已是首页';
+  next.textContent = currentSlideIdx < slides.length - 1 ? `${slides[currentSlideIdx + 1].dataset.title} →` : '已是末页 →';
+  $('deckProgress').textContent = `${currentSlideIdx + 1} / ${slides.length} · ${slides[currentSlideIdx].dataset.title}`;
+}
+
+function goSlide(idx) {
+  if (idx < 0 || idx >= slides.length) return;
+  currentSlideIdx = idx;
+  slides.forEach((s, i) => s.classList.toggle('active', i === idx));
+  renderDeckChrome();
+  window.scrollTo({top: 0, behavior: 'instant'});
+  if (slides[idx].id === 'secReplay' && activeBundle) {
+    requestAnimationFrame(() => {
+      renderer.bgKey = null;
+      renderer.fit = renderer._computeFit(activeBundle.layout);
+      paint();
+    });
+  }
+}
+
+$('prevSlideBtn').onclick = () => goSlide(currentSlideIdx - 1);
+$('nextSlideBtn').onclick = () => goSlide(currentSlideIdx + 1);
+$('toggleLayoutMode').onclick = () => {
+  scrollMode = !scrollMode;
+  document.body.classList.toggle('scroll-mode', scrollMode);
+  document.body.classList.toggle('deck-mode', !scrollMode);
+  $('toggleLayoutMode').textContent = scrollMode ? 'PPT 翻页' : '全页滚动';
+  if (activeBundle) {
+    requestAnimationFrame(() => {
+      renderer.bgKey = null;
+      renderer.fit = renderer._computeFit(activeBundle.layout);
+      paint();
+    });
+  }
+};
+document.addEventListener('keydown', e => {
+  if (scrollMode) return;
+  const tag = (e.target && e.target.tagName || '').toLowerCase();
+  if (['input', 'textarea', 'select'].includes(tag)) return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); goSlide(currentSlideIdx + 1); }
+  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goSlide(currentSlideIdx - 1); }
+});
+
+// Pure binary-search timeline evaluator
 function upper(rows, t, get = x => x) {
   let a = 0, b = rows.length;
   while (a < b) { const m = (a + b) >> 1; if (get(rows[m]) <= t) a = m + 1; else b = m; }
@@ -419,7 +566,7 @@ function paint() {
     `<div><span>忙碌 AGV</span><b>${busyAgv} / ${(frame.agvs || []).length}</b></div>`;
 }
 
-function switchCandidate(candId) {
+function switchCandidate(candId, jumpToReplay = false) {
   const bundle = DATA.embedded_replays[candId];
   if (!bundle) return false;
   setPlaying(false);
@@ -432,7 +579,6 @@ function switchCandidate(candId) {
   $('seek').max = Math.max(1, Number(bundle.trace.replay_s || 1));
   $('seek').value = 0;
 
-  // Check layout difference vs baseline (never silently overlay differing layouts!)
   const baseBundle = DATA.embedded_replays[cmp.baseline_candidate_id];
   if (baseBundle && bundle.layout_digest !== baseBundle.layout_digest) {
     $('layoutDiffBanner').hidden = false;
@@ -440,7 +586,7 @@ function switchCandidate(candId) {
   } else {
     $('layoutDiffBanner').hidden = true;
   }
-  $('replayIdentity').textContent = `当前回放：${candId} · run_id=${bundle.run_id} · attempt_id=${bundle.attempt_id} · trace_digest=${bundle.trace_digest.slice(0, 16)} · layout=${bundle.layout_digest.slice(0, 12)}`;
+  $('replayIdentity').textContent = `当前回放：${candId} · run_id=${bundle.run_id} · attempt_id=${bundle.attempt_id} · trace_digest=${bundle.trace_digest.slice(0, 16)}`;
 
   renderer.bgKey = null;
   renderer.camera = {scale: 1.0, tx: 0, ty: 0};
@@ -448,6 +594,7 @@ function switchCandidate(candId) {
   paint();
   renderDrilldown(candId);
   renderTable();
+  if (jumpToReplay && !scrollMode) goSlide(2);
   return true;
 }
 
@@ -460,23 +607,42 @@ function seekTo(t) {
 }
 
 function renderOverview() {
-  $('pageTitle').textContent = `CAD2Sim 多方案离线对比 — ${DATA.project.name || DATA.project.id}`;
-  $('pageSub').textContent = `实验 ${cmp.experiment_id} · 冻结基线版本 ${cmp.base_revision} · 快照 ${cmp.snapshot_digest.slice(0, 16)} · 生成于 ${DATA.generated_at}`;
-  $('stopReasonBadge').textContent = `停止原因：${cmp.coverage?.stop_reason || '手动运行'}`;
+  $('pageTitle').textContent = `方案对比 · ${DATA.project.name || DATA.project.id}`;
+  $('pageSub').textContent = `实验 ${cmp.experiment_id} · 冻结基线 ${cmp.base_revision} · 生成于 ${DATA.generated_at}`;
+  $('stopReasonBadge').textContent = `停止：${cmp.coverage?.stop_reason || '手动运行'}`;
   if (cmp.stale) {
     $('staleBadge').hidden = false;
     $('staleBadge').className = 'badge b-bad';
-    $('staleBadge').textContent = '已过期（源工程已变动，禁直接采纳）';
+    $('staleBadge').textContent = '已过期（源工程已变动）';
   }
   const embedCount = Object.keys(DATA.embedded_replays || {}).length;
-  $('bundleMeta').textContent = `内嵌回放 ${embedCount} 套 · 体积预算 ${DATA.embed_budget_mb} MB · 实际嵌入 ${DATA.embedded_size_mb} MB`;
+  $('bundleMeta').textContent = `内嵌回放 ${embedCount} 套 · 实际嵌入 ${DATA.embedded_size_mb} MB`;
 
+  const rec = cmp.recommendations?.recommended;
+  if (rec && rec.available) {
+    const recRow = rowsById.get(rec.candidate_id);
+    const changes = (recRow?.changed_fields || []).join('，') || '沿用基准配置';
+    const deltaStr = Object.entries(rec.deltas_vs_baseline || {}).slice(0, 2).map(([m, d]) => {
+      const pct = d.pct_delta !== null && d.pct_delta !== undefined ? ` (${d.pct_delta > 0 ? '+' : ''}${d.pct_delta}%)` : '';
+      return `${m} ${fmtNum(d.candidate)}${pct}`;
+    }).join(' · ');
+    $('verdictTitle').textContent = `综合推荐：${rec.candidate_id}（${rec.layer} · ${rec.strategy}）— ${rec.business_feasible === 'pass' ? '业务达标' : '未完全达标'}`;
+    $('verdictSub').textContent = `相对基准调整：${changes}${deltaStr ? ' ｜ 关键指标：' + deltaStr : ''}`;
+    if (DATA.embedded_replays[rec.candidate_id]) {
+      $('verdictReplayBtn').hidden = false;
+      $('verdictReplayBtn').onclick = () => switchCandidate(rec.candidate_id, true);
+    }
+  } else {
+    $('verdictTitle').textContent = '本次实验未产生可推荐的达标候选方案';
+    $('verdictSub').textContent = rec?.reason || '请切换至「候选对比表」与「瓶颈与下钻」排查约束原因。';
+  }
+
+  // Strictly ≤5 hero KPIs per deodd-html-readability
   const cards = [
     ['基准策略', DATA.spec.baseline.strategy],
-    ['Layer A（固定资源）', `${cmp.layer_a_report.valid} 有效 / ${cmp.layer_a_report.total} 总计（达标 ${cmp.layer_a_report.feasible}）`],
-    ['Layer B（获准资源）', cmp.layer_b_report.authorized ? `${cmp.layer_b_report.valid} 有效 / ${cmp.layer_b_report.total} 总计（达标 ${cmp.layer_b_report.feasible}）` : '未授权（仅 A 层）'],
-    ['排除 / 失败 / 不支持', `${cmp.coverage.excluded_candidates} 项（不入排名）`],
-    ['已用预算（求解 / 候选）', `${cmp.coverage.budget_used.solves} / ${cmp.coverage.budget.max_solves} 求解 · ${cmp.coverage.budget_used.candidates_evaluated} / ${cmp.coverage.budget.max_candidates} 候选`],
+    ['Layer A（固定资源）', `${cmp.layer_a_report.valid} 有效 / 达标 ${cmp.layer_a_report.feasible}`],
+    ['Layer B（获准资源）', cmp.layer_b_report.authorized ? `${cmp.layer_b_report.valid} 有效 / 达标 ${cmp.layer_b_report.feasible}` : '未授权'],
+    ['排除 / 失败项', `${cmp.coverage.excluded_candidates} 项`],
     ['Pareto 非支配解', `${(cmp.pareto.feasible_pareto_ids?.length || cmp.pareto.all_valid_pareto_ids?.length || 0)} 项`],
   ];
   $('overviewGrid').innerHTML = cards.map(([l, v]) => `<div class="stat-box"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join('');
@@ -486,7 +652,7 @@ function renderOverview() {
   if (omitted.length) {
     $('omittedNote').hidden = false;
     $('omittedNote').innerHTML = `<b>未嵌入完整动画的候选（受体积预算限制，共 ${omitted.length} 项）：</b>` +
-      omitted.map(o => `<code>${esc(o.candidate_id)}</code>（可用 <code>deliver_candidate(experiment_id="${esc(cmp.experiment_id)}", candidate_id="${esc(o.candidate_id)}")</code> 导出至根目录）`).join('；');
+      omitted.map(o => `<code>${esc(o.candidate_id)}</code>`).join('、');
   }
 }
 
@@ -496,7 +662,7 @@ function renderRecommendations() {
     const r = cmp.recommendations?.[k];
     if (!r) return '';
     if (!r.available) {
-      return `<div class="rec-card unavail"><b>${esc(r.label)}</b><span class="badge b-warn">暂无 / 未知</span><div class="muted">${esc(r.reason)}</div></div>`;
+      return `<div class="rec-card unavail"><b>${esc(r.label)}</b><span class="badge b-warn" style="align-self:flex-start">暂无 / 未知</span><div class="muted">${esc(r.reason)}</div></div>`;
     }
     const deltaItems = Object.entries(r.deltas_vs_baseline || {}).slice(0, 3).map(([m, d]) => {
       const pct = d.pct_delta !== null && d.pct_delta !== undefined ? ` (${d.pct_delta > 0 ? '+' : ''}${d.pct_delta}%)` : '';
@@ -504,15 +670,15 @@ function renderRecommendations() {
     }).join(' · ');
     const canReplay = !!DATA.embedded_replays[r.candidate_id];
     return `<div class="rec-card ${k === 'recommended' ? 'primary' : ''}">
-      <div style="display:flex;justify-content:space-between;align-items:center">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
         <b>${esc(r.label)}</b>
         <span class="badge ${r.business_feasible === 'pass' ? 'b-ok' : 'b-warn'}">${r.business_feasible === 'pass' ? '业务达标' : '未完全达标'}</span>
       </div>
       <div><code>${esc(r.candidate_id)}</code> · ${esc(r.layer)} · ${esc(r.strategy)}</div>
       <div class="muted">${esc(r.scope_qualification || r.basis)}</div>
-      <div style="font-size:12px">${esc(deltaItems)}</div>
+      <div style="font-size:12.5px">${esc(deltaItems)}</div>
       ${(r.risks || []).length ? `<div class="muted" style="color:#b45309">风险：${esc(r.risks.join('；'))}</div>` : ''}
-      ${canReplay ? `<button onclick="switchCandidate('${esc(r.candidate_id)}')" style="align-self:flex-start;margin-top:4px">切换 2.5D 回放</button>` : `<div class="muted">按需导出回放</div>`}
+      ${canReplay ? `<button onclick="switchCandidate('${esc(r.candidate_id)}', true)" style="align-self:flex-start;margin-top:4px">切换 2.5D 回放 →</button>` : `<div class="muted">按需导出回放</div>`}
     </div>`;
   }).join('');
 }
@@ -539,7 +705,6 @@ function renderTable() {
   const objSpec = objectives.find(o => o.metric_id === sortM) || objectives[0];
   const effDir = sortDir === 'auto' ? (objSpec?.direction === 'max' ? 'desc' : 'asc') : sortDir;
 
-  // Strict sort: physically invalid / excluded / missing / null ALWAYS sort LAST (never disguised as 0!)
   list.sort((a, b) => {
     const aValid = a.physically_valid === 'pass' ? 0 : 1;
     const bValid = b.physically_valid === 'pass' ? 0 : 1;
@@ -570,12 +735,12 @@ function renderTable() {
     const noDiffBadge = r.no_decision_diff ? ' <span class="badge b-warn">无决策差异</span>' : '';
     const costV = r.metrics?.total_cost?.value;
     const energyV = r.metrics?.energy_kwh?.value;
-    const ceText = `${costV === null || costV === undefined ? '成本未知' : fmtNum(costV)} / ${energyV === null || energyV === undefined ? '能耗未知' : fmtNum(energyV)}`;
+    const ceText = `${costV === null || costV === undefined ? '未知' : fmtNum(costV)} / ${energyV === null || energyV === undefined ? '未知' : fmtNum(energyV)}`;
     const hasReplay = !!DATA.embedded_replays[r.candidate_id];
     const actionCell = isEx
       ? `<span class="muted">${esc(r.reason || r.rejection_reason || '未通过审查')}</span>`
       : (hasReplay
-          ? `<button onclick="switchCandidate('${esc(r.candidate_id)}')">${isSel ? '回放中' : '查看回放'}</button>`
+          ? `<button onclick="switchCandidate('${esc(r.candidate_id)}', true)">${isSel ? '回放中 →' : '查看回放 →'}</button>`
           : `<span class="muted">需独立导出</span>`);
     const objCells = objectives.map(o => {
       const val = r.metrics?.[o.metric_id]?.value;
@@ -606,7 +771,7 @@ function renderDrilldown(candId) {
   const candDiag = DATA.diagnoses?.[candId];
   const baseDiag = DATA.diagnoses?.[cmp.baseline_candidate_id];
   const row = rowsById.get(candId);
-  $('drillIdentity').textContent = `方案 ${candId} · run_id=${(row?.run_ids || []).join(', ') || '无'} · attempt_id=${(row?.attempt_ids || []).join(', ') || '无'}`;
+  $('drillIdentity').textContent = `当前诊断方案：${candId} · run_id=${(row?.run_ids || []).join(', ') || '无'}`;
 
   const cBatches = candDiag?.drilldown?.batches || candDiag?.drilldowns?.batches || [];
   const bBatches = baseDiag?.drilldown?.batches || baseDiag?.drilldowns?.batches || [];
@@ -630,6 +795,7 @@ function renderDrilldown(candId) {
     : '<div style="padding:10px" class="muted">该候选无显著瓶颈异常发现</div>';
 
   const ex = cmp.excluded_candidates || [];
+  $('excludedSummary').textContent = `不可入排名的排除 / 失败 / 不支持候选明细（共 ${ex.length} 项）`;
   $('excludedWrap').innerHTML = ex.length
     ? `<table><thead><tr><th>候选 ID</th><th>层级</th><th>策略</th><th>状态</th><th>排除原因</th></tr></thead><tbody>` +
       ex.map(e => `<tr class="excluded-row"><td><code>${esc(e.candidate_id)}</code></td><td>${esc(e.layer)}</td><td>${esc(e.strategy)}</td><td><span class="badge b-bad">${esc(e.status)}</span></td><td>${esc(e.reason)}</td></tr>`).join('') +
@@ -648,7 +814,7 @@ $('replaySelect').innerHTML = replayIds.map(cid => {
   const tag = cid === cmp.baseline_candidate_id ? ' [基准]' : (cid === cmp.recommendations?.recommended?.candidate_id ? ' [综合推荐]' : '');
   return `<option value="${esc(cid)}">${esc(cid)}${tag} (${esc(r?.strategy || '')})</option>`;
 }).join('');
-$('replaySelect').onchange = e => switchCandidate(e.target.value);
+$('replaySelect').onchange = e => switchCandidate(e.target.value, false);
 
 $('play').onclick = () => {
   if (!activeBundle) return;
@@ -702,16 +868,16 @@ function tick(now) {
   requestAnimationFrame(tick);
 }
 
+renderDeckChrome();
 renderOverview();
 renderRecommendations();
 if (replayIds.length) {
-  switchCandidate(replayIds[0]);
+  switchCandidate(replayIds[0], false);
 } else {
   renderTable();
 }
 requestAnimationFrame(tick);
 
-// Read-only debug/verification bridge for offline Playwright verification
 window.__COMPARE_DEBUG__ = {
   get activeCandId() { return activeCandId; },
   get runId() { return activeBundle?.run_id || null; },
@@ -724,6 +890,7 @@ window.__COMPARE_DEBUG__ = {
   sampleAt: t => activeSample ? activeSample(t) : null,
   switchCandidate,
   seekTo,
+  goSlide,
 };
 </script>
 </body>

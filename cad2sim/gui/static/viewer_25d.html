@@ -7,46 +7,93 @@
 <title>CAD2Sim · 离线仿真全结果报告</title>
 <style>
 *{box-sizing:border-box}
-:root{--bg:#eef3f7;--card:#ffffff;--ink:#182a3a;--muted:#5c6f82;--line:#d8e2ea;--green:#08776c;--soft:#e5f5f1;--accent:#1062cd;--amber:#b45309;--amber-bg:#fef3c7;--red:#b91c1c;--red-bg:#fee2e2}
+:root{
+  --bg:#eef3f7;--card:#ffffff;--ink:#102436;--muted:#5c6f82;--line:#d8e2ea;
+  --green:#08776c;--soft:#e5f5f1;--accent:#1062cd;--amber:#b45309;--amber-bg:#fef3c7;
+  --red:#b91c1c;--red-bg:#fee2e2;--shadow:0 8px 28px rgba(16,36,54,.07);
+}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
-header{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:0 2px 8px #0b243d0a}
-.brand{display:flex;align-items:center;gap:9px;font:700 18px "Segoe UI",sans-serif;letter-spacing:-.5px;white-space:nowrap}
-.meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.badge{display:inline-flex;align-items:center;gap:5px;color:var(--green);background:var(--soft);padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;white-space:nowrap}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif}
+
+/* Header & Deck Navigation */
+header{
+  position:sticky;top:0;z-index:30;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);
+  border-bottom:1px solid var(--line);padding:10px 20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  box-shadow:0 2px 10px rgba(11,36,61,.04);
+}
+.brand{display:flex;align-items:center;gap:9px;font:700 17px "Segoe UI",sans-serif;letter-spacing:-.4px;white-space:nowrap}
+.meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:5px;color:var(--green);background:var(--soft);padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
 .badge.neutral{color:var(--muted);background:#f1f5f9}
 .badge.warn{color:var(--amber);background:var(--amber-bg)}
 .badge.fail{color:var(--red);background:var(--red-bg)}
-.anchors{margin-left:auto;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.anchors a{text-decoration:none;color:var(--muted);font-size:13px;font-weight:600;padding:6px 11px;border-radius:7px;transition:.15s}
-.anchors a:hover{background:var(--soft);color:var(--green)}
-main{max-width:1680px;margin:0 auto;padding:16px 20px 44px;display:grid;gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 6px #09223e06;min-width:0}
-.pad{padding:18px 20px}
-.sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
-h1,h2,h3,p{margin:0}h2{font-size:16px}h3{font-size:14px;color:var(--ink)}
+
+.deck-tabs{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-left:auto}
+.deck-tab{
+  appearance:none;border:1px solid transparent;background:transparent;color:var(--muted);
+  font:600 12.5px/1.3 inherit;padding:6px 10px;border-radius:8px;cursor:pointer;transition:.15s;white-space:nowrap;
+}
+.deck-tab:hover{background:#f1f5f9;color:var(--ink)}
+.deck-tab.active{background:var(--green);color:#fff;box-shadow:0 2px 6px rgba(8,119,108,.25)}
+.deck-mode-btn{
+  border:1px solid var(--line);background:#fff;color:var(--muted);font:600 12px/1.3 inherit;
+  padding:6px 10px;border-radius:8px;cursor:pointer;white-space:nowrap;
+}
+.deck-mode-btn:hover{border-color:var(--green);color:var(--green);background:var(--soft)}
+
+/* Main Deck Container */
+main{max-width:1540px;margin:0 auto;padding:18px 22px 84px;display:grid;gap:18px}
+body.deck-mode main{min-height:calc(100vh - 118px);align-content:start}
+body.deck-mode .slide{display:none}
+body.deck-mode .slide.is-active{display:block;animation:slideFade .18s ease-out}
+@keyframes slideFade{from{opacity:.4;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);min-width:0}
+.pad{padding:24px 28px}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--green);text-transform:uppercase;margin-bottom:6px}
+.slide-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #ebf0f4}
+.slide-head h2{font-size:20px;font-weight:700;margin:0;letter-spacing:-.2px}
+.slide-q{color:var(--muted);font-size:13px;margin-top:3px}
+h1,h2,h3,p{margin:0}h3{font-size:14px;color:var(--ink)}
 .muted,small{color:var(--muted);font-size:12px}small{display:block}
-button,select,input{font:inherit;border:1px solid #cad6df;color:inherit;background:#fff;border-radius:7px;padding:7px 11px;min-width:0}
+
+button,select,input{font:inherit;border:1px solid #cad6df;color:inherit;background:#fff;border-radius:8px;padding:7px 12px;min-width:0}
 button{cursor:pointer;font-weight:600;white-space:nowrap;line-height:20px;font-size:13px;transition:.15s}
 button:hover{border-color:#6b9eaa;background:#f1f9f8}
-button:disabled{opacity:.45;pointer-events:none}
+button:disabled{opacity:.4;pointer-events:none}
 button.primary{background:var(--green);border-color:var(--green);color:#fff}
 button.primary:hover{background:#075f57}
 input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;border:0}
+
+/* Slide 1: Executive Summary */
+.hero-headline{font-size:26px;font-weight:800;line-height:1.32;color:var(--ink);letter-spacing:-.4px;margin-bottom:20px;max-width:1100px}
+.hero-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-bottom:22px}
+.hero-kpi{background:#f7fafc;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.hero-kpi.primary-metric{background:linear-gradient(135deg,#f0fbf8 0%,#ffffff 100%);border-color:#a7dfd4}
+.hero-kpi .lbl{font-size:12px;color:var(--muted);font-weight:600}
+.hero-kpi .val{font:800 28px/1.25 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin-top:6px;letter-spacing:-.6px;color:var(--ink)}
+.hero-kpi.primary-metric .val{color:var(--green)}
+.hero-kpi .sub{font-size:12px;color:var(--muted);margin-top:4px}
+.summary-split{display:grid;grid-template-columns:1.25fr 1fr;gap:18px;margin-bottom:18px}
+.summary-panel{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.summary-panel h3{margin-bottom:12px;font-size:14px}
+.alert-ok{background:var(--soft);border:1px solid #b5e4d9;color:var(--green);border-radius:10px;padding:12px 14px;font-size:13px;font-weight:600}
+.alert-warn{background:var(--amber-bg);border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:8px}
+.alert-fail{background:var(--red-bg);border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:8px}
+.summary-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #ebf0f4}
+
+/* Slide 2: 2.5D Stage */
 .scene{overflow:hidden}
 #dockLive:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:6px;padding:8px 14px;background:#eef5f8}
 #dockLive div{padding:6px;background:white;border-radius:6px;font-size:12px;min-width:0}
 #dockLive b{color:#0369a1;margin-right:4px}
 #dockLive progress{display:block;width:100%;height:6px;accent-color:#008778}
-#shipping h3{margin:16px 0 7px}
-#shipping p{line-height:1.8;color:var(--muted);font-size:13px;margin:10px 0}
-#shipping .table-wrap{max-height:360px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
 .stats>div{padding:11px 18px;border-right:1px solid var(--line)}
 .stats>div:last-child{border-right:0}
-.stats b{font:600 22px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
-.stage{position:relative;height:min(68vh,740px);min-height:420px;display:grid;place-items:center;overflow:hidden;background:radial-gradient(#cedae4 0.7px,transparent 0.8px) center / 18px 18px,#fafcfd}
-#simCanvas{width:min(100%,calc((min(68vh,740px) - 16px)*1.9512));max-height:100%;aspect-ratio:1600/820;touch-action:none}
+.stats b{font:700 22px/1.3 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.5px}
+.stage{position:relative;height:min(66vh,680px);min-height:400px;display:grid;place-items:center;overflow:hidden;background:radial-gradient(#cedae4 0.7px,transparent 0.8px) center / 18px 18px,#fafcfd}
+#simCanvas{width:min(100%,calc((min(66vh,680px) - 16px)*1.9512));max-height:100%;aspect-ratio:1600/820;touch-action:none}
 .zoom{position:absolute;top:12px;right:12px;display:flex;gap:6px;z-index:2}
 .zoom button{width:34px;padding:6px}#planView{width:auto;padding-inline:12px}
 #geometryStatus{position:absolute;top:12px;left:12px;max-width:58%;background:#ffffffed;padding:6px 10px;border-radius:6px;font-size:12px;border:1px solid var(--line);z-index:2}
@@ -57,16 +104,18 @@ input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;bord
 #play{height:36px;width:42px;padding:4px;font-size:16px}
 #time{font:13px Consolas,monospace;white-space:nowrap}
 #speed{padding:6px 8px}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px}
-.kpi-box{background:#f7fafc;border:1px solid var(--line);border-radius:9px;padding:12px 14px}
+
+/* Grids, Bars, Tables & Drawers */
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
+.kpi-box{background:#f7fafc;border:1px solid var(--line);border-radius:10px;padding:13px 15px}
 .kpi-box .lbl{font-size:12px;color:var(--muted)}
-.kpi-box .val{font:700 20px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi-box .val{font:700 21px/1.35 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin-top:3px}
 .util-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px}
-.util-item{background:#f8fafc;border:1px solid var(--line);border-radius:9px;padding:11px 14px}
-.util-head{display:flex;justify-content:space-between;font-size:13px;font-weight:600;margin-bottom:6px}
+.util-item{background:#ffffff;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.util-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;margin-bottom:7px;gap:8px}
 .bar-track{height:9px;background:#e2e8f0;border-radius:999px;overflow:hidden}
 .bar-fill{height:100%;border-radius:999px;background:var(--green)}
-.two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px}
+.two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:18px}
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;font-variant-numeric:tabular-nums}
 th,td{padding:8px 10px;border-bottom:1px solid #e7edf1;vertical-align:top}
@@ -75,44 +124,121 @@ td{overflow-wrap:anywhere}
 .kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px}
 .kv-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:13px}
 .warn-list{display:grid;gap:6px;margin-top:10px}
-.warn-item{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:7px;padding:7px 11px;font-size:12px}
+.warn-item{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12.5px}
 .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .toolbar input{min-width:220px;padding:6px 10px;font-size:13px}
 .group{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .empty{color:var(--muted);font-size:13px;padding:8px 0}
-[hidden]{display:none!important}
-@media(max-width:900px){
-  header{padding:8px 12px}
-  main{padding:10px 12px 32px}
-  .stats{grid-template-columns:repeat(2,1fr)}
-  .stage{height:58vh;min-height:320px}
-  .two-col{grid-template-columns:1fr}
+
+/* Progressive Disclosure Drawers */
+details.drawer{border:1px solid var(--line);border-radius:10px;background:#fbfdff;margin-top:12px;overflow:hidden}
+details.drawer>summary{
+  list-style:none;cursor:pointer;padding:11px 15px;font-weight:600;font-size:13.5px;color:var(--ink);
+  display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f7fafc;user-select:none;
 }
+details.drawer>summary::-webkit-details-marker{display:none}
+details.drawer>summary::after{content:"展开 ▾";font-size:12px;color:var(--muted);font-weight:500}
+details.drawer[open]>summary{border-bottom:1px solid var(--line)}
+details.drawer[open]>summary::after{content:"收起 ▴"}
+.drawer-body{padding:14px 16px}
+.drawer-body .table-wrap{max-height:380px}
+.drawer-note{color:var(--muted);font-size:13px;line-height:1.75}
+
+/* Bottom Story-Flow Footer */
+.deck-footer{
+  position:fixed;left:0;right:0;bottom:0;z-index:25;background:rgba(255,255,255,.96);backdrop-filter:blur(8px);
+  border-top:1px solid var(--line);padding:10px 22px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+body:not(.deck-mode) .deck-footer{display:none}
+.deck-progress{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:center}
+
+[hidden]{display:none!important}
+@media(max-width:960px){
+  header{padding:8px 12px}
+  main{padding:12px 12px 84px}
+  .pad{padding:16px}
+  .hero-headline{font-size:20px}
+  .summary-split,.two-col{grid-template-columns:1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .stage{height:56vh;min-height:320px}
+}
+@media print{
+  header,.deck-footer,.zoom,.actions{display:none!important}
+  body.deck-mode .slide{display:block!important;page-break-after:always}
+}
+/* Unified CAD2Sim Light UI — Full-Page Scroll + Rounded Section Box Contract */
+:root{
+  --bg-canvas:#f4f6fa;--bg:#f4f6fa;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
+  --green:#059669;--soft:#ecfdf5;--accent:#2563eb;--amber:#d97706;--amber-bg:#fffbeb;
+  --red:#dc2626;--red-bg:#fef2f2;--shadow:0 2px 10px rgba(15,23,42,.045);
+}
+body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:#334155}
+header{background:rgba(255,255,255,.96);backdrop-filter:blur(10px);padding:10px 22px;box-shadow:none;border-bottom:1px solid var(--line)}
+.brand{font-size:15px;color:var(--ink)}
+.deck-tab{border:1px solid var(--line);background:#fff;color:#475569;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:500}
+.deck-tab:hover{border-color:#bfdbfe;color:var(--accent);background:#eff6ff}
+.deck-tab.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600;box-shadow:0 2px 6px rgba(37,99,235,.2)}
+#deckModeBtn,.deck-mode-btn,#deckFooter,.deck-footer{display:none!important}
+main{max-width:1380px;margin:0 auto;padding:20px 22px 48px;display:flex;flex-direction:column;gap:20px}
+main > section.slide{display:block!important;background:#ffffff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);scroll-margin-top:68px}
+main > section.slide[hidden]{display:none!important}
+main > section.slide.pad{padding:24px 26px}
+main > section.slide.scene{overflow:hidden}
+.kicker{font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.04em}
+.slide-head{padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.slide-head h2{font-size:18px;font-weight:700;color:var(--ink)}
+.slide-q{font-size:13px;color:var(--muted)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:#1d4ed8}
+input[type=range]{accent-color:var(--accent)}
+#slide-summary .hero-banner-wrap{background:linear-gradient(135deg,#f8fbff 0%,#eff6ff 100%);border:1px solid #bfdbfe;border-left:4px solid var(--accent);border-radius:12px;padding:18px 22px;margin-bottom:18px;display:flex;flex-direction:column;gap:6px}
+#slide-summary .hero-banner-wrap .kicker{color:var(--accent);margin-bottom:0}
+#slide-summary .hero-banner-wrap .hero-headline{color:var(--ink);font-size:21px;line-height:1.38;margin-bottom:0;font-weight:750}
+.hero-kpi{background:#f8fafc;border:1px solid var(--line);border-top:3px solid #cbd5e1;border-radius:12px;padding:14px 16px}
+.hero-kpi.primary-metric{background:#f8fbff;border-color:#bfdbfe;border-top:3px solid var(--accent)}
+.hero-kpi.primary-metric .val{color:var(--accent)}
 </style>
 </head>
 <body>
 <header>
   <div class="brand">
-    <svg width="28" height="30" viewBox="0 0 32 34" fill="none"><path d="M16 2 30 10 16 18 2 10Z" fill="#11a598"/><path d="M2 13 14.5 20v12L2 25Z" fill="#09766e"/><path d="M30 13 17.5 20v12L30 25Z" fill="#123c54"/></svg>
+    <svg width="26" height="28" viewBox="0 0 32 34" fill="none"><path d="M16 2 30 10 16 18 2 10Z" fill="#11a598"/><path d="M2 13 14.5 20v12L2 25Z" fill="#09766e"/><path d="M30 13 17.5 20v12L30 25Z" fill="#123c54"/></svg>
     <span id="projectTitle">CAD2Sim</span>
   </div>
   <div class="meta">
     <span class="badge" id="modeLabel">仿真回放</span>
     <span class="badge neutral" id="runMeta">离线单文件</span>
   </div>
-  <nav class="anchors">
-    <a href="#sec-stage">回放与核图</a>
-    <a href="#shipping" id="shipLink" hidden>出库与装车</a>
-    <a href="#sec-kpi">KPI与利用率</a>
-    <a href="#sec-audit">审查与核验</a>
-    <a href="#sec-routes">路径与容量</a>
-    <a href="#sec-orders">订单明细</a>
-    <a href="#sec-params">参数与依据</a>
-  </nav>
+  <nav class="deck-tabs" id="deckTabs" aria-label="报告页序导航"></nav>
+  <button class="deck-mode-btn" id="deckModeBtn" type="button" title="在 PPT 翻页模式与全页长卷模式间切换">全页滚动</button>
 </header>
 
 <main>
-  <section id="sec-stage" class="card scene">
+  <!-- Slide 1: Executive Summary -->
+  <section id="slide-summary" class="slide card pad" data-slide-title="结论总览">
+    <div class="hero-banner-wrap">
+      <div class="kicker">01 · 方案结论总览</div>
+      <h1 class="hero-headline" id="summaryHeadline">正在加载仿真结论…</h1>
+    </div>
+    <div class="hero-kpis" id="summaryKpis"></div>
+    <div class="summary-split">
+      <div class="summary-panel">
+        <h3>关键设备 / 车队负荷</h3>
+        <div id="summaryUtils"></div>
+      </div>
+      <div class="summary-panel">
+        <h3>核验结论与关注提示</h3>
+        <div id="summaryAlerts"></div>
+      </div>
+    </div>
+    <div class="summary-cta">
+      <span class="muted" id="summaryBasis"></span>
+      <button class="primary" id="startPlaybackBtn" data-target="#sec-stage" type="button">进入 2.5D 动画回放 →</button>
+    </div>
+  </section>
+
+  <!-- Slide 2: 2.5D Playback & Plan View -->
+  <section id="sec-stage" class="slide card scene" data-slide-title="回放与核图">
     <div class="stats" id="stats"></div>
     <div class="stage">
       <canvas id="simCanvas"></canvas>
@@ -147,41 +273,77 @@ td{overflow-wrap:anywhere}
     </div>
   </section>
 
-  <section class="card pad" id="shipping" hidden><div class="sec-head"><h2>全厂出库与装车</h2><small>按车次锁定装车线 · 栈板车除外</small></div><div id="shippingBody"></div></section>
-  <section id="sec-kpi" class="card pad">
-    <div class="sec-head">
-      <h2>KPI 总览与设备利用率</h2>
-      <span class="muted" id="basisLine"></span>
+  <!-- Slide 3 (Conditional): Shipping & Truck Loading -->
+  <section id="shipping" class="slide card pad" data-slide-title="出库与装车" hidden>
+    <div class="slide-head">
+      <div>
+        <div class="kicker">专项分析 · 整车装运</div>
+        <h2>全厂出库与装车</h2>
+        <div class="slide-q">回答：整车装运能否按期交接？三组专职车队与各装车线谁是瓶颈？</div>
+      </div>
+      <small>按车次锁定装车线 · 栈板车除外</small>
+    </div>
+    <div id="shippingBody"></div>
+  </section>
+
+  <!-- Slide 4: KPI & Equipment Utilization -->
+  <section id="sec-kpi" class="slide card pad" data-slide-title="KPI与利用率">
+    <div class="slide-head">
+      <div>
+        <div class="kicker">产能与负荷</div>
+        <h2>KPI 总览与设备利用率</h2>
+        <div class="slide-q" id="basisLine"></div>
+      </div>
     </div>
     <div class="kpi-grid" id="kpiCards"></div>
     <div class="util-grid" id="utilBars"></div>
     <div id="batchWrap"></div>
-    <div id="compareWrap" style="margin-top:14px"></div>
+    <div id="compareWrap"></div>
   </section>
 
-  <section id="sec-audit" class="card pad">
-    <div class="sec-head">
-      <h2>独立质量审查、几何核验与需求台账</h2>
+  <!-- Slide 5: Independent Audit, Geometry Check & Ledger -->
+  <section id="sec-audit" class="slide card pad" data-slide-title="审查与核验">
+    <div class="slide-head">
+      <div>
+        <div class="kicker">可信度与证据</div>
+        <h2>独立质量审查、几何核验与需求台账</h2>
+        <div class="slide-q">回答：本次仿真是否通过独立守恒与业务核验？是否存在未决问题？</div>
+      </div>
       <span class="badge" id="auditSummaryBadge"></span>
     </div>
-    <div class="two-col">
-      <div>
-        <h3 style="margin-bottom:8px">运行审计与几何核验</h3>
-        <div id="auditTable"></div>
-        <div id="geometryDetail" style="margin-top:12px"></div>
+    <div id="auditHighlight"></div>
+    <!--__VERIFICATION_SHEET__-->
+    <details class="drawer" id="drawerAuditDetail">
+      <summary><span id="auditDrawerLabel">运行审计与几何核验明细</span></summary>
+      <div class="drawer-body two-col">
+        <div>
+          <h3 style="margin-bottom:8px">运行审计</h3>
+          <div class="table-wrap" id="auditTable"></div>
+        </div>
+        <div>
+          <h3 style="margin-bottom:8px">几何核验详情</h3>
+          <div id="geometryDetail"></div>
+        </div>
       </div>
-      <div>
-        <h3 style="margin-bottom:8px">业务需求台账与待答问题</h3>
+    </details>
+    <details class="drawer" id="drawerLedgerDetail">
+      <summary><span id="ledgerDrawerLabel">业务需求台账与待答问题</span></summary>
+      <div class="drawer-body">
         <div id="businessChecks"></div>
-        <div id="ledgerTable" style="margin-top:10px"></div>
-        <div id="questionTable" style="margin-top:10px"></div>
+        <div id="ledgerTable" style="margin-top:12px"></div>
+        <div id="questionTable" style="margin-top:12px"></div>
       </div>
-    </div>
+    </details>
   </section>
 
-  <section id="sec-routes" class="card pad">
-    <div class="sec-head">
-      <h2>工艺路径、工序配置与输送段容量</h2>
+  <!-- Slide 6: Routes & Conveyor Capacities -->
+  <section id="sec-routes" class="slide card pad" data-slide-title="路径与容量">
+    <div class="slide-head">
+      <div>
+        <div class="kicker">拓扑与能力</div>
+        <h2>工艺路径、工序配置与输送段容量</h2>
+        <div class="slide-q">回答：各 SKU 走哪条路径？各输送段长度与容量是否匹配？</div>
+      </div>
     </div>
     <div class="two-col">
       <div>
@@ -195,9 +357,13 @@ td{overflow-wrap:anywhere}
     </div>
   </section>
 
-  <section id="sec-orders" class="card pad">
-    <div class="sec-head">
-      <h2>订单执行明细 <span class="muted" id="orderCount"></span></h2>
+  <!-- Slide 7: Order Execution Details -->
+  <section id="sec-orders" class="slide card pad" data-slide-title="订单明细">
+    <div class="slide-head">
+      <div>
+        <div class="kicker">数据附录 · 逐单追溯</div>
+        <h2>订单执行明细 <span class="muted" id="orderCount"></span></h2>
+      </div>
       <div class="toolbar">
         <input id="orderSearch" type="search" placeholder="按订单号或 SKU 过滤…">
         <button id="orderToggle" hidden>展开全部</button>
@@ -206,25 +372,34 @@ td{overflow-wrap:anywhere}
     <div class="table-wrap" id="ordersTable"></div>
   </section>
 
-  <section id="sec-params" class="card pad">
-    <div class="sec-head">
-      <h2>生效参数、源资料清单与假设说明</h2>
-    </div>
-    <div class="two-col">
+  <!-- Slide 8: Effective Params, Sources & Assumptions -->
+  <section id="sec-params" class="slide card pad" data-slide-title="参数与依据">
+    <div class="slide-head">
       <div>
-        <h3 style="margin-bottom:8px">生效仿真参数</h3>
-        <div class="kv-grid" id="paramsGrid"></div>
-        <p class="muted" style="margin-top:12px" id="scopeNote"></p>
-        <div class="warn-list" id="warnList"></div>
+        <div class="kicker">数据附录 · 复现依据</div>
+        <h2>生效参数、源资料清单与假设说明</h2>
+        <div class="slide-q">回答：本次仿真生效的核心参数、资料版本与人工假设是什么？</div>
       </div>
-      <div>
-        <h3 style="margin-bottom:8px">已登记源资料与假设依据</h3>
+    </div>
+    <h3 style="margin-bottom:10px">生效仿真参数</h3>
+    <div class="kv-grid" id="paramsGrid"></div>
+    <p class="muted" style="margin-top:12px" id="scopeNote"></p>
+    <div class="warn-list" id="warnList"></div>
+    <details class="drawer">
+      <summary><span id="sourcesDrawerLabel">已登记源资料与假设依据</span></summary>
+      <div class="drawer-body">
         <div class="table-wrap" id="sourcesTable"></div>
-        <div class="table-wrap" id="assumptionsTable" style="margin-top:12px"></div>
+        <div class="table-wrap" id="assumptionsTable" style="margin-top:14px"></div>
       </div>
-    </div>
+    </details>
   </section>
 </main>
+
+<footer class="deck-footer" id="deckFooter">
+  <button id="prevSlideBtn" type="button">← 上一页</button>
+  <div class="deck-progress" id="deckProgress">1 / 1 · 支持 ← / → 键翻页</div>
+  <button class="primary" id="nextSlideBtn" type="button">下一页 →</button>
+</footer>
 
 <!--__RENDERER_25D__-->
 <!--__DATA_BOOTSTRAP__-->
@@ -398,9 +573,14 @@ function timeline({trace:q,layout:l,params}) {
 const $=id=>document.getElementById(id)
 const esc=s=>String(s??'').replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const num=n=>(n||0).toLocaleString('zh-CN')
-const percent=n=>(100*(n||0)).toFixed(1)+'%'
 const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<div class="empty">无记录</div>'
 const kv=rows=>rows.map(([k,v])=>'<div class="kv-row"><span class="muted">'+esc(k)+'</span><b>'+esc(v)+'</b></div>').join('')
+const utilBar=(name,ratio)=>{
+  const pct=Math.max(0,Math.min(100,+((ratio||0)*100).toFixed(1)))
+  const color=pct>90?'var(--red)':pct>85?'var(--amber)':'var(--green)'
+  const tag=pct>85?' <span class="badge warn">高负荷</span>':''
+  return '<div class="util-item"><div class="util-head"><span>'+esc(name)+tag+'</span><span>'+pct.toFixed(1)+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:'+color+'"></div></div></div>'
+}
 function clock(t){
   return [Math.floor(t/3600),Math.floor(t/60)%60,Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':')+(t<120&&t%1?'.'+Math.floor(t*10)%10:'')
 }
@@ -423,6 +603,7 @@ const fieldList=[
 ]
 
 let state,playing=false,cursor=0,sample=null,last=0,allOrders=[],orderExpanded=false
+let activeSlideIndex=0,deckMode=false
 
 const renderer=new GenericPlantRenderer($('simCanvas'),item=>{
   $('info').innerHTML='<div class="group"><b>'+esc(item.title)+'</b><button id="closeInfo">×</button></div>'+kv(item.kv)
@@ -436,15 +617,79 @@ function setPlaying(v){
   $('play').textContent=v?'Ⅱ':'▶'
 }
 
+/* ---- PPT Story-Flow Deck Controller ---- */
+function visibleSlides(){
+  return [...document.querySelectorAll('main > section.slide')].filter(s=>!s.hidden)
+}
+function buildDeckTabs(){
+  const slides=visibleSlides()
+  $('deckTabs').innerHTML=slides.map((s,idx)=>{
+    const title=s.dataset.slideTitle||s.id
+    return '<button class="deck-tab'+(idx===activeSlideIndex?' active':'')+'" type="button" data-idx="'+idx+'">'+String(idx+1).padStart(2,'0')+' '+esc(title)+'</button>'
+  }).join('')
+  $('deckTabs').querySelectorAll('.deck-tab').forEach(btn=>{
+    btn.onclick=()=>goSlide(Number(btn.dataset.idx))
+  })
+}
+function goSlide(idx){
+  const slides=visibleSlides()
+  if(!slides.length)return
+  activeSlideIndex=Math.max(0,Math.min(slides.length-1,idx))
+  slides.forEach((s,i)=>s.classList.toggle('is-active',i===activeSlideIndex))
+  buildDeckTabs()
+  const cur=slides[activeSlideIndex], prev=slides[activeSlideIndex-1], next=slides[activeSlideIndex+1]
+  $('prevSlideBtn').disabled=!prev
+  $('prevSlideBtn').textContent=prev?'← '+(prev.dataset.slideTitle||'上一页'):'← 已是首页'
+  $('nextSlideBtn').disabled=!next
+  $('nextSlideBtn').textContent=next?(next.dataset.slideTitle||'下一页')+' →':'已是末页'
+  $('deckProgress').textContent='第 '+(activeSlideIndex+1)+' / '+slides.length+' 页 · '+(cur.dataset.slideTitle||'')+' · 支持 ← / → 键翻页'
+  if(!deckMode){
+    cur.scrollIntoView({behavior:'smooth',block:'start'})
+  }else{
+    window.scrollTo({top:0,behavior:'instant'})
+  }
+  if(cur.id==='sec-stage'&&state){
+    renderer.fit=renderer._computeFit(state.layout)
+    renderer.bgKey=null
+    paint()
+  }
+}
+function setDeckMode(enabled){
+  deckMode=enabled
+  document.body.classList.toggle('deck-mode',deckMode)
+  $('deckModeBtn').textContent=deckMode?'全页滚动':'PPT 翻页'
+  if(deckMode){
+    goSlide(activeSlideIndex)
+  }else if(state){
+    renderer.fit=renderer._computeFit(state.layout)
+    renderer.bgKey=null
+    paint()
+  }
+}
+$('deckModeBtn').onclick=()=>setDeckMode(!deckMode)
+$('prevSlideBtn').onclick=()=>goSlide(activeSlideIndex-1)
+$('nextSlideBtn').onclick=()=>goSlide(activeSlideIndex+1)
+$('startPlaybackBtn').onclick=()=>{
+  const idx=visibleSlides().findIndex(s=>s.id==='sec-stage')
+  if(idx>=0){goSlide(idx);setPlaying(true)}
+}
+document.addEventListener('keydown',e=>{
+  if(!deckMode)return
+  const tag=document.activeElement?.tagName
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return
+  if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();goSlide(activeSlideIndex+1)}
+  else if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();goSlide(activeSlideIndex-1)}
+})
+
+/* ---- Shipping Slide (De-cluttered: <=5 Hero KPIs + Fleet/Lane Visual + Drawers) ---- */
 let shipments=[]
 function setupShipping(q){
   const s=q.dispatch?.shipping
   if(!s)return
   $('shipping').hidden=false
-  $('shipLink').hidden=false
   $('dockLive').hidden=false
-  $('sec-kpi').querySelector('h2').textContent='配零作业与全车队利用率'
-  $('sec-orders').querySelector('h2').firstChild.textContent='配零订单明细 '
+  $('sec-kpi').querySelector('h2').textContent='KPI 总览与设备利用率'
+  $('sec-orders').querySelector('h2').firstChild.textContent='订单执行明细 '
   $('stats').querySelectorAll('small').forEach((el,i)=>el.textContent=['配零交接 / 箱','整板直发 / 箱','整车完成 / 辆','忙碌 AGV'][i])
   document.querySelector('.legend span:last-child').textContent='中转送装'
   const names={pick:'配零区',loading:'配零送装',direct:'整板直发'}
@@ -460,28 +705,47 @@ function setupShipping(q){
   shipments.direct=direct.map(j=>[j.end,sum+=j.boxes])
   shipments.ends=s.trucks.map(r=>r.end).sort((a,b)=>a-b)
   $('dockLive').innerHTML=shipments.map((_,i)=>'<div><b>L'+(i+1)+'</b><span></span><small></small><progress max="1" value="0"></progress></div>').join('')
-  const grid=items=>'<div class="kpi-grid">'+items.map(([k,v])=>'<div class="kpi-box"><div class="lbl">'+esc(k)+'</div><div class="val">'+esc(v)+'</div></div>').join('')+'</div>'
-  const tbl=(title,cols,rows)=>'<h3>'+title+'</h3><div class="table-wrap">'+table(cols,rows)+'</div>'
   const rate=x=>Number(x).toFixed(2)
   const closed=s.trucks.filter(r=>r.end<=q.shift_s).reduce((a,r)=>a+r.target,0)
-  $('shippingBody').innerHTML=grid([
-    ['纳入出货 / 箱',num(s.boxes)],['班内交接 / 箱',num(s.in_shift)],['班内整车装齐 / 箱',num(closed)],['班内整车完成',s.trucks_in_shift+' / '+s.trucks.length],
-    ['末车交接时刻',clock(s.completed_s)],['整板直发 / 箱',num(s.direct_boxes)],['配零 / 箱',num(s.boxes-s.direct_boxes)]])+
-    '<p>原始 '+num(state.params.demand.total_boxes)+' 箱，排除栈板车 '+num(s.excluded)+' 箱。班内交接含未装齐车辆上的 '+num(s.in_shift-closed)+' 箱。按整车分批，订单放行时占线，同车两路货物共用一条装车线，全部交接后换车。北侧装车区为业务扩展。以 AGV 卸货结束计交接，未计额外装车、换车、立库内部取货和道路避碰。</p>'+
-    tbl('专职车队 · 不跨组调车',['范围','台数','全程趟数','班内利用率','全程利用率'],Object.entries(s.fleets).map(([key,f])=>[names[key],f.count,f.trips,rate(100*f.utilization)+'%',rate(100*f.total_utilization)+'%']))+
-    tbl('设备最低平均能力 · 托 / 小时',['作业点','全程托数','按班长','按最紧批次窗口','最紧批次秒 / 托'],[
-      ['立库整板出库',s.outbound_pallets,rate(s.outbound_pph),rate(s.peak_outbound_pph),rate(3600/s.peak_outbound_pph)],
-      ['装车全线',s.loaded_pallets,rate(s.loading_pph),rate(s.peak_loading_pph),rate(3600/s.peak_loading_pph)],
-      ['单线均分', '—',rate(s.loading_pph/n),rate(s.peak_loading_pph/n),rate(3600*n/s.peak_loading_pph)],
-      ['实际分单最忙单线','—','—',rate(s.peak_lane_pph),rate(3600/s.peak_lane_pph)]])+
-    '<p>出库含配零原料 '+s.raw_pallets+' 托和直发 '+s.direct_pallets+' 托。以上为按本次任务量倒推的平均下限，未保证批次达标。</p>'+
-    tbl('装车线负荷 · 全程',['装车线','车次','直发箱','配零箱','总托数','班内占线率'],shipments.map((lines,i)=>[
-      'L'+(i+1),lines.length,num(lines.reduce((a,r)=>a+r.direct,0)),num(lines.reduce((a,r)=>a+r.pick,0)),q.dispatch.loading_dock_pallets[i],
-      rate(100*lines.reduce((a,r)=>a+Math.max(0,Math.min(r.end,q.shift_s)-r.start),0)/q.shift_s)+'%']))+
-    '<p>配零原料直供 '+num(q.dispatch.agv_trips.supply)+' 托，预拉 '+num(q.dispatch.agv_trips.prefetch)+' 托，余料回缓存 '+num(q.dispatch.return_to_dispatch_pallets)+' 次。缓存峰值 '+q.dispatch.peak_dispatch_buffer_pallets+' 托。后续有缺口时优先留存，因满位回库 '+num(q.dispatch.dispatch_overflow)+' 次。中转送装 '+num(q.dispatch.wip_to_loading_moves)+' 托。</p>'+
-    tbl('批次负荷',['批次','车次','出货箱数','立库出库托数','装车托数','目标小时','实际用时'],q.dispatch.batches.map(b=>[b.batch,b.vehicles,num(b.total_boxes),b.outbound_pallets,b.loaded_pallets,b.window_hours,clock(b.elapsed_seconds)]))+
-    tbl('逐车交接 · 含纯整板车辆',['批次','排车号','装车线','直发箱','配零箱','总托数','占线开始','交接完成','占线时长'],s.trucks.map(r=>[r.batch,r.order_id,'L'+(r.lane+1),r.direct,r.pick,r.pallets,clock(r.start),clock(r.end),clock(r.end-r.start)]))
+  const drawer=(title,bodyHtml)=>'<details class="drawer"><summary><span>'+esc(title)+'</span></summary><div class="drawer-body">'+bodyHtml+'</div></details>'
+
+  // <= 5 Hero KPI cards
+  const heroCards=[
+    ['班内整车完成',s.trucks_in_shift+' / '+s.trucks.length+' 辆','班内装齐 '+num(closed)+' 箱',true],
+    ['纳入出货总量',num(s.boxes)+' 箱','直发 '+num(s.direct_boxes)+' · 配零 '+num(s.boxes-s.direct_boxes),false],
+    ['班内累计交接',num(s.in_shift)+' 箱','含未装齐车 '+num(s.in_shift-closed)+' 箱',false],
+    ['末车交接时刻',clock(s.completed_s),'排除栈板车 '+num(s.excluded)+' 箱',false]
+  ]
+  const heroHtml='<div class="hero-kpis">'+heroCards.map(([l,v,sub,prim])=>
+    '<div class="hero-kpi'+(prim?' primary-metric':'')+'"><div class="lbl">'+esc(l)+'</div><div class="val">'+esc(v)+'</div><div class="sub">'+esc(sub)+'</div></div>'
+  ).join('')+'</div>'
+
+  // Primary Visual: Fleet Utilization + Loading Lanes side-by-side
+  const fleetBars=Object.entries(s.fleets).map(([key,f])=>utilBar((names[key]||key)+'（'+f.count+' 台 · '+f.trips+' 趟）',f.utilization)).join('')
+  const laneTable=table(['装车线','车次','直发箱','配零箱','总托数','班内占线率'],shipments.map((lines,i)=>[
+    'L'+(i+1),lines.length,num(lines.reduce((a,r)=>a+r.direct,0)),num(lines.reduce((a,r)=>a+r.pick,0)),q.dispatch.loading_dock_pallets[i],
+    rate(100*lines.reduce((a,r)=>a+Math.max(0,Math.min(r.end,q.shift_s)-r.start),0)/q.shift_s)+'%'
+  ]))
+  const primaryHtml='<div class="two-col"><div><h3 style="margin-bottom:10px">专职车队班内利用率（不跨组调车）</h3><div style="display:grid;gap:10px">'+fleetBars+'</div></div><div><h3 style="margin-bottom:10px">各装车线全程负荷</h3><div class="table-wrap">'+laneTable+'</div></div></div>'
+
+  // Drawers for secondary tables & calculation basis
+  const basisNote='<p class="drawer-note">原始 '+num(state.params.demand.total_boxes)+' 箱，排除栈板车 '+num(s.excluded)+' 箱。按整车分批，同车两路货物共用一条装车线，全部交接后换车。配零原料直供 '+num(q.dispatch.agv_trips.supply)+' 托，预拉 '+num(q.dispatch.agv_trips.prefetch)+' 托，余料回缓存 '+num(q.dispatch.return_to_dispatch_pallets)+' 次（峰值 '+q.dispatch.peak_dispatch_buffer_pallets+' 托，满位回库 '+num(q.dispatch.dispatch_overflow)+' 次），中转送装 '+num(q.dispatch.wip_to_loading_moves)+' 托。以 AGV 卸货结束计交接，未计额外车内装载、换车及道路避碰。</p>'
+  const capTable=table(['作业点','全程托数','按班长(托/h)','最紧批次(托/h)','最紧批次(秒/托)'],[
+    ['立库整板出库',s.outbound_pallets,rate(s.outbound_pph),rate(s.peak_outbound_pph),rate(3600/s.peak_outbound_pph)],
+    ['装车全线',s.loaded_pallets,rate(s.loading_pph),rate(s.peak_loading_pph),rate(3600/s.peak_loading_pph)],
+    ['单线均分','—',rate(s.loading_pph/n),rate(s.peak_loading_pph/n),rate(3600*n/s.peak_loading_pph)],
+    ['实际最忙单线','—','—',rate(s.peak_lane_pph),rate(3600/s.peak_lane_pph)]
+  ])
+  const batchTable=table(['批次','车次','出货箱数','立库出库托数','装车托数','目标小时','实际用时'],q.dispatch.batches.map(b=>[b.batch,b.vehicles,num(b.total_boxes),b.outbound_pallets,b.loaded_pallets,b.window_hours,clock(b.elapsed_seconds)]))
+  const truckTable=table(['批次','排车号','装车线','直发箱','配零箱','总托数','占线开始','交接完成','占线时长'],s.trucks.map(r=>[r.batch,r.order_id,'L'+(r.lane+1),r.direct,r.pick,r.pallets,clock(r.start),clock(r.end),clock(r.end-r.start)]))
+
+  $('shippingBody').innerHTML=heroHtml+primaryHtml+
+    drawer('查看装车口径与缓存统计说明',basisNote)+
+    drawer('设备最低平均能力（托 / 小时）','<div class="table-wrap">'+capTable+'</div><p class="drawer-note" style="margin-top:8px">出库含配零原料 '+s.raw_pallets+' 托和直发 '+s.direct_pallets+' 托，为按任务量倒推的平均下限。</p>')+
+    drawer('批次负荷明细（'+q.dispatch.batches.length+' 个批次）','<div class="table-wrap">'+batchTable+'</div>')+
+    drawer('逐车交接全表（共 '+s.trucks.length+' 辆车，含纯整板）','<div class="table-wrap">'+truckTable+'</div>')
 }
+
 function updateShipping(f,t){
   if(!shipments.length)return
   f.trucks=shipments.map((rows,i)=>{
@@ -535,10 +799,10 @@ function renderOrders(){
 
 function renderAll(data){
   state=data
-  const q=state.trace,k=q.kpis,g=state.geometry_check
+  const q=state.trace,k=q.kpis,g=state.geometry_check,ship=q.dispatch?.shipping
   document.title=(state.project?.name||'CAD2Sim')+' · 离线仿真全结果报告'
   $('projectTitle').textContent=state.project?.name||state.layout?.drawing||'CAD2Sim'
-  $('modeLabel').textContent=q.dispatch?.shipping?'专职车队 · 整车装运':modeNames[q.topology.mode]||q.topology.mode||'仿真'
+  $('modeLabel').textContent=ship?'专职车队 · 整车装运':modeNames[q.topology.mode]||q.topology.mode||'仿真'
   $('runMeta').textContent=[q.run_id||'离线快照',q.model_revision?'rev '+String(q.model_revision).slice(0,8):'',q.profile||'',q.strategy||''].filter(Boolean).join(' · ')
 
   $('stats').innerHTML=['已完成 / 箱','在途 / 箱','待放行 / 箱',q.topology.mode==='conveyor'?'加工中 / 箱':'忙碌 AGV']
@@ -550,7 +814,7 @@ function renderAll(data){
     $('geometryStatus').hidden=false
     $('geometryStatus').textContent=(state.underlay?.entities?(g.basis==='derived'?'封存线稿':'CAD 叠图'):g.drawing?'原图无可绘线条':'仅模型')+
       ' · 绑定工位 '+g.bound_stations+'/'+g.stations+(g.bound_racks?' · 绑定托位 '+g.bound_racks:'')+
-      ' · 原图覆盖 '+g.verified_segments+' 段 · 待核 '+g.estimated_segments+' 段（俯视虚线） · 设备高度与车体示意'
+      ' · 原图覆盖 '+g.verified_segments+' 段 · 待核 '+g.estimated_segments+' 段（俯视虚线）'
   }
 
   $('seek').max=q.replay_s||0
@@ -559,12 +823,83 @@ function renderAll(data){
   cursor=0
   sample=timeline(state)
   setupShipping(q)
-  setPlaying(true)
+  setPlaying(false)
 
-  // KPI cards & utilization bars
+  // Audits computation (needed for Slide 1 Executive Summary + Slide 5 Audit)
+  const audits=q.audits||[]
+  const bchecks=[...(q.business_checks||[]),...(q.delivery_checks||[]).map(result=>({name:result.check_id==='Q06.shipping'?'整车交接与装车线独占':'快照独立复核',result}))]
+  const checkStatus=c=>c?.result?.status??c?.status??'unknown'
+  const checkDetail=c=>{
+    const r=c?.result||c||{}
+    if(r.reason)return r.reason
+    if(r.first_violation)return typeof r.first_violation==='string'?r.first_violation:JSON.stringify(r.first_violation)
+    if(r.check_id)return r.check_id+(r.checked_loads!==undefined?'（核验 '+r.checked_loads+' 件）':'')
+    return r.message||r.evidence||'—'
+  }
+  const failedAudits=audits.filter(a=>a.ok===false)
+  const failedChecks=bchecks.filter(b=>checkStatus(b)==='fail'||checkStatus(b)==='unverified')
+  const ledger=state.ledger||{requirements:[],questions:[]}
+  const openQuestions=(ledger.questions||[]).filter(x=>x.status==='open')
+  const allOk=!failedAudits.length&&!failedChecks.length&&(k.conservation_ok!==false)
+
+  // Utilization list
+  const utils=[
+    ['AGV 综合利用率',k.agv_utilization],
+    ['拆垛机利用率',k.depalletizer_utilization],
+    ['码垛机利用率',k.palletizer_utilization]
+  ].filter(([,v])=>v!==undefined&&v!==null)
+  const topUtil=utils.slice().sort((a,b)=>b[1]-a[1])[0]
+
+  // ---- Slide 1: Executive Summary ----
   const d=state.params.demand||{}
   const basis=(d.orders?.length?'订单明细 · '+d.orders.length+' 行':'按目标量生成计划批次')+' · '+(state.layout.annotation?'绑定标注 '+state.layout.annotation:(state.layout.drawing||state.project?.name||''))
   $('basisLine').textContent=basis
+  $('summaryBasis').textContent=basis
+
+  const finishLabel=clock(ship?ship.completed_s:(q.dispatch?.all_orders_finish_seconds??q.replay_s))
+  const bottleneckText=topUtil&&topUtil[1]>0.85?('主要瓶颈在 '+topUtil[0]+'（'+(topUtil[1]*100).toFixed(1)+'%）'):'设备负荷处于可控区间'
+  $('summaryHeadline').textContent=ship
+    ?('班内整车完成 '+ship.trucks_in_shift+' / '+ship.trucks.length+' 辆（交接 '+num(ship.in_shift)+' 箱），'+bottleneckText+'；'+(allOk?'独立审查通过':'存在待关注审查项'))
+    :('班内完成率 '+k.completion_pct+'%（'+num(k.delivered_boxes)+' / '+num(k.target_boxes)+' 箱），'+bottleneckText+'；'+(allOk?'独立审查通过':'存在待关注审查项'))
+
+  const summaryCards=ship
+    ?[
+      ['班内整车完成',ship.trucks_in_shift+' / '+ship.trucks.length+' 辆','末车时刻 '+finishLabel,true],
+      ['班内累计交接',num(ship.in_shift)+' 箱','纳入出货 '+num(ship.boxes)+' 箱',false],
+      ['平均产能',num(k.throughput_bph)+' 箱/h','配零完成率 '+k.completion_pct+'%',false],
+      ['独立审查结论',allOk?'全部通过':'待关注','守恒核对 '+(k.conservation_ok?'通过':'异常'),false]
+    ]
+    :[
+      ['班内完成率',k.completion_pct+'%',num(k.delivered_boxes)+' / '+num(k.target_boxes)+' 箱',true],
+      ['平均产能',num(k.throughput_bph)+' 箱/h','已完成订单 '+k.completed_orders+' / '+k.total_orders,false],
+      [q.dispatch?.batches?'全部清尾用时':'仿真总用时',finishLabel,'班次 '+state.params.shift_hours+' 小时',false],
+      ['独立审查结论',allOk?'全部通过':'待关注','守恒核对 '+(k.conservation_ok?'通过':'异常'),false]
+    ]
+  $('summaryKpis').innerHTML=summaryCards.map(([l,v,sub,prim])=>
+    '<div class="hero-kpi'+(prim?' primary-metric':'')+'"><div class="lbl">'+esc(l)+'</div><div class="val">'+esc(v)+'</div><div class="sub">'+esc(sub)+'</div></div>'
+  ).join('')
+
+  const summaryUtilItems=ship
+    ?Object.entries(ship.fleets).map(([key,f])=>utilBar(({pick:'配零车队',loading:'中转装车队',direct:'整板直发队'}[key]||key)+'（'+f.count+'台）',f.utilization))
+    :utils.map(([name,v])=>utilBar(name,v))
+  $('summaryUtils').innerHTML=summaryUtilItems.length?'<div style="display:grid;gap:10px">'+summaryUtilItems.join('')+'</div>':'<div class="empty">当前为连续输送模式，无独立车队/机器人利用率统计。</div>'
+
+  const alertBlocks=[]
+  if(allOk){
+    alertBlocks.push('<div class="alert-ok">✓ 全部独立质量审查与守恒校验通过（共 '+audits.length+' 项审计 + '+bchecks.length+' 项业务核验）</div>')
+  }else{
+    failedAudits.forEach(a=>alertBlocks.push('<div class="alert-fail">审查异常：'+esc(a.plugin)+'（'+(a.issues||[]).length+' 项问题）</div>'))
+    failedChecks.forEach(c=>alertBlocks.push('<div class="alert-warn">业务核验待关注：'+esc(c.name||c.req_id)+' — '+esc(checkDetail(c))+'</div>'))
+  }
+  if(openQuestions.length){
+    alertBlocks.push('<div class="alert-warn">存在 '+openQuestions.length+' 条待确认业务问题，请前往“审查与核验”页复核。</div>')
+  }
+  if(g&&g.estimated_segments>0){
+    alertBlocks.push('<div class="alert-warn">图纸含 '+g.estimated_segments+' 段推算路段（俯视核图中以虚线标示），交付前请按原图复核。</div>')
+  }
+  $('summaryAlerts').innerHTML=alertBlocks.join('')
+
+  // ---- Slide 4: KPI & Utilization ----
   const kpiItems=[
     ['目标箱数',num(k.target_boxes)+' 箱'],
     ['班内完成',num(k.delivered_boxes)+' 箱'],
@@ -576,46 +911,36 @@ function renderAll(data){
   ]
   if(q.topology.mode==='palletizing') kpiItems.push(['已码垛箱数',num(k.packed_boxes)+' 箱'])
   $('kpiCards').innerHTML=kpiItems.map(([lbl,val])=>'<div class="kpi-box"><div class="lbl">'+esc(lbl)+'</div><div class="val">'+esc(val)+'</div></div>').join('')
-
-  const utils=[
-    ['AGV 综合利用率',k.agv_utilization],
-    ['拆垛机利用率',k.depalletizer_utilization],
-    ['码垛机利用率',k.palletizer_utilization]
-  ].filter(([,v])=>v!==undefined&&v!==null)
-  $('utilBars').innerHTML=utils.map(([name,v])=>{
-    const pct=Math.max(0,Math.min(100,+(v*100).toFixed(1)))
-    const color=pct>85?'#b45309':'var(--green)'
-    return '<div class="util-item"><div class="util-head"><span>'+esc(name)+'</span><span>'+pct.toFixed(1)+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+pct+'%;background:'+color+'"></div></div></div>'
-  }).join('')
+  $('utilBars').innerHTML=utils.map(([name,v])=>utilBar(name,v)).join('')
 
   if(q.dispatch?.batches?.length){
-    $('batchWrap').innerHTML='<h3 style="margin:12px 0 8px">班次与批次统计</h3><div class="table-wrap">'+
+    const openAttr=q.dispatch.batches.length<=8?' open':''
+    $('batchWrap').innerHTML='<details class="drawer"'+openAttr+'><summary><span>班次与批次统计（'+q.dispatch.batches.length+' 个批次）</span></summary><div class="drawer-body"><div class="table-wrap">'+
       table(['批次','车次','配零订单','配零箱数','用时','完成时刻','备货窗口'],
         q.dispatch.batches.map(b=>[b.batch,b.vehicles,b.orders,num(b.pick_boxes),clock(b.elapsed_seconds),clock(b.finish_seconds),b.window_hours+' h · '+(b.within_window?'达标':'超时')])
       )+'</div><div class="kv-grid" style="margin-top:10px">'+
-      kv([['成品托数',num(q.dispatch.finished_pallets_total)],['预拉命中',q.dispatch.dispatch_buffer_hits],['半托中转',q.dispatch.wip_buffer_moves]])+'</div>'
+      kv([['成品托数',num(q.dispatch.finished_pallets_total)],['预拉命中',q.dispatch.dispatch_buffer_hits],['半托中转',q.dispatch.wip_buffer_moves]])+'</div></div></details>'
   }
   if(state.profile_comparison?.length){
-    $('compareWrap').innerHTML='<h3 style="margin:12px 0 8px">多工况方案对比</h3><div class="table-wrap">'+
+    $('compareWrap').innerHTML='<details class="drawer" open><summary><span>多工况方案对比（'+state.profile_comparison.length+' 个方案）</span></summary><div class="drawer-body"><div class="table-wrap">'+
       table(['方案','完成箱数','箱 / 小时','完成率'],
         state.profile_comparison.map(r=>[r.profile,num(r.delivered_boxes),num(r.throughput_bph),r.completion_pct+'%'])
-      )+'</div>'
+      )+'</div></div></details>'
   }
 
-  // Audits, Geometry, Ledger
-  const audits=q.audits||[]
-  const bchecks=[...(q.business_checks||[]),...(q.delivery_checks||[]).map(result=>({name:result.check_id==='Q06.shipping'?'整车交接与装车线独占':'快照独立复核',result}))]
-  const checkStatus=c=>c?.result?.status??c?.status??'unknown'
-  const checkDetail=c=>{
-    const r=c?.result||c||{}
-    if(r.reason)return r.reason
-    if(r.first_violation)return typeof r.first_violation==='string'?r.first_violation:JSON.stringify(r.first_violation)
-    if(r.check_id)return r.check_id+(r.checked_loads!==undefined?'（核验 '+r.checked_loads+' 件）':'')
-    return r.message||r.evidence||'—'
-  }
-  const allOk=audits.every(a=>a.ok!==false)&&bchecks.every(b=>checkStatus(b)!=='fail')&&(k.conservation_ok!==false)
+  // ---- Slide 5: Audit, Geometry & Ledger (Exception-First) ----
   $('auditSummaryBadge').textContent=allOk?'审查通过':'存在待关注项'
   $('auditSummaryBadge').className='badge '+(allOk?'':'warn')
+  $('auditHighlight').innerHTML=allOk
+    ?'<div class="alert-ok">✓ 全部 '+audits.length+' 项运行审计、'+bchecks.length+' 项业务核验与守恒检查均已通过，点击下方抽屉可展开完整证据。</div>'
+    :alertBlocks.join('')
+  $('auditDrawerLabel').textContent='运行审计（'+audits.length+' 项）与几何核验明细'
+  $('ledgerDrawerLabel').textContent='业务核验（'+bchecks.length+'）、需求台账（'+(ledger.requirements?.length||0)+'）与问题记录（'+(ledger.questions?.length||0)+'）'
+  if(!allOk||openQuestions.length){
+    $('drawerAuditDetail').open=true
+    $('drawerLedgerDetail').open=true
+  }
+
   $('auditTable').innerHTML=table(
     ['审查插件','结论','问题数','摘要'],
     audits.map(a=>[a.plugin,a.ok?'通过':'失败',(a.issues||[]).length,(a.issues||[]).map(i=>typeof i==='string'?i:(i.message||JSON.stringify(i))).join('；')||'无异常'])
@@ -635,7 +960,6 @@ function renderAll(data){
   $('businessChecks').innerHTML=bchecks.length
     ?table(['需求检查','检查方法','结论','说明'],bchecks.map(c=>[c.req_id||c.id||c.name,c.result?.check_id||c.check_method||'—',checkStatus(c),checkDetail(c)]))
     :'<div class="empty">本次运行未附带额外业务条款实证记录</div>'
-  const ledger=state.ledger||{requirements:[],questions:[]}
   $('ledgerTable').innerHTML=ledger.requirements?.length
     ?'<h3 style="margin:8px 0 6px">需求台账（'+ledger.requirements.length+'）</h3>'+table(['编号','原文','状态','目标字段'],ledger.requirements.map(r=>[r.req_id,r.original_text,r.status,r.target_field||'—']))
     :''
@@ -643,7 +967,7 @@ function renderAll(data){
     ?'<h3 style="margin:8px 0 6px">确认问题记录（'+ledger.questions.length+'）</h3>'+table(['编号','问题','状态','答复'],ledger.questions.map(x=>[x.question_id,x.prompt,x.status,x.answer??'—']))
     :''
 
-  // Routes & Conveyor Capacities
+  // ---- Slide 6: Routes & Conveyor Capacities ----
   $('routesTable').innerHTML=table(
     ['SKU / 线路','输送段序列','工序配置','直通耗时 / 秒'],
     (q.topology.routes||[]).map(r=>[
@@ -658,18 +982,19 @@ function renderAll(data){
     Object.entries(q.conveyor_capacities||{}).map(([id,c])=>[id,c.name||id,c.length_m,c.capacity_items])
   )
 
-  // Orders
+  // ---- Slide 7: Orders ----
   allOrders=Object.values(q.item_traces||{})
   renderOrders()
 
-  // Params, sources & warnings
+  // ---- Slide 8: Params, Sources & Assumptions ----
   $('paramsGrid').innerHTML=kv(fieldList.flatMap(([key,label])=>{
     const v=key.split('.').reduce((o,p)=>o?.[p],state.params)
     return v===undefined?[]:[[label,v]]
   }))
-  $('scopeNote').textContent=q.dispatch?.shipping?'配零箱数按装车线交接计。整板直发计入全厂装车，未计入配零 KPI。':scopeText
+  $('scopeNote').textContent=ship?'配零箱数按装车线交接计。整板直发计入全厂装车，未计入配零 KPI。':scopeText
   const warnings=[...(state.warnings||[]),...(state.params.assumptions||[]).filter(a=>a.source==='assumed').map(a=>'假设参数 '+a.key+'='+a.value+'（'+(a.note||'assumed')+'）')]
   $('warnList').innerHTML=warnings.map(w=>'<div class="warn-item">'+esc(w)+'</div>').join('')
+  $('sourcesDrawerLabel').textContent='已登记源资料（'+(state.sources?.length||0)+'）与假设依据（'+(state.params.assumptions?.length||0)+'）'
   $('sourcesTable').innerHTML=table(
     ['资料路径','插件','角色'],
     (state.sources||[]).map(s=>[s.path,s.plugin||'auto',s.role||'primary'])
@@ -678,6 +1003,8 @@ function renderAll(data){
     ?'<h3 style="margin:10px 0 6px">参数来源明细</h3>'+table(['参数键','数值','来源','说明'],state.params.assumptions.map(a=>[a.key,a.value,a.source||'assumed',a.note||'—']))
     :''
 
+  // Full-page vertical scroll: build section anchor tabs without jumping
+  buildDeckTabs()
   paint()
 }
 

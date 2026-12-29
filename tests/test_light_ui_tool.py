@@ -1,0 +1,117 @@
+"""Unit tests for CAD2Sim Light UI programmatic composer and visual contract gate."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from cad2sim.gui.light_ui import (
+    render_light_page,
+    render_light_portal,
+    validate_light_ui_html,
+)
+from cad2sim.runtime.tools import ToolCatalog
+
+
+class TestLightUiTool(unittest.TestCase):
+    def setUp(self) -> None:
+        self.catalog = ToolCatalog()
+
+    def test_compose_single_page_and_check_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "report_ok.html"
+            res = self.catalog.call_tool(
+                "compose_report_html",
+                {
+                    "output_path": str(out_file),
+                    "title": "自动优化结论",
+                    "subtitle": "9 套方案寻优对比",
+                    "sections": [
+                        {
+                            "id": "sec-hero",
+                            "title": "核心结论",
+                            "hero": {
+                                "eyebrow": "01 · 核心结论",
+                                "title": "AGV 16→20 + 码垛 12→14 可缩短全厂清空耗时 <span class='em-primary'>9.68%</span>",
+                                "chips": [{"label": "候选方案", "value": "9"}],
+                            },
+                            "body_html": "<div class='kpi-grid'><div class='kpi-card is-primary'><div class='lbl'>清空耗时</div><div class='val'>33.72 h</div></div></div>",
+                        },
+                        {
+                            "id": "sec-bars",
+                            "title": "横向对比",
+                            "heading": "自由发挥的自定义图表内容",
+                            "question": "验证工具对内容形态零限制。",
+                            "body_html": "<div class='sub-card'><p>任意业务图表与文字。</p></div>",
+                        },
+                    ],
+                },
+                {},
+            )
+            self.assertEqual(res["status"], "ok", res)
+            self.assertTrue(out_file.is_file())
+
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            self.assertEqual(chk["status"], "ok", chk)
+            self.assertTrue(chk["data"]["validation"]["ok"])
+
+    def test_compose_rejects_dark_background_override(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "report_bad.html"
+            res = self.catalog.call_tool(
+                "compose_report_html",
+                {
+                    "output_path": str(out_file),
+                    "title": "违规深色测试",
+                    "extra_css": ".hero-banner { background: #1e3a8a; color: #fff; }",
+                    "sections": [{"title": "测试", "body_html": "<p>test</p>"}],
+                },
+                {},
+            )
+            self.assertEqual(res["status"], "failed")
+            self.assertEqual(res["issues"][0]["code"], "ui_contract_violation")
+            self.assertFalse(out_file.exists())
+
+    def test_validate_catches_dark_portal_and_deck_mode(self) -> None:
+        bad_tab = "<!doctype html><html><body class='deck-mode' style='background:#0f172a'><h1>bad</h1></body></html>"
+        portal = render_light_portal([{"id": "t1", "title": "旧页", "html": bad_tab}])
+        check = validate_light_ui_html(portal)
+        self.assertFalse(check["ok"])
+        codes = {i["code"] for i in check["issues"]}
+        self.assertIn("dark_background_forbidden", codes)
+        self.assertIn("ppt_deck_mode_forbidden", codes)
+
+    def test_compose_multi_tab_portal_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "portal_ok.html"
+            res = self.catalog.call_tool(
+                "compose_report_html",
+                {
+                    "output_path": str(out_file),
+                    "title": "CAD2Sim · 三页离线报告",
+                    "tabs": [
+                        {
+                            "id": "opt",
+                            "title": "自动优化结论",
+                            "kind": "auto-optimization",
+                            "sections": [{"title": "结论", "body_html": "<div class='callout good'>通过</div>"}],
+                        },
+                        {
+                            "id": "ver",
+                            "title": "布局与参数核验",
+                            "kind": "verification",
+                            "sections": [{"title": "核验", "body_html": "<div class='sub-card'>核验通过</div>"}],
+                        },
+                    ],
+                },
+                {},
+            )
+            self.assertEqual(res["status"], "ok", res)
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            self.assertEqual(chk["status"], "ok", chk)
+            self.assertEqual(chk["data"]["validation"]["checked_tabs"], ["自动优化结论", "布局与参数核验"])
+
+
+if __name__ == "__main__":
+    unittest.main()

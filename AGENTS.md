@@ -16,7 +16,8 @@
 - 交换与接口契约统一定义于 `cad2sim/spec/*.schema.json`：
   - IR 契约：`layout`、`process`、`params`、`trace`、`plugin`
   - 工具与运行契约：`tool`、`change`、`check`、`run`、`recipe`、`exchange`、`exchange_map`
-- 架构与规范文档：`docs/ARCHITECTURE.md`、`docs/PROGRESS.md`、`docs/standards/{cad-25d,tools,plugins,quality,reuse}.md`、`docs/AI.md`。
+- 架构与规范文档：`docs/ARCHITECTURE.md`、`docs/PROGRESS.md`、`docs/standards/{cad-25d,ui-readability,tools,plugins,quality,reuse}.md`、`docs/AI.md`。
+- 离线 HTML 视觉呈现受程序化工具 `compose_report_html` / `check_html_ui` 与 `cad2sim/gui/light_ui.py` 强约束（锁死浅色系、全页滚动、圆角矩形板块框与标题语义层级；业务内容与图表完全开放）。
 - 工具目录文档 `docs/TOOLS.md` 由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成，禁止手抄第二套参数定义。
 - 脱敏测试夹具放于 `tests/fixtures/`；实际业务工程统一放于仓内 `workspaces/`（不入库）。
 
