@@ -107,7 +107,7 @@ def call(hub, name, args):
     if isinstance(hub, ProjectManager):
         catalog = ToolCatalog()
         ctx = {"pm": hub}
-        if args.get("project_id"):
+        if args.get("project_id") and name not in ("project_init", "project_restore"):
             ctx["project_id"] = args["project_id"]
         if name == "call_tool":
             return catalog.call_tool(args["tool_id"], args.get("args") or {}, ctx)

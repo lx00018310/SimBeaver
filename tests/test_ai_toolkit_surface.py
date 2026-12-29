@@ -1,4 +1,4 @@
-"""AI Agent Toolkit surface contract tests: 57-tool preservation, 10-category index,
+"""AI Agent Toolkit surface contract tests: 64-tool preservation, 10-category index,
 CLI tool list/find/describe/call & CAD2SIM_WORKSPACE_DIR isolation, zero FastAPI/Uvicorn
 imports in production code, and single-file all-in-one offline HTML verification.
 """
@@ -22,7 +22,9 @@ from tests.fixtures.baseline_scenarios import build_two_segment_project
 
 ROOT = Path(__file__).resolve().parents[1]
 
-EXPECTED_57_TOOLS = {
+EXPECTED_64_TOOLS = {
+    "project_init", "project_status", "project_commit", "project_history",
+    "project_diff", "project_tag", "project_restore",
     # 1. 环境诊断与工具发现 (6)
     "check_environment",
     "find_tools",
@@ -94,11 +96,11 @@ EXPECTED_57_TOOLS = {
 
 
 class TestAiToolkitSurface(unittest.TestCase):
-    def test_01_all_57_tools_registered_categorized_and_schema_valid(self) -> None:
+    def test_01_all_64_tools_registered_categorized_and_schema_valid(self) -> None:
         cat = ToolCatalog()
         registered = {d["tool_id"] for d in cat.list_tools()}
-        self.assertEqual(len(EXPECTED_57_TOOLS), 57)
-        self.assertEqual(registered, EXPECTED_57_TOOLS)
+        self.assertEqual(len(EXPECTED_64_TOOLS), 64)
+        self.assertEqual(registered, EXPECTED_64_TOOLS)
 
         # Every tool descriptor strictly passes tool.schema.json (additionalProperties: false)
         for tid, entry in cat._tools.items():
@@ -114,9 +116,9 @@ class TestAiToolkitSurface(unittest.TestCase):
         self.assertEqual(set(cat_ids), registered)
 
         grouped = cat.list_tools_grouped()
-        self.assertEqual(grouped["total"], 57)
+        self.assertEqual(grouped["total"], 64)
         self.assertEqual(len(grouped["categories"]), 10)
-        self.assertEqual(sum(c["count"] for c in grouped["categories"]), 57)
+        self.assertEqual(sum(c["count"] for c in grouped["categories"]), 64)
 
         # Removed 'project' option must not appear in deliver_run / export_project enums
         deliver_enum = cat.describe_tool("deliver_run")["input_schema"]["properties"]["output_format"]["enum"]
@@ -124,12 +126,12 @@ class TestAiToolkitSurface(unittest.TestCase):
         self.assertNotIn("project", deliver_enum)
         self.assertNotIn("project", export_enum)
 
-        # MCP tools/list exposes Chinese descriptions for all 57 registered tools
+        # MCP tools/list exposes Chinese descriptions for all 64 registered tools
         from cad2sim.plugins.outputs.mcp_server import all_mcp_tools
 
         mcp_by_name = {t["name"]: t for t in all_mcp_tools()}
-        self.assertTrue(EXPECTED_57_TOOLS <= set(mcp_by_name))
-        for tid in EXPECTED_57_TOOLS:
+        self.assertTrue(EXPECTED_64_TOOLS <= set(mcp_by_name))
+        for tid in EXPECTED_64_TOOLS:
             self.assertTrue(
                 any("\u4e00" <= ch <= "\u9fff" for ch in mcp_by_name[tid]["description"]),
                 f"MCP tool {tid} missing Chinese description",

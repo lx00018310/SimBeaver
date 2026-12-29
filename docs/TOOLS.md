@@ -1,13 +1,13 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **57** 个已注册工具，按 **10** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **64** 个已注册工具，按 **10** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
 | 编号 | 功能域 | 工具数 | AI 选用指引 |
 |---|---|---|---|
 | 1 | **环境诊断与工具发现** | 6 | 开始任务前先用 check_environment 确认 Python/Node/DWG/OpenFlow3D 就绪，再按需用 find_tools/describe_tool 查契约。 |
-| 2 | **工作区与工程生命周期** | 4 | 所有工程均在仓内 workspaces/<project_id>/ 下管理；继续既有工程前先调 get_context 了解版本、待答问题与历史运行。 |
+| 2 | **工作区与工程生命周期** | 11 | 所有工程均在仓内 workspaces/<project_id>/ 下管理；继续既有工程前先调 get_context 了解版本、待答问题与历史运行。 |
 | 3 | **资料导入与文档解析** | 4 | 优先用 import_source（传 base64 内容）或先复制文件到 sources/ 再调 register_source；需要提取 PPTX/MD/XLSX 正文时用 read_document。 |
 | 4 | **图纸核图、空间测量与差异对比** | 7 | 涉及 CAD 图纸时先用 inspect_drawing / locate_labels 核图与定位，按需用 inspect_entities / query_region / measure_geometry 查坐标和距离。 |
 | 5 | **业务台账、角色与规则核验** | 6 | 用 upsert_requirement / add_question / resolve_question 持久化需求与用户答复；未解决的待答问题会阻断正式仿真。 |
@@ -30,7 +30,7 @@
 | `engine_capabilities` | 查询仿真引擎能力边界 | `workspace` | `read_only` | — | 可用 | 列出已注册仿真引擎的能力矩阵、单位与坐标语义、缺失依赖及未建模约束。 |
 | `list_checks` | 列出独立质量检查规则 | `workspace` | `read_only` | — | 可用 | 返回所有已注册的独立业务与物理质量检查规则清单。 |
 
-## 2. 工作区与工程生命周期（4）
+## 2. 工作区与工程生命周期（11）
 
 > **AI 选用指引**：所有工程均在仓内 workspaces/<project_id>/ 下管理；继续既有工程前先调 get_context 了解版本、待答问题与历史运行。
 
@@ -38,6 +38,13 @@
 |---|---|---|---|---|---|---|
 | `list_projects` | 列出工作区工程 | `workspace` | `read_only` | — | 可用 | 返回当前工作区根目录下的所有工程列表，空目录返回空数组。 |
 | `create_project` | 新建空白工程 | `workspace` | `write_draft` | `name` | 可用 | 在当前工作区创建一个空白工程，不预装默认产线或演示数据。 |
+| `project_init` | 初始化本地独立仓库，指定 name 时新建工程 | `project` | `confirm_revision` | — | 可用 | 初始化本地独立仓库，指定 name 时新建工程 |
+| `project_status` | 查看工程修改、当前提交号与标签 | `project` | `read_only` | — | 可用 | 查看工程修改、当前提交号与标签 |
+| `project_commit` | 提交全部未忽略文件，base_head 取自状态，首次为空字符串 | `project` | `confirm_revision` | `base_head`, `message` | 可用 | 提交全部未忽略文件，base_head 取自状态，首次为空字符串 |
+| `project_history` | 查看最近五十次工程提交 | `project` | `read_only` | — | 可用 | 查看最近五十次工程提交 |
+| `project_diff` | 按提交号或标签对比两个版本的文件和配置 | `project` | `read_only` | `before`, `after` | 可用 | 按提交号或标签对比两个版本的文件和配置 |
+| `project_tag` | 为已提交且无修改的工程打标签 | `project` | `confirm_revision` | `base_head`, `tag` | 可用 | 为已提交且无修改的工程打标签 |
+| `project_restore` | 从提交号或标签恢复到新的同级工程，保留原工程 | `project` | `confirm_revision` | `ref`, `new_project_id` | 可用 | 从提交号或标签恢复到新的同级工程，保留原工程 |
 | `get_context` | 读取工程上下文 | `project` | `read_only` | — | 可用 | 汇总当前工程的资料清单、确认版本、待答问题、需求台账与最近有效运行。 |
 | `list_runs` | 查询历史运行记录 | `project` | `read_only` | — | 可用 | 按时间列出工程已保存的仿真运行编号、对应版本、引擎与核心指标。 |
 

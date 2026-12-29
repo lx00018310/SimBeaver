@@ -180,7 +180,7 @@ class TestA2RuntimeAndState(unittest.TestCase):
                 check=True,
             )
             grouped = json.loads(proc_list.stdout)
-            self.assertEqual(grouped["total"], 57)
+            self.assertEqual(grouped["total"], 64)
             self.assertEqual(len(grouped["categories"]), 10)
 
             proc_ws = subprocess.run(

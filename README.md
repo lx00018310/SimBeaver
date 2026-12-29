@@ -13,13 +13,13 @@
 </p>
 
 <p>
-  <img src="docs/assets/badges.svg" alt="CAD2Sim v0.1.0 · Python 3.10+ · Node 20+ · 57 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
+  <img src="docs/assets/badges.svg" alt="CAD2Sim v0.1.0 · Python 3.10+ · Node 20+ · 64 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
 </p>
 
 <p>
   <a href="#quick-start">Quick Start</a> ·
   <a href="#how-it-works">How It Works</a> ·
-  <a href="docs/TOOLS.md">57 Tools</a> ·
+  <a href="docs/TOOLS.md">64 Tools</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/PROGRESS.md">Progress</a> ·
   <a href="skills/cad2sim/SKILL.md">Agent Skill</a> ·
@@ -40,7 +40,7 @@ Instead of manually redrawing factory layouts inside heavyweight desktop simulat
 ## Why CAD2Sim?
 
 - **1:1 Millimeter CAD Grounding** — Stations, conveyors, and AGV/AMR paths are derived directly from source DWG/DXF coordinates with original linework overlay and top-down plan verification (`<= 0.1 px` projection check). No hand-drawn approximations or artificial rescaling.
-- **Built for AI Agents (CLI + stdio MCP)** — 57 schema-validated tools organized into 10 functional domains, with structured discovery (`find_tools`, `describe_tool`), constrained parameter edits (`change_propose` → `confirm_change`), and revision rollback. No always-on web server or built-in reverse LLM calls.
+- **Built for AI Agents (CLI + stdio MCP)** — 64 schema-validated tools organized into 10 functional domains, with structured discovery (`find_tools`, `describe_tool`), constrained parameter edits (`change_propose` → `confirm_change`), and revision rollback. No always-on web server or built-in reverse LLM calls.
 - **Independent Verification & Zero-Hallucination Gates** — Simulation completion never equals engineering sign-off. Independent checks (**Q01–Q09**) audit mass/box conservation, spatial clearance, resource mutex conflicts, required operation sequences, rework bounds, and order tail-pallet closure.
 - **Single-File Offline HTML Deliverable** — Every verified run exports to one portable, zero-network HTML file containing interactive 2.5D/plan-view playback, KPI cards, equipment utilization bars, shift/batch tables, audit & geometry reports, searchable order details, and full parameter provenance.
 - **Strict Workspace & Customer-Data Isolation** — All real engineering projects live under local `workspaces/<project_id>/` (strictly `.gitignore`-excluded), keeping customer drawings and orders completely separate from the open-source toolkit.
@@ -83,13 +83,13 @@ python -m venv .venv
 npm ci --ignore-scripts
 ```
 
-### 2. Verify Environment & Explore the 57 Tools
+### 2. Verify Environment & Explore the 64 Tools
 
 ```bash
 # Check Python, Node.js, DWG decoder, and OpenFlow3D readiness
 python -B -X utf8 -m cad2sim.cli doctor
 
-# List all 57 tools grouped by 10 functional domains
+# List all 64 tools grouped by 10 functional domains
 python -B -X utf8 -m cad2sim.cli tool list
 
 # Search tools by keyword (English or Chinese)
@@ -119,14 +119,16 @@ Replace `<repo-root>` with your local path to `cad2sim` (defaults to `<repo-root
 
 > On macOS/Linux, set `"command"` to `"<repo-root>/.venv/bin/python"`.
 
-## Unified 57-Tool Surface (10 Domains)
+## Unified 64-Tool Surface (10 Domains)
+
+Local project history requires Git and Git LFS. Use `project_init` for a separate repository per project. [Workflow](docs/AI.md#本地工程版本)
 
 Full auto-generated schemas and required arguments are documented in [`docs/TOOLS.md`](docs/TOOLS.md).
 
-| # | Domain | Tools (57 total) | Purpose |
+| # | Domain | Tools (64 total) | Purpose |
 |---:|---|---|---|
 | **1** | **Environment & Discovery (6)** | `check_environment`, `find_tools`, `describe_tool`, `list_plugins`, `engine_capabilities`, `list_checks` | Probe runtime dependencies, discover tools, inspect engine & check capabilities |
-| **2** | **Workspace & Lifecycle (4)** | `list_projects`, `create_project`, `get_context`, `list_runs` | Manage isolated projects in `workspaces/`, read context & run history |
+| **2** | **Workspace & Lifecycle (11)** | `list_projects`, `create_project`, `get_context`, `list_runs`, `project_init`, `project_status`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore` | Manage isolated projects in `workspaces/`, read context & run history |
 | **3** | **Source Ingestion (4)** | `import_source`, `register_source`, `parse_sources`, `read_document` | Import DWG/DXF/XLSX/MD/PPTX sources and generate reviewable drafts |
 | **4** | **Drawing & Geometry (7)** | `inspect_drawing`, `inspect_entities`, `locate_labels`, `query_region`, `measure_geometry`, `diff_layouts`, `diff_cad` | Inspect entities/blocks, locate CAD text labels, measure distances, diff CAD revisions |
 | **5** | **Ledger & Rules (6)** | `upsert_requirement`, `list_requirements`, `add_question`, `resolve_question`, `resolve_roles`, `validate_rework_rule` | Persist requirements & open questions, map equipment roles, validate rework bounds |

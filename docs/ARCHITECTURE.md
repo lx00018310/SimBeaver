@@ -10,7 +10,7 @@
         │
         ▼
 统一工具目录与调用层 (cad2sim/runtime/tools.py + registry.py)
-  ├── 标准工具 (57 个统一工具 · 10 大功能域索引)
+  ├── 标准工具 (64 个统一工具 · 10 大功能域索引)
   ├── 插件工具 (输入解码 / 策略 / 引擎适配器 / 输出插件)
   ├── 声明式组合配方 (cad2sim/recipes/*.json)
   └── 独立质量审查 (cad2sim/quality/)
@@ -34,7 +34,7 @@
 |---|---|
 | `cad2sim/cli.py` | 主入口为 `doctor`、`tool (list\|find\|describe\|call)`、`mcp`；默认工作区按 `--dir` > `CAD2SIM_WORKSPACE_DIR` > 仓内 `workspaces/` 解析；只读元信息命令不创建目录 |
 | `cad2sim/plugins/outputs/mcp_server.py` | 面向外部 AI Agent 的 stdio JSON-RPC MCP 服务，从 `ToolCatalog` 动态生成全部工具清单并复用同一校验路径 |
-| `cad2sim/runtime/tools.py` | 唯一权威工具目录（完整保留 57 个工具），提供外部只读 10 大功能域索引 `TOOL_CATEGORIES` 与 `list_tools_grouped()` / `generate_tools_markdown()` |
+| `cad2sim/runtime/tools.py` | 唯一权威工具目录（完整保留 64 个工具），提供外部只读 10 大功能域索引 `TOOL_CATEGORIES` 与 `list_tools_grouped()` / `generate_tools_markdown()` |
 | `cad2sim/core/changes.py` & `model.py` | 拆分只读解析、需求台账与受约束对象级变更；已移除内置反向调 LLM 代码，由外部 Agent 主动编排工具 |
 | `cad2sim/pipeline.py` | 编排校验、仿真、独立审计与交付；`deliver()` 强制绑定有效 `run_id`，默认拒绝隐式重算 |
 | `cad2sim/gui/` | 纯离线单文件 HTML 渲染资产目录（`viewer_25d.html`、`generic_25d.js`、`exchange.py`、`exchange.html`、`exchange_*.js`），无常驻 HTTP 服务 |

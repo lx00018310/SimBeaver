@@ -38,6 +38,12 @@ class ProjectWorkspace:
             if path.resolve() != path:
                 raise ValueError("工程目录或配置不能通过链接重定向")
 
+    def project_git(self, action, args, target=None):
+        from cad2sim.core.project_git import execute
+
+        with self.write_lock():
+            return execute(self, action, args, target)
+
     def ensure_dirs(self) -> None:
         for d in (
             self.root,
