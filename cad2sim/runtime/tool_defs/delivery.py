@@ -280,7 +280,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["output_path", "delivery", "run_id"]},
         },
         catalog._handle_deliver_run,
     )
@@ -312,7 +312,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["output_path", "delivery", "validation"]},
         },
         catalog._handle_compose_report_html,
     )
@@ -336,7 +336,7 @@ def register(catalog) -> None:
                 },
                 "additionalProperties": False,
             },
-            "output_schema": {"type": "object"},
+            "output_schema": {"type": "object", "required": ["html_path", "validation", "checks"]},
         },
         catalog._handle_check_html_ui,
     )
@@ -363,6 +363,8 @@ def register(catalog) -> None:
                         "enum": ["reject", "overwrite", "backup_and_replace"],
                     },
                 },
+                "if": {"required": ["consolidate_root"], "properties": {"consolidate_root": {"const": True}}},
+                "then": {"not": {"anyOf": [{"required": [key]} for key in ("filename", "cleanup_legacy", "conflict_policy")]}},
                 "additionalProperties": False,
             },
             "output_schema": {"type": "object"},

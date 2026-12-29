@@ -49,7 +49,7 @@ CHECK_CAD_AND_STATE = """() => {
 }"""
 
 
-def verify_compare(path: Path) -> dict:
+def verify_compare(path: Path, page_id=None) -> dict:
     from playwright.sync_api import sync_playwright
 
     errors: list[str] = []
@@ -66,7 +66,7 @@ def verify_compare(path: Path) -> dict:
             else:
                 from offline_view import open_view
             browser_page = page
-            page = open_view(browser_page, path, "experiment-compare")
+            page = open_view(browser_page, path, "experiment-compare", page_id)
             try:
                 page.wait_for_selector("#candTableWrap table", timeout=15000)
             except Exception as exc:

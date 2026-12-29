@@ -1,10 +1,34 @@
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 
 class AuditDelivery(unittest.TestCase):
+    def test_unembedded_seed_cannot_change_comparison_evidence(self):
+        from cad2sim.core import experiments as exp
+        from cad2sim.pipeline import Cad2SimHub
+        from cad2sim.plugins.outputs.compare_html import deliver_experiment_compare
+        from tests.fixtures.baseline_scenarios import build_two_segment_project
+
+        with tempfile.TemporaryDirectory() as td:
+            hub = Cad2SimHub(build_two_segment_project(Path(td) / "compare"))
+            eid = exp.create_experiment(hub, seeds=[1, 2])["experiment_id"]
+            exp.run_experiment_queue(hub, eid, max_workers=1)
+            published = deliver_experiment_compare(hub, eid)
+            path = Path(published["html_path"])
+            original = path.read_bytes()
+            ledger = hub.ws.load_deliveries()
+            state = exp.load_experiment_state(hub.ws, eid)
+            second = next(aid for aid, row in state["attempts"].items() if row["seed"] == 2)
+            diag = exp.experiment_dir(hub.ws, eid) / "candidates" / "attempts" / f"{second}.diag.json"
+            diag.write_text("{}", encoding="utf8")
+            with self.assertRaisesRegex(ValueError, "摘要不匹配"):
+                deliver_experiment_compare(hub, eid)
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(hub.ws.load_deliveries(), ledger)
+
     @unittest.skipUnless(shutil.which("node"), "Node required for offline replay")
     def test_compare_diagnosis_and_frames(self):
         static = Path(__file__).resolve().parents[1] / "cad2sim" / "gui" / "static"

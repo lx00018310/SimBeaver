@@ -662,7 +662,7 @@ function renderOverview() {
     ['Pareto 非支配解', `${(cmp.pareto.feasible_pareto_ids?.length || cmp.pareto.all_valid_pareto_ids?.length || 0)} 项`],
   ];
   $('overviewGrid').innerHTML = cards.map(([l, v]) => `<div class="stat-box"><div class="lbl">${esc(l)}</div><div class="val">${esc(v)}</div></div>`).join('');
-  $('claimNote').textContent = `结论边界声明：${cmp.coverage.claim_limit_note}。本页不覆盖正式主交付 cad2sim_offline.html，浏览与导出均不修改确认设计。`;
+  $('claimNote').textContent = `结论边界声明：${cmp.coverage.claim_limit_note}。本页与主仿真共同保存在 cad2sim_offline.html，浏览与导出均不修改确认设计。`;
 
   const omitted = DATA.omitted_replay_candidates || [];
   if (omitted.length) {

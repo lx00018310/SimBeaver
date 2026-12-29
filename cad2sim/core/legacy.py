@@ -68,6 +68,10 @@ def verify_delivery(ws, kind, rid, layout_digest, text):
                     output = hub.registry.get(kind).deliver(bundle, trace, folder)
                     key = "html_path" if kind == "html-bundle" else "report_path"
                     expected = Path(output[key]).read_text(encoding="utf8")
+                    if kind == "report-html" and text != expected:
+                        from cad2sim.plugins.outputs.report_html import ReportHtmlPlugin
+                        bars = ReportHtmlPlugin._bars
+                        expected = expected.replace(bars(trace["kpis"]), bars(trace["kpis"], legacy=True), 1)
                 if text == expected:
                     matches.append((run_id, trace.get("model_revision"), "pass"))
             except (ValueError, KeyError, TypeError):

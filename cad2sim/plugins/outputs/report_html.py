@@ -15,24 +15,28 @@ class ReportHtmlPlugin(OutputPlugin):
         id="report-html",
         name="Visual KPI & Bottleneck Report",
         kind="output",
-        version="0.2.0",
+        version="0.2.1",
         entrypoint="cad2sim.plugins.outputs.report_html:ReportHtmlPlugin",
         builtin=True,
     )
 
+    @staticmethod
+    def _bars(k, *, legacy=False):
+        bars = [
+            ("码垛机利用率", k["palletizer_utilization"], "#059669"),
+            ("拆垛机利用率", k["depalletizer_utilization"], "#374151" if legacy else "#059669"),
+            ("AGV 车队利用率", k["agv_utilization"], "#10b981"),
+        ]
+        return "".join(
+            f'<div class="bar-item"><div class="bar-top"><span><b>{lbl}</b></span><b>{val * 100:.1f}%</b></div>'
+            f'<div class="bar-track"><div class="bar-fill" style="width:{(max(6.0, val * 100) if legacy else min(100.0, max(0.0, val * 100))):.1f}%;background:{col}"></div></div></div>'
+            for lbl, val, col in bars
+        )
+
     def deliver(self, bundle: dict[str, Any], trace: dict[str, Any], out_dir: Path) -> dict[str, Any]:
         out_dir.mkdir(parents=True, exist_ok=True)
         k = trace["kpis"]
-        bars = [
-            ("码垛机利用率", k["palletizer_utilization"], "#059669"),
-            ("拆垛机利用率", k["depalletizer_utilization"], "#374151"),
-            ("AGV 车队利用率", k["agv_utilization"], "#10b981"),
-        ]
-        bar_html = "".join(
-            f'<div class="bar-item"><div class="bar-top"><span><b>{lbl}</b></span><b>{val * 100:.1f}%</b></div>'
-            f'<div class="bar-track"><div class="bar-fill" style="width:{max(6.0, val * 100):.1f}%;background:{col}"></div></div></div>'
-            for lbl, val, col in bars
-        )
+        bar_html = self._bars(k)
 
         kpi_html = f"""<div class="kpi-grid">
           <div class="kpi-card is-primary"><div class="lbl">班内交接</div><div class="val">{k['delivered_boxes']:,} 箱</div><div class="sub">班内完成率 {k['completion_pct']}%</div></div>

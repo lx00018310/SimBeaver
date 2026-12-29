@@ -49,7 +49,21 @@ class CompareHtmlPlugin(OutputPlugin):
 
 def _verify_attempt_integrity(ws, edir: Path, att_rec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     """Verify persisted trace & audit files match recorded trace_digest before publishing any HTML!"""
-    return exp.verify_attempt_files(ws, edir, att_rec)
+    trace, audit, diag = exp.verify_attempt_files(ws, edir, att_rec)
+    if any(att_rec["metrics"].get(key) != value for key, value in diag["metrics"].items()):
+        raise ValueError("对比指标与封存诊断不一致")
+    return trace, audit, diag
+
+
+def _publication_guard(ws, experiment_id, spec, state, attempt_ids):
+    def verify():
+        if exp.load_experiment_state(ws, experiment_id) != state or exp.load_experiment_spec(ws, experiment_id) != spec:
+            raise ValueError("导出期间实验已变化，请重新导出")
+        exp.load_snapshot(ws, experiment_id, spec["snapshot_digest"])
+        edir = exp.experiment_dir(ws, experiment_id)
+        for aid in attempt_ids:
+            _verify_attempt_integrity(ws, edir, state["attempts"][aid])
+    return verify
 
 
 def deliver_experiment_compare(
@@ -91,6 +105,8 @@ def deliver_experiment_compare(
     max_embed_bytes = int(max(0.001, float(max_embed_mb)) * 1024 * 1024)
     embedded_replays: dict[str, dict[str, Any]] = {}
     diagnoses: dict[str, dict[str, Any]] = {}
+    checked = [aid for aid, row in state["attempts"].items() if row["status"] == "ok"]
+    required = {cmp["baseline_candidate_id"], (cmp["recommendations"].get("recommended") or {}).get("candidate_id")}
     omitted: list[dict[str, Any]] = []
     used_bytes = 0
 
@@ -142,7 +158,7 @@ def deliver_experiment_compare(
         }
         est_size = len(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         # Always include baseline + at least first recommended even if large; enforce budget on subsequent ones
-        if embedded_replays and (used_bytes + est_size) > max_embed_bytes:
+        if cid not in required and embedded_replays and (used_bytes + est_size) > max_embed_bytes:
             omitted.append(
                 {
                     "candidate_id": cid,
@@ -180,6 +196,7 @@ def deliver_experiment_compare(
         pub = ws.publish_html(
             rendered["html_path"],
             kind="experiment-compare",
+            verify_under_lock=_publication_guard(ws, experiment_id, spec, state, checked),
             experiment_id=experiment_id,
             model_revision=spec["base_revision"],
             source_key=spec.get("source_key"),
@@ -275,6 +292,7 @@ def deliver_single_candidate(
         pub = ws.publish_html(
             rendered["html_path"],
             kind="experiment-candidate",
+            verify_under_lock=_publication_guard(ws, experiment_id, spec, state, [aid]),
             run_id=att_rec["run_id"],
             experiment_id=experiment_id,
             candidate_id=candidate_id,

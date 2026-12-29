@@ -13,6 +13,7 @@ from unittest.mock import patch
 from cad2sim.core.project_git import git
 from cad2sim.core.project_manager import ProjectManager
 from cad2sim.core.workspace import DeliveryConflictError
+from cad2sim.gui.light_ui import validate_light_ui_html
 from cad2sim.pipeline import Cad2SimHub
 from cad2sim.runtime.tools import ToolCatalog
 from tests.fixtures.baseline_scenarios import build_two_segment_project
@@ -55,6 +56,8 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             rep_path = Path(res_rep["data"]["delivery"]["report_path"])
             self.assertEqual(rep_path, html_path)
             self.assertTrue(rep_path.is_file())
+            report = validate_light_ui_html(rep_path.read_text(encoding="utf8"))
+            self.assertTrue(report["ok"], report)
 
             # web-25d stays internal JSON under .cad2sim/out/
             res_web = cat.call_tool(
@@ -188,7 +191,16 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             saved = ws.load_run_trace(rid)
             path.write_text(_original_kpi_page(saved["snapshot"], saved), encoding="utf8")
             self.assertEqual(ws.migrate_legacy_deliverable(path.name)["run_id"], rid)
-            hub.registry.get("report-html").deliver(saved["snapshot"], saved, ws.out_dir)
+            plugin = hub.registry.get("report-html")
+            plugin.deliver(saved["snapshot"], saved, ws.out_dir)
+            current = path.read_text(encoding="utf8")
+            self.assertTrue(validate_light_ui_html(current)["ok"])
+            self.assertIn("width:0.0%", current)
+            old = current.replace(plugin._bars(saved["kpis"]), plugin._bars(saved["kpis"], legacy=True))
+            self.assertIn("background:#374151", old)
+            path.write_text(old, encoding="utf8")
+            self.assertEqual(ws.migrate_legacy_deliverable(path.name)["run_id"], rid)
+            path.write_text(current, encoding="utf8")
             self.assertTrue(ws.migrate_legacy_deliverable(path.name)["migrated"])
             path.write_bytes(path.read_bytes() + b"<script>1</script>")
             self.assertFalse(ws.migrate_legacy_deliverable(path.name)["migrated"])
