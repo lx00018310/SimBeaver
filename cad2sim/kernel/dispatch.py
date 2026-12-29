@@ -1,7 +1,6 @@
 """Translate validated project data into a dual-feed dispatch and replay."""
 
 from collections import defaultdict, deque
-from itertools import accumulate
 from random import Random
 from typing import Literal
 

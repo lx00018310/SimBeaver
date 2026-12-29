@@ -1622,6 +1622,8 @@ class ToolCatalog:
                         "project_id": {"type": "string"},
                         "experiment_id": {"type": "string", "minLength": 1},
                         "candidate_ids": {"type": "array", "items": {"type": "string"}},
+                        "retry_candidate_ids": {"type": "array", "items": {"type": "string"}},
+                        "retry_reason": {"type": "string"},
                         "max_workers": {"type": "integer", "minimum": 1, "maximum": 16},
                         "max_wall_seconds": {"type": "number", "exclusiveMinimum": 0},
                     },
@@ -2806,10 +2808,21 @@ class ToolCatalog:
         from cad2sim.core import experiments
 
         hub = self._resolve_hub(args, ctx)
+        candidate_ids = args.get("candidate_ids")
+        if args.get("retry_candidate_ids"):
+            rq = experiments.requeue_failed_candidates(
+                hub,
+                args["experiment_id"],
+                list(args["retry_candidate_ids"]),
+                reason=args.get("retry_reason", ""),
+            )
+            if rq["refused"] and not rq["requeued"]:
+                return error_response("conflict", "没有可重排的失败候选", "nothing_to_requeue", data=rq)
+            candidate_ids = (list(candidate_ids) if candidate_ids else []) + rq["requeued"]
         res = experiments.run_experiment_queue(
             hub,
             args["experiment_id"],
-            candidate_ids=args.get("candidate_ids"),
+            candidate_ids=candidate_ids,
             max_workers=args.get("max_workers"),
             max_wall_seconds=args.get("max_wall_seconds"),
         )

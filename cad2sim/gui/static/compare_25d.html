@@ -608,13 +608,15 @@ function renderDrilldown(candId) {
   const row = rowsById.get(candId);
   $('drillIdentity').textContent = `方案 ${candId} · run_id=${(row?.run_ids || []).join(', ') || '无'} · attempt_id=${(row?.attempt_ids || []).join(', ') || '无'}`;
 
-  const cBatches = candDiag?.drilldowns?.batches || [];
-  const bBatches = baseDiag?.drilldowns?.batches || [];
+  const cBatches = candDiag?.drilldown?.batches || candDiag?.drilldowns?.batches || [];
+  const bBatches = baseDiag?.drilldown?.batches || baseDiag?.drilldowns?.batches || [];
   if (cBatches.length) {
-    $('batchCompareWrap').innerHTML = `<table><thead><tr><th>批次</th><th>车次</th><th>实出/计划箱</th><th>当前耗时(s)</th><th>基准耗时(s)</th><th>超窗(s)</th></tr></thead><tbody>` +
+    $('batchCompareWrap').innerHTML = `<table><thead><tr><th>批次</th><th>车次</th><th>配零 / 总出货箱</th><th>当前耗时(s)</th><th>基准耗时(s)</th><th>超窗(s)</th></tr></thead><tbody>` +
       cBatches.map((cb, idx) => {
         const bb = bBatches[idx];
-        return `<tr><td>B${esc(cb.batch)}</td><td>${esc(cb.trucks)}</td><td>${esc(fmtNum(cb.actual_boxes, 0))} / ${esc(fmtNum(cb.planned_boxes, 0))}</td><td>${esc(fmtNum(cb.elapsed_s))}</td><td>${bb ? esc(fmtNum(bb.elapsed_s)) : '—'}</td><td>${esc(fmtNum(cb.overtime_s))}</td></tr>`;
+        const vCount = cb.vehicles ?? cb.trucks ?? '—';
+        const boxStr = `${fmtNum(cb.pick_boxes ?? cb.actual_boxes, 0)} / ${fmtNum(cb.total_boxes ?? cb.planned_boxes, 0)}`;
+        return `<tr><td>B${esc(cb.batch)}</td><td>${esc(vCount)}</td><td>${esc(boxStr)}</td><td>${esc(fmtNum(cb.elapsed_s))}</td><td>${bb ? esc(fmtNum(bb.elapsed_s)) : '—'}</td><td>${esc(fmtNum(cb.overtime_s))}</td></tr>`;
       }).join('') + `</tbody></table>`;
   } else {
     $('batchCompareWrap').innerHTML = '<div style="padding:10px" class="muted">当前拓扑无分批下钻数据</div>';

@@ -28,8 +28,15 @@
 - **局部变更必经审核**：修改模型参数必须走 `change_propose`（带 `base_revision`、`changes`、`allowed_changes`）→ 展示差异 → 用户确认后 `confirm_change`；撤回走 `restore_revision`。
 - **独立质量审查**：仿真完成后必须调用 `run_checks`（Q01–Q09）；出现 `fail` 或 `unverified` 时列出缺证或反例，禁止宣布正式结论。
 - **交付绑定 `run_id` 与根目录原子发布**：调用 `deliver_run` 指定已有 `run_id` 导出，正式 HTML 统一发布到工程根目录（`cad2sim_offline.html`、`kpi_report.html`、`<run_id>_openflow3d.html`、`<run_id>-<布局摘要>.html`），无有效轨迹时拒绝隐式重算；同名陌生文件或已手改文件返回 `conflict`，旧工程可通过 `migrate_deliverables` 核验后显式迁移。
+- **冻结实验与分层寻优权限分离**：执行瓶颈诊断与多方案寻优时，严格按 `diagnose_run`（只读）→ `create_experiment`（冻结快照）→ `propose_candidates` / `optimize_experiment`（先 Layer A 固定资源策略，获准后再 Layer B 资源边界）→ `compare_experiment` → `deliver_experiment`（发布根目录 `cad2sim_compare.html`，绝不覆盖 `cad2sim_offline.html`）→ 人工决策后 `propose_adoption`（生成标准 `changes.py` 草稿，不改确认设计）→ `confirm_change` → `run_simulation` 正式复算核对 → `deliver_run` 推进；历史复核走 `reproduce_candidate`，撤回走 `restore_revision`。缺失成本/能耗数据时一律标为未知，严禁填零或虚构达标。
 
-## 2. 四类标准任务范例
+## 2. 五类标准任务范例
+
+### 任务五：冻结诊断、多方案自动寻优与受控采纳
+1. `diagnose_run` 只读重算现有 `run_id` 的装车线占线与实际作业、并行等待并集、产能下限与可证伪发现。
+2. `list_strategies` / `validate_strategy` 核对当前拓扑支持的决策钩子，调用 `create_experiment` 冻结当前确认版本与工况（`allowed_changes.layer_b_resources` 默认关闭）。
+3. `optimize_experiment` 先在 Layer A 固定资源对比单因素与组合策略；确需探索获准资源范围时，再在 Layer B 执行整数步长探测与临界边界回测；调用 `compare_experiment` 获取 A/B 分层报告、Pareto 集与显式权衡依据。
+4. `deliver_experiment` 发布根目录 `cad2sim_compare.html`（必要时对省略动画的候选调用 `deliver_candidate`）；用户选定方案后，调用 `propose_adoption` → `confirm_change` → 正式 `run_simulation` + `audit_run` 核对一致后再 `deliver_run`；如需复核或归档调用 `reproduce_candidate` / `archive_experiment`。
 
 ### 任务一：从零新建工程
 1. `create_project` 创建空白工程（零预置业务）。

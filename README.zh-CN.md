@@ -19,7 +19,7 @@
 <p>
   <a href="#快速开始">快速开始</a> ·
   <a href="#工作原理">工作原理</a> ·
-  <a href="docs/TOOLS.md">64 个工具</a> ·
+  <a href="docs/TOOLS.md">83 个工具</a> ·
   <a href="docs/ARCHITECTURE.md">架构说明</a> ·
   <a href="docs/PROGRESS.md">演进记录</a> ·
   <a href="skills/cad2sim/SKILL.md">Agent Skill</a> ·
@@ -40,7 +40,7 @@
 ## 核心特性
 
 - **1:1 毫米级原图几何还原** — 工位、输送段与 AGV 路网严格锚定原始 DWG/DXF 毫米坐标，支持原图线稿叠加、俯视核图切换与待核路径虚线标识（投影误差门禁 `<= 0.1 px`），禁止手绘重排。
-- **为 AI Agent 而生（CLI + stdio MCP）** — 64 个带严格 JSON Schema 契约的统一工具，按 10 大功能域组织；支持按需检索、受约束局部改参（`change_propose` → `confirm_change`）与版本回退。无常驻 Web 后台，无内置反向 LLM 调用。
+- **为 AI Agent 而生（CLI + stdio MCP）** — 83 个带严格 JSON Schema 契约的统一工具，按 11 大功能域组织；支持按需检索、受约束局部改参（`change_propose` → `confirm_change`）、冻结实验诊断与分层多目标自动寻优（`diagnose_run`、`create_experiment`、`optimize_experiment`、`compare_experiment`）与版本回退。无常驻 Web 后台，无内置反向 LLM 调用。
 - **独立质量审查与防幻觉门禁** — 引擎跑通不代表业务正确。独立检查器（**Q01–Q09**）逐项审计物料守恒、空间净距、资源互斥、必经工序顺序、返工上限与订单尾托闭合；缺少证据一律返回 `unverified`，任何异常直接阻断交付。
 - **单文件全结果离线 HTML** — 双击即可在断网环境下查看 2.5D/俯视核图回放、KPI 卡片、设备利用率条、班次/批次与多工况对比、独立审查与几何核验结果、可搜索折叠订单明细以及完整参数来源。
 - **严格工作区与客户数据隔离** — 全部实际业务工程统一存放于本地 `workspaces/<project_id>/`（受 `.gitignore` 严格忽略），与通用工具包源码彻底隔离。
@@ -84,7 +84,7 @@ npm.cmd ci --ignore-scripts
 # 检查 Python / Node / DWG 解码器 / OpenFlow3D 就绪状态
 .\.venv\Scripts\python.exe -B -X utf8 -m cad2sim.cli doctor
 
-# 按 10 大功能域列出全部 64 个工具
+# 按 11 大功能域列出全部 83 个工具
 .\.venv\Scripts\python.exe -B -X utf8 -m cad2sim.cli tool list
 
 # 按中文或英文关键词搜索工具
@@ -120,13 +120,13 @@ npm.cmd ci --ignore-scripts
 4. **独立审查门禁**：引擎运行通过不代表业务正确；必须调用 `run_checks` / `audit_run` / `audit_exchange`，任何 `fail` 或 `unverified` 禁止宣布正式产能或交付结论。
 5. **唯一最终交付物**：统一输出单个自包含全结果离线 HTML（原生仿真调用 `deliver_run(output_format="html-bundle", run_id=...)`；单车换盘调用 `export_exchange(...)`）。
 
-## 64 个工具功能索引（10 大功能域）
+## 83 个工具功能索引（11 大功能域）
 
 工程独立版本管理需要 Git 和 Git LFS。使用 `project_init` 初始化独立仓库，详见[操作说明](docs/AI.md#本地工程版本)。
 
 完整参数契约与必填字段请查阅自动生成的权威索引 [`docs/TOOLS.md`](docs/TOOLS.md)。
 
-| 编号 | 功能域 | 包含工具（共 64 个） | 核心用途 |
+| 编号 | 功能域 | 包含工具（共 83 个） | 核心用途 |
 |---:|---|---|---|
 | **1** | **环境诊断与工具发现（6）** | `check_environment`, `find_tools`, `describe_tool`, `list_plugins`, `engine_capabilities`, `list_checks` | 探测运行依赖、检索工具契约、查询引擎与审查能力边界 |
 | **2** | **工作区与工程生命周期（11）** | `list_projects`, `create_project`, `get_context`, `list_runs`, `project_init`, `project_status`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore` | 管理 `workspaces/` 内工程、读取上下文与历史运行 |
@@ -134,10 +134,11 @@ npm.cmd ci --ignore-scripts
 | **4** | **图纸核图、空间测量与差异对比（7）** | `inspect_drawing`, `inspect_entities`, `locate_labels`, `query_region`, `measure_geometry`, `diff_layouts`, `diff_cad` | 编号核图、查图元坐标、定位标注、量距与两版图纸差异对比 |
 | **5** | **业务台账、角色与规则核验（6）** | `upsert_requirement`, `list_requirements`, `add_question`, `resolve_question`, `resolve_roles`, `validate_rework_rule` | 持久化业务需求与待答问题、映射设备角色、核验返工规则 |
 | **6** | **工艺编译、路由建模与设计确认（5）** | `plan_routes`, `compile_process`, `propose_design`, `confirm_design`, `compile_scenario` | 切分路由、编译中文工艺条款、提交草稿并确认正式版本 |
-| **7** | **受约束局部修改与版本回退（3）** | `change_propose`, `confirm_change`, `restore_revision` | 按对象 ID 与 `allowed_changes` 安全局部改参，支持回退历史版本 |
+| **7** | **受约束局部修改与版本回退（3）** | `change_propose`, `confirm_change`, `restore_revision` | 按对象 ID 与 `allowed_changes` 安全局部改参/改规则/换策略，支持无损回退历史版本 |
 | **8** | **仿真执行、工况对比与单车换盘（3）** | `run_simulation`, `compare_profiles`, `simulate_exchange` | 执行原生/OpenFlow3D 仿真、多工况对比与单车多线换盘测算 |
-| **9** | **独立质量审查、事件追踪与根因分析（8）** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | 独立质量门禁审查、事件流追踪、单箱轨迹与等待/异常根因定位 |
-| **10** | **结果交付与可复用能力/配方（11）** | `deliver_run`, `export_project`, `export_exchange`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | 导出单文件全结果离线 HTML（主推荐 `html-bundle` 与 `export_exchange`），以及查询/运行/管理声明式组合配方 |
+| **9** | **独立质量审查、事件追踪与根因分析（9）** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `diagnose_run`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | 独立质量门禁审查、区间并集诊断与产能下限核算、事件流追踪与异常根因定位 |
+| **10** | **冻结实验管理与多方案自动寻优（17）** | `list_strategies`, `validate_strategy`, `create_strategy_extension`, `create_experiment`, `propose_candidates`, `run_experiment`, `optimize_experiment`, `compare_experiment`, `deliver_experiment`, `deliver_candidate`, `propose_adoption`, `reproduce_candidate`, `experiment_status`, `pause_experiment`, `resume_experiment`, `archive_experiment`, `distill_strategy` | 冻结快照隔离实验、六维可插拔调度策略、A/B 分层自动寻优与 Pareto 选集、根目录对比回放、采纳草稿、复现清单与脱敏能力卡提炼 |
+| **11** | **结果交付与可复用能力/配方（12）** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | 原子发布根目录单文件离线 HTML（`cad2sim_offline.html` / `cad2sim_compare.html` / `kpi_report.html`）、迁移旧工程交付及管理声明式组合配方 |
 
 ## 五类端到端 AI 执行剧本
 
@@ -155,6 +156,9 @@ npm.cmd ci --ignore-scripts
 
 # 原生 2.5D 几何像素核验（俯视等比、待核虚线、底座中心、投影误差 <= 0.1px）
 .\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_native_view.py "<html路径>"
+
+# 多方案对比页离线 2.5D 回放与时间跳转一致性核验
+.\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_compare_view.py "<cad2sim_compare.html路径>"
 
 # 单车换盘 2.5D 几何核验
 .\.venv\Scripts\python.exe -B -X utf8 cad2sim/quality/check_exchange_view.py "<html路径>"

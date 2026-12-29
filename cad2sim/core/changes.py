@@ -580,25 +580,20 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
         prev_conf = model.saved_design(ws)
         prev_manifest = ws.load_manifest()
         prev_strategy = prev_manifest.get("strategy", "fifo-default")
-        if prev_conf.get("revision"):
-            existing_prev_snap = ws.load_revision_snapshot(prev_conf["revision"])
-            if existing_prev_snap is None:
-                ws.save_revision_snapshot(
-                    prev_conf["revision"],
-                    {
-                        "revision": prev_conf["revision"],
-                        "parent_revision": prev_conf.get("parent_revision"),
-                        "source": prev_conf.get("source"),
-                        "design": prev_conf.get("design", {}),
-                        "strategy": prev_strategy,
-                        "drawing": prev_conf.get("drawing"),
-                        "summary": "Confirmed snapshot before change",
-                        "change_diff": prev_conf.get("change_diff", []),
-                    },
-                )
-            elif "strategy" not in existing_prev_snap:
-                existing_prev_snap["strategy"] = prev_strategy
-                ws.write_json(ws.record_path(ws.revisions_dir, prev_conf["revision"], ".json"), existing_prev_snap)
+        if prev_conf.get("revision") and ws.load_revision_snapshot(prev_conf["revision"]) is None:
+            ws.save_revision_snapshot(
+                prev_conf["revision"],
+                {
+                    "revision": prev_conf["revision"],
+                    "parent_revision": prev_conf.get("parent_revision"),
+                    "source": prev_conf.get("source"),
+                    "design": prev_conf.get("design", {}),
+                    "strategy": prev_strategy,
+                    "drawing": prev_conf.get("drawing"),
+                    "summary": "Confirmed snapshot before change",
+                    "change_diff": prev_conf.get("change_diff", []),
+                },
+            )
         new_strategy = draft.get("strategy_after") or prev_strategy
         if draft.get("strategy_after"):
             prev_manifest["strategy"] = new_strategy
@@ -624,6 +619,7 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
                 "source": eff_source,
                 "design": draft["design"],
                 "strategy": new_strategy,
+                "parent_strategy": prev_strategy,
                 "drawing": prev_conf.get("drawing"),
                 "change_diff": draft["diff"],
                 "summary": f"Confirmed change draft {draft_id} ({len(draft['diff'])} edits)",
@@ -677,15 +673,32 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
         restored_strategy = snap.get("strategy")
         # Verify source files match snapshot (allowing manifest.strategy itself to differ when restoring a prior strategy!)
         source_matches = snap.get("source") == cur_source
-        if not source_matches and restored_strategy:
+        if not source_matches:
             from cad2sim.plugins.inputs.cad_dxf import source_hash
 
-            m_sim = ws.load_manifest()
-            m_sim.pop("reviewed_source", None)
-            m_sim.pop("name", None)
-            m_sim["strategy"] = restored_strategy
-            sim_key = model.digest([m_sim, [(e["path"], source_hash(p)) for e, p in model.sources(ws)]])
-            source_matches = snap.get("source") == sim_key
+            candidate_strats: list[str] = []
+            if restored_strategy:
+                candidate_strats.append(restored_strategy)
+            else:
+                # Recover historical strategy without ever mutating immutable prior snapshots:
+                # inspect child snapshots' parent_strategy + known strategies, verified strictly by SHA-256 source_key!
+                for rev_meta in ws.list_revisions():
+                    ch = ws.load_revision_snapshot(rev_meta["revision"])
+                    if ch and ch.get("parent_revision") == target_revision and ch.get("parent_strategy"):
+                        candidate_strats.append(ch["parent_strategy"])
+                for pid, cls in hub.registry._plugins.items():
+                    if cls.manifest.kind == "strategy" and pid not in candidate_strats:
+                        candidate_strats.append(pid)
+            src_hashes = [(e["path"], source_hash(p)) for e, p in model.sources(ws)]
+            for cand_s in candidate_strats:
+                m_sim = ws.load_manifest()
+                m_sim.pop("reviewed_source", None)
+                m_sim.pop("name", None)
+                m_sim["strategy"] = cand_s
+                if model.digest([m_sim, src_hashes]) == snap.get("source"):
+                    restored_strategy = cand_s
+                    source_matches = True
+                    break
         if not source_matches or cur_source != model.source_key(ws) or _current_revision(ws) != cur_rev:
             return _conflict_resp(cur_rev, request_id, "source_changed", "资料或版本已改变，不能套用旧绑定", target_revision)
         if restored_strategy:

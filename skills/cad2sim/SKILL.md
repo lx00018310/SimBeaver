@@ -5,7 +5,7 @@ description: 操作 CAD2Sim 物流仿真工具包，在仓内 workspaces/ 下完
 
 # CAD2Sim Agent 操作技能
 
-**有 CAD 的仿真默认执行[原尺寸、原位置 2.5D 规范](../../docs/standards/cad-25d.md)。** 完整入门、工作区红线与 64 个工具分类索引见 [`README.md`](../../README.md) 与自动生成的 [`docs/TOOLS.md`](../../docs/TOOLS.md)；复杂中文工艺条款与换盘路网契约见 [`docs/AI.md`](../../docs/AI.md)。
+**有 CAD 的仿真默认执行[原尺寸、原位置 2.5D 规范](../../docs/standards/cad-25d.md)。** 完整入门、工作区红线与 83 个工具分类索引见 [`README.md`](../../README.md) 与自动生成的 [`docs/TOOLS.md`](../../docs/TOOLS.md)；复杂中文工艺条款、冻结实验与换盘路网契约见 [`docs/AI.md`](../../docs/AI.md)。
 
 ## 核心规则
 
@@ -14,9 +14,11 @@ description: 操作 CAD2Sim 物流仿真工具包，在仓内 workspaces/ 下完
 3. **核图不猜设备**：用 `inspect_drawing` / `locate_labels` / `measure_geometry` / `query_region` 获取几何证据；歧义记录为 `add_question`，获用户答复后 `resolve_question`。
 4. **局部改参走受约束变更**：已确认工程的修改必须走 `change_propose`（带 `base_revision`、`changes`、`allowed_changes`）→ 核对 `diff` → `confirm_change`；撤回走 `restore_revision`。
 5. **独立审查门禁**：仿真完成后必须调用 `run_checks` / `audit_run` / `audit_exchange`；任何 `fail` 或 `unverified` 禁止宣布正式结论。
-6. **单文件全结果离线 HTML 交付**：原生仿真调用 `deliver_run(output_format="html-bundle", run_id=...)`；单车换盘调用 `export_exchange(run_id=..., layout=...)`；交付前尽可能运行 `scripts/check_offline.py` 与对应 2.5D 几何核验脚本。
+6. **工程根目录单文件离线 HTML 交付**：原生仿真调用 `deliver_run(output_format="html-bundle", run_id=...)` 发布至 `<project_root>/cad2sim_offline.html`；实验多方案对比调用 `deliver_experiment(experiment_id=...)` 发布至 `<project_root>/cad2sim_compare.html`（不覆盖主页面）；单车换盘调用 `export_exchange(run_id=..., layout=...)`；交付前尽可能运行 `scripts/check_offline.py` 与对应 2.5D 几何核验脚本（`check_native_view.py` / `check_compare_view.py`）。
 
 ## 关键接续要点
+
+- **瓶颈诊断与多方案分层寻优**：先用 `diagnose_run` 只读剖析现有运行瓶颈 → `create_experiment` 冻结版本与快照 → `optimize_experiment` / `compare_experiment` 先在 Layer A 固定资源对比六维调度策略，获准后再在 Layer B 探测资源边界与 Pareto 集 → `deliver_experiment` 发布对比页 → 人工决策后走 `propose_adoption` → `confirm_change` → 正式仿真核对 → `deliver_run`；复核走 `reproduce_candidate`，撤回走 `restore_revision`。
 
 - **多轮工艺编译**：有向输送先 `parse_sources` → `plan_routes`（逐交点给 `join`/`separate`）→ `compile_process`；续编带 `base_revision` 与 `resolutions`，仅用户明确排除的条件记作 `exclude_reason`。
 - **多轮局部修改**：每轮 `change_propose` 使用新 `request_id` 与同一确认版 `base_revision`，接上前稿带 `parent_draft_id`；跨会话通过 `get_context.change_drafts` 接续。

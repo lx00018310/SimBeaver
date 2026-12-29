@@ -299,6 +299,25 @@ class TestPlan5P4P5PoliciesAndLedger(unittest.TestCase):
             self.assertIn("死锁", dead_att["error"])
             self.assertEqual(state["candidates"][deadlock_cid]["status"], "failed")
 
+            # Explicit requeue: archives (never deletes) the old attempt, refunds candidate budget, refuses non-failed
+            used_before = state["budget_used"]["candidates_evaluated"]
+            rq = exp.requeue_failed_candidates(hub, eid, [deadlock_cid, safe_cid, "cand-nonexistent"], reason="测试重排")
+            self.assertEqual(rq["requeued"], [deadlock_cid])
+            self.assertEqual({r["candidate_id"] for r in rq["refused"]}, {safe_cid, "cand-nonexistent"})
+            self.assertEqual(rq["archived_attempts_total"], 1)
+            with self.assertRaises(exp.ExperimentError):
+                exp.requeue_failed_candidates(hub, eid, [deadlock_cid], reason=" ")
+            st_rq = exp.load_experiment_state(hub.ws, eid)
+            self.assertEqual(st_rq["candidates"][deadlock_cid]["status"], "queued")
+            self.assertEqual(st_rq["budget_used"]["candidates_evaluated"], used_before - 1)
+            self.assertEqual(st_rq["attempt_history"][0]["candidate_id"], deadlock_cid)
+            self.assertEqual(st_rq["attempt_history"][0]["archived_reason"], "测试重排")
+            exp.run_experiment_queue(hub, eid, candidate_ids=[deadlock_cid], max_workers=1)
+            st_again = exp.load_experiment_state(hub.ws, eid)
+            # Deterministic deadlock reproduces identically after requeue; candidate budget re-counted exactly once
+            self.assertEqual(st_again["candidates"][deadlock_cid]["status"], "failed")
+            self.assertEqual(st_again["budget_used"]["candidates_evaluated"], used_before)
+
             safe_att = _att(state, safe_cid)
             self.assertEqual(safe_att["status"], "ok", safe_att.get("error"))
             self.assertEqual(safe_att["physically_valid"], "pass")

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import copy
 import itertools
-import math
 import statistics
 import time
 from typing import Any
@@ -679,13 +678,13 @@ def compare_experiment(
     best_b = min(layer_b_valid, key=lambda s: _lexicographic_sort_key(s, objectives, base_params, base_rules)) if layer_b_valid else None
     marginal_b_over_a = _delta_vs_baseline(best_b, best_a, obj_ids) if (best_a and best_b) else None
 
-    # Load baseline diagnosis capacity bounds if baseline ran
+    # Load baseline diagnosis capacity analysis if baseline ran
     baseline_capacity_bounds = None
     if baseline and baseline["attempt_ids"]:
         b_diag_p = edir / "candidates" / "attempts" / f"{baseline['attempt_ids'][0]}.diag.json"
         b_diag = ws.read_json(b_diag_p)
         if b_diag:
-            baseline_capacity_bounds = b_diag.get("capacity_bounds")
+            baseline_capacity_bounds = b_diag.get("capacity_analysis") or b_diag.get("capacity_bounds")
 
     comparison = {
         "comparison_id": "cmp-" + model.digest([experiment_id, state["version"], len(summaries)])[:12],
@@ -1274,6 +1273,7 @@ def optimize_experiment(
             )
         allow_b = allow_b and include_layer_b
 
+    initial_wall = float(state["budget_used"].get("wall_seconds", 0.0))
     t_opt_start = time.perf_counter()
     wall_budget = float(budget["max_wall_seconds"])
     workers = max(1, min(int(max_workers or budget.get("max_workers", 1)), int(budget.get("max_workers", 1))))
@@ -1285,7 +1285,7 @@ def optimize_experiment(
         return max(0, int(budget["max_candidates"]) - int(st["budget_used"].get("candidates_evaluated", 0)))
 
     def _wall_exhausted(st: dict[str, Any]) -> bool:
-        return (float(st["budget_used"].get("wall_seconds", 0.0)) + (time.perf_counter() - t_opt_start)) >= wall_budget
+        return (initial_wall + (time.perf_counter() - t_opt_start)) >= wall_budget
 
     def _record_round_history(
         round_idx: int,

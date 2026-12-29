@@ -6,11 +6,9 @@ import math
 from collections import Counter, defaultdict
 from typing import Any
 
-from cad2sim.core.design import process_mode
 from cad2sim.quality.audit import audit_trace
 from cad2sim.quality.checks import _make_check, summarize_checks
 from cad2sim.quality.events import extract_events_from_native_trace
-from cad2sim.quality.geometry import check_run
 
 
 def union_interval_seconds(intervals: list[tuple[float, float]]) -> float:

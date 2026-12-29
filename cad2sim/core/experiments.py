@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import math
 import os
 import re
@@ -1421,6 +1420,7 @@ def run_experiment_queue(
 
     workers = max(1, min(int(max_workers or budget.get("max_workers", 1)), int(budget.get("max_workers", 1))))
     wall_limit = float(max_wall_seconds if max_wall_seconds is not None else budget["max_wall_seconds"])
+    initial_wall = float(state["budget_used"].get("wall_seconds", 0.0))
     t_run_start = time.perf_counter()
 
     # Select target candidates in deterministic order
@@ -1465,7 +1465,7 @@ def run_experiment_queue(
             if state["status"] in ("paused", "cancelled"):
                 stop_reason = "user_paused" if state["status"] == "paused" else "user_cancelled"
                 break
-            elapsed_total = float(state["budget_used"]["wall_seconds"]) + (time.perf_counter() - t_run_start)
+            elapsed_total = initial_wall + (time.perf_counter() - t_run_start)
             if state["budget_used"]["candidates_evaluated"] >= int(budget["max_candidates"]):
                 stop_reason = "budget_exhausted"
                 break
@@ -1634,6 +1634,75 @@ def _worker_execute_attempt(
 
     hub = Cad2SimHub(Path(project_root))
     return execute_single_attempt_pure(hub, spec, snapshot, candidate, scenario_id, seed)
+
+
+def requeue_failed_candidates(
+    hub,
+    experiment_id: str,
+    candidate_ids: list[str],
+    *,
+    reason: str,
+    expected_version: int | None = None,
+) -> dict[str, Any]:
+    """Explicitly requeue FAILED candidates (e.g. after infrastructure aborts) while archiving every old attempt.
+
+    Old attempts are never deleted: they move to ``attempt_history`` with the stated reason. Only candidates whose
+    status is ``failed`` may be requeued; completed / unsupported / invalid candidates are refused. The candidate
+    budget is refunded for the requeued candidates (they will be re-counted on completion); consumed solves stay charged.
+    """
+    if not reason or not reason.strip():
+        raise ExperimentError("重排失败候选必须说明理由", status="failed", code="invalid_input")
+    ws = hub.ws
+    edir = experiment_dir(ws, experiment_id)
+    requeued: list[str] = []
+    refused: list[dict[str, str]] = []
+    with ws.write_lock():
+        state = load_experiment_state(ws, experiment_id)
+        if expected_version is not None and state["version"] != expected_version:
+            raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
+        if state["status"] in ("paused", "archived"):
+            raise ExperimentError(
+                f"实验当前状态 {state['status']} 不允许重排候选",
+                status="conflict",
+                code="experiment_not_runnable",
+            )
+        history = state.setdefault("attempt_history", [])
+        for cid in candidate_ids:
+            cand = state["candidates"].get(cid)
+            if cand is None:
+                refused.append({"candidate_id": cid, "reason": "候选不存在"})
+                continue
+            if cand.get("status") != "failed":
+                refused.append({"candidate_id": cid, "reason": f"仅允许重排 failed 候选，当前为 {cand.get('status')}"})
+                continue
+            for aid, att in list(state["attempts"].items()):
+                if att["candidate_id"] == cid:
+                    history.append(dict(att, archived_reason=reason.strip(), archived_at=_now_iso()))
+                    del state["attempts"][aid]
+            cand["status"] = "queued"
+            cand["rejection_reason"] = None
+            ws.write_json(edir / "candidates" / f"{cid}.json", cand)
+            if cid in state["finished_candidates"]:
+                state["finished_candidates"].remove(cid)
+                state["budget_used"]["candidates_evaluated"] = max(
+                    0, int(state["budget_used"].get("candidates_evaluated", 0)) - 1
+                )
+            if cid not in state["pending_candidates"]:
+                state["pending_candidates"].append(cid)
+            requeued.append(cid)
+        if requeued:
+            if state.get("stop_reason") in ("budget_exhausted", "baseline_invalid"):
+                state["stop_reason"] = None
+            state["status"] = "partial"
+            state["version"] += 1
+            _save_experiment_state_unlocked(ws, edir, state)
+    return {
+        "experiment_id": experiment_id,
+        "requeued": requeued,
+        "refused": refused,
+        "reason": reason.strip(),
+        "archived_attempts_total": len(state.get("attempt_history", [])),
+    }
 
 
 def get_experiment_status(hub, experiment_id: str) -> dict[str, Any]:

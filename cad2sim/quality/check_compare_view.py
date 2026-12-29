@@ -122,6 +122,14 @@ def verify_compare(path: Path) -> dict:
             if excluded_count_in_data != excluded_rows_rendered:
                 raise ValueError(f"排除候选展示数量不符: {excluded_rows_rendered} != {excluded_count_in_data}")
 
+            # 8. Verify batch drilldown table renders when diagnosis contains batches
+            batch_expected = page.evaluate(
+                "() => { const d = window.__CAD2SIM_COMPARE__.diagnoses?.[window.__COMPARE_DEBUG__.activeCandId]; return (d?.drilldown?.batches || d?.drilldowns?.batches || []).length; }"
+            )
+            batch_rendered = page.evaluate("() => document.querySelectorAll('#batchCompareWrap tbody tr').length")
+            if batch_expected != batch_rendered:
+                raise ValueError(f"批次下钻表展示行数不符: {batch_rendered} != {batch_expected}")
+
             if network_reqs:
                 errors.append(f"离线页面发起非法网络请求: {network_reqs}")
             if errors:

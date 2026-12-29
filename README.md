@@ -19,7 +19,7 @@
 <p>
   <a href="#quick-start">Quick Start</a> ·
   <a href="#how-it-works">How It Works</a> ·
-  <a href="docs/TOOLS.md">64 Tools</a> ·
+  <a href="docs/TOOLS.md">83 Tools</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/PROGRESS.md">Progress</a> ·
   <a href="skills/cad2sim/SKILL.md">Agent Skill</a> ·
@@ -40,7 +40,7 @@ Instead of manually redrawing factory layouts inside heavyweight desktop simulat
 ## Why CAD2Sim?
 
 - **1:1 Millimeter CAD Grounding** — Stations, conveyors, and AGV/AMR paths are derived directly from source DWG/DXF coordinates with original linework overlay and top-down plan verification (`<= 0.1 px` projection check). No hand-drawn approximations or artificial rescaling.
-- **Built for AI Agents (CLI + stdio MCP)** — 64 schema-validated tools organized into 10 functional domains, with structured discovery (`find_tools`, `describe_tool`), constrained parameter edits (`change_propose` → `confirm_change`), and revision rollback. No always-on web server or built-in reverse LLM calls.
+- **Built for AI Agents (CLI + stdio MCP)** — 83 schema-validated tools organized into 11 functional domains, with structured discovery (`find_tools`, `describe_tool`), constrained parameter edits (`change_propose` → `confirm_change`), layered diagnosis & optimization (`diagnose_run`, `create_experiment`, `optimize_experiment`, `compare_experiment`), and revision rollback. No always-on web server or built-in reverse LLM calls.
 - **Independent Verification & Zero-Hallucination Gates** — Simulation completion never equals engineering sign-off. Independent checks (**Q01–Q09**) audit mass/box conservation, spatial clearance, resource mutex conflicts, required operation sequences, rework bounds, and order tail-pallet closure.
 - **Single-File Offline HTML Deliverable** — Every verified run exports to one portable, zero-network HTML file containing interactive 2.5D/plan-view playback, KPI cards, equipment utilization bars, shift/batch tables, audit & geometry reports, searchable order details, and full parameter provenance.
 - **Strict Workspace & Customer-Data Isolation** — All real engineering projects live under local `workspaces/<project_id>/` (strictly `.gitignore`-excluded), keeping customer drawings and orders completely separate from the open-source toolkit.
@@ -83,13 +83,13 @@ python -m venv .venv
 npm ci --ignore-scripts
 ```
 
-### 2. Verify Environment & Explore the 64 Tools
+### 2. Verify Environment & Explore the 83 Tools
 
 ```bash
 # Check Python, Node.js, DWG decoder, and OpenFlow3D readiness
 python -B -X utf8 -m cad2sim.cli doctor
 
-# List all 64 tools grouped by 10 functional domains
+# List all 83 tools grouped by 11 functional domains
 python -B -X utf8 -m cad2sim.cli tool list
 
 # Search tools by keyword (English or Chinese)
@@ -119,13 +119,13 @@ Replace `<repo-root>` with your local path to `cad2sim` (defaults to `<repo-root
 
 > On macOS/Linux, set `"command"` to `"<repo-root>/.venv/bin/python"`.
 
-## Unified 64-Tool Surface (10 Domains)
+## Unified 83-Tool Surface (11 Domains)
 
 Local project history requires Git and Git LFS. Use `project_init` for a separate repository per project. [Workflow](docs/AI.md#本地工程版本)
 
 Full auto-generated schemas and required arguments are documented in [`docs/TOOLS.md`](docs/TOOLS.md).
 
-| # | Domain | Tools (64 total) | Purpose |
+| # | Domain | Tools (83 total) | Purpose |
 |---:|---|---|---|
 | **1** | **Environment & Discovery (6)** | `check_environment`, `find_tools`, `describe_tool`, `list_plugins`, `engine_capabilities`, `list_checks` | Probe runtime dependencies, discover tools, inspect engine & check capabilities |
 | **2** | **Workspace & Lifecycle (11)** | `list_projects`, `create_project`, `get_context`, `list_runs`, `project_init`, `project_status`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore` | Manage isolated projects in `workspaces/`, read context & run history |
@@ -133,10 +133,11 @@ Full auto-generated schemas and required arguments are documented in [`docs/TOOL
 | **4** | **Drawing & Geometry (7)** | `inspect_drawing`, `inspect_entities`, `locate_labels`, `query_region`, `measure_geometry`, `diff_layouts`, `diff_cad` | Inspect entities/blocks, locate CAD text labels, measure distances, diff CAD revisions |
 | **5** | **Ledger & Rules (6)** | `upsert_requirement`, `list_requirements`, `add_question`, `resolve_question`, `resolve_roles`, `validate_rework_rule` | Persist requirements & open questions, map equipment roles, validate rework bounds |
 | **6** | **Process & Design (5)** | `plan_routes`, `compile_process`, `propose_design`, `confirm_design`, `compile_scenario` | Split conveyor routes, compile process clauses, stage & confirm frozen design revisions |
-| **7** | **Constrained Changes (3)** | `change_propose`, `confirm_change`, `restore_revision` | Scoped parameter/layout diffs with `allowed_changes` guardrails and revision rollback |
+| **7** | **Constrained Changes (3)** | `change_propose`, `confirm_change`, `restore_revision` | Scoped parameter/rule/strategy/layout diffs with `allowed_changes` guardrails and revision rollback |
 | **8** | **Simulation & Exchange (3)** | `run_simulation`, `compare_profiles`, `simulate_exchange` | Execute Native DES / OpenFlow3D runs, profile comparisons, and pallet-exchange studies |
-| **9** | **Quality Audit & Tracing (8)** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | Independent Q01–Q09 audits, event stream queries, per-box traces & root-cause analysis |
-| **10** | **Delivery & Recipes (11)** | `deliver_run`, `export_project`, `export_exchange`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | Export single-file offline HTML (`html-bundle` / `export_exchange`) & manage declarative recipes |
+| **9** | **Quality Audit & Diagnosis (9)** | `verify_project`, `run_checks`, `audit_run`, `audit_exchange`, `diagnose_run`, `get_events`, `trace_load`, `explain_wait`, `inspect_issue` | Independent Q01–Q09 audits, bottleneck & union-wait diagnosis, event traces & root-cause analysis |
+| **10** | **Experiments & Optimization (17)** | `list_strategies`, `validate_strategy`, `create_strategy_extension`, `create_experiment`, `propose_candidates`, `run_experiment`, `optimize_experiment`, `compare_experiment`, `deliver_experiment`, `deliver_candidate`, `propose_adoption`, `reproduce_candidate`, `experiment_status`, `pause_experiment`, `resume_experiment`, `archive_experiment`, `distill_strategy` | Frozen-snapshot experiments, 6-hook scheduling policies, layered A/B auto-optimization, Pareto selection, offline comparison HTML, adoption drafts, reproduction & capability distillation |
+| **11** | **Delivery & Recipes (12)** | `deliver_run`, `export_project`, `export_exchange`, `migrate_deliverables`, `list_capabilities`, `list_recipes`, `run_recipe`, `extract_recipe`, `project_recipes`, `save_recipe`, `review_recipe`, `disable_recipe` | Atomically publish root-level offline HTML (`cad2sim_offline.html` / `cad2sim_compare.html`) & manage declarative recipes |
 
 ## End-to-End Agent Playbooks
 
@@ -156,6 +157,9 @@ python scripts/check_offline.py "<path-to-cad2sim_offline.html>"
 
 # Native 2.5D geometry & CAD overlay projection check (<= 0.1 px error)
 python cad2sim/quality/check_native_view.py "<path-to-cad2sim_offline.html>"
+
+# Experiment comparison & 2.5D candidate replay view check
+python cad2sim/quality/check_compare_view.py "<path-to-cad2sim_compare.html>"
 
 # Single-vehicle pallet-exchange view check
 python cad2sim/quality/check_exchange_view.py "<path-to-exchange.html>"

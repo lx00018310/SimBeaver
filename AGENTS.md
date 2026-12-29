@@ -26,7 +26,7 @@
 # 运行合同与规范一致性检查
 .\.venv\Scripts\python.exe -B -X utf8 scripts/check_contracts.py
 
-# 重新生成 docs/TOOLS.md 并核对 64 工具索引
+# 重新生成 docs/TOOLS.md 并核对全部统一工具索引
 .\.venv\Scripts\python.exe -B -X utf8 scripts/gen_tools_doc.py
 .\.venv\Scripts\python.exe -B -X utf8 -m cad2sim.cli tool list
 

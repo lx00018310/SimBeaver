@@ -1,5 +1,14 @@
 # CAD2Sim 迭代进度与演进记录（Progress）
 
+## 工程根目录 HTML 交付、仿真诊断与多方案自动寻优（PLAN-5）
+
+- **根目录原子交付与冲突保护（P1）**：所有正式离线 HTML 统一通过 `ProjectWorkspace.publish_html` 原子发布至工程根目录（`cad2sim_offline.html`、`kpi_report.html`、`cad2sim_compare.html`、`cad2sim_<短实验ID>_<短候选ID>.html`、`<run_id>_openflow3d.html`、`<run_id>-<布局摘要>.html`），内部暂存与非 HTML 产物保留在 `.cad2sim/out/`；交付台账登记摘要并拦截陌生文件或手改文件覆盖冲突（支持 `reject` / `backup_and_replace` / `overwrite`）；提供 `migrate_deliverables` 显式核验迁移旧交付；清缓存与重置不触碰根目录正式 HTML 与实验历史。
+- **冻结实验隔离、独立诊断与防篡改审查（P2–P3）**：新增第 13 份权威契约 `cad2sim/spec/experiment.schema.json`；抽出纯函数 `evaluate_bundle` 与内容寻址只读快照，实现实验与主工程完全隔离；新增 `diagnose_run` 按原始事件与区间并集重算等待、装车线占线与实际作业、产能必要下限与可证伪假设；扩展独立实验审查拦截篡改 KPI、缺车、跨车队、错线与 Layer A 越权改资源。
+- **六维可插拔调度钩子与串并行账本（P4–P5）**：将入场排序、分批均衡、拆垛余料优先、码垛选位、AGV 派单与装车延迟占线（`first_pallet_ready` / `kit_ratio` / `sync_estimated` + 真实 WIP 缓冲反压与死锁检测）解耦为可验证钩子，支持 `list_strategies` / `validate_strategy`、拓扑能力矩阵与 `unsupported` 显式拒绝；实现顺序与 Windows `spawn` 有界并行一致的实验执行、预算截断、版本冲突校验与损坏摘要隔离恢复。
+- **分层自动寻优、多目标 Pareto 选集与受控策略扩展（P6–P8）**：新增 `cad2sim/kernel/optimization.py`，实现诊断驱动的确定性多轮分层寻优（基准 → Layer A 单因素 → 依赖结果的组合细化 → 获准 Layer B 资源探测与边界回测 → 独立复核种子）、精确 Pareto 非支配集（硬约束优先、缺失成本/能耗标为未知不填零、物理无效排除排名）及受控声明式扩展（`create_strategy_extension`）与脱敏能力卡提炼（`distill_strategy`，带客户信息防泄漏扫描）。
+- **离线对比回放、方案采纳与复现闭环（P9–P10）**：新增 `CompareHtmlPlugin`（`compare-html`）与 `compare_25d.html`，发布自包含根目录 `cad2sim_compare.html` 及单候选导出 `deliver_candidate`，支持 2.5D 原图交互回放、单步事件、时间跳转一致性与基准/候选轨迹隔离（配套 `cad2sim/quality/check_compare_view.py` 断网 Playwright 核验）；分离查看/导出与 `propose_adoption`（走既有 `changes.py` 草稿→`confirm_change`→正式复算核对→`restore_revision` 无损回退），支持 `reproduce_candidate` 复现等级评估与 `archive_experiment` 保护性归档。
+- **工具目录扩展至 83 个统一工具（11 大功能域）**：全量契约检查、跨拓扑泛化（双线混合出货 + 连续输送）与 `docs/TOOLS.md` 自动生成同步通过。
+
 ## 双线调度与逐车装车
 
 - 排车明细保留逐车整板和配零数量，支持纯整板车次。双线调度可启用三组专职 AGV，按车次独占装车线。旧配置保持原有车队模式。

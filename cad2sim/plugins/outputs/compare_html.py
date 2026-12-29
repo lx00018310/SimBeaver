@@ -98,7 +98,9 @@ def deliver_experiment_compare(
     # Order priority for embedding full 2.5D replays within byte budget
     priority_ids: list[str] = []
     if embed_candidate_ids:
-        priority_ids.extend(embed_candidate_ids)
+        for cid in embed_candidate_ids:
+            if cid and cid not in priority_ids:
+                priority_ids.append(cid)
     else:
         for cid in [
             cmp["baseline_candidate_id"],
@@ -125,6 +127,8 @@ def deliver_experiment_compare(
     used_bytes = 0
 
     for cid in priority_ids:
+        if cid in embedded_replays:
+            continue
         cand = state["candidates"].get(cid)
         if not cand or cand.get("status") != "completed":
             continue
@@ -140,9 +144,9 @@ def deliver_experiment_compare(
         tr_full, _aud, diag = _verify_attempt_integrity(ws, edir, att_rec)
         if diag:
             diagnoses[cid] = {
-                "drilldowns": diag.get("drilldowns") or {},
+                "drilldown": diag.get("drilldown") or diag.get("drilldowns") or {},
                 "findings": diag.get("findings") or [],
-                "capacity_bounds": diag.get("capacity_bounds") or {},
+                "capacity_analysis": diag.get("capacity_analysis") or diag.get("capacity_bounds") or {},
             }
 
         snap_used = tr_full.get("snapshot") or {}
