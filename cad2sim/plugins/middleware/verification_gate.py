@@ -60,7 +60,7 @@ def render_verification_deck_html(
                     {"label": "AGV 路网边", "value": str(edge_count)},
                 ],
             },
-            "body_html": f"<div class='sub-card' style='background:#ffffff'>{svg}</div>",
+            "body_html": f"<div class='cad-figure' data-cad-visual='true'>{svg}</div>",
         },
         {
             "id": "sec-conv",
@@ -78,7 +78,7 @@ def render_verification_deck_html(
             "title": "参数来源与假设",
             "eyebrow": "03 · 异常优先核对",
             "heading": "参数来源台账与待确认假设（ASSUMED 置顶）",
-            "question": "优先审阅标黄的 ASSUMED 假设参数，再核对已确认的 CAD/文档参数。",
+            "question": "优先审阅标红的 ASSUMED 假设参数，再核对已确认的 CAD/文档参数。",
             "header_right_html": f"<div style='display:flex;gap:8px;flex-wrap:wrap'>{asm_pills}</div>",
             "body_html": (
                 asm_callout
@@ -173,28 +173,29 @@ def _render_layout_svg(layout: dict[str, Any]) -> str:
     def ty(y: float) -> float:
         return vh - 20.0 - (y - b["y_min"]) * scale
 
-    parts = [f'<svg viewBox="0 0 {vw} {vh}" style="width:100%;height:auto;background:#f8f9fb;border:1px solid #e5e7eb;border-radius:10px">']
+    # CAD/modeling topology drawing: exempt from light UI chrome palette; use high-contrast CAD blueprint styling
+    parts = [f'<svg viewBox="0 0 {vw} {vh}" style="width:100%;height:auto;background:#0c1422;border:1px solid #1e293b;border-radius:10px">']
     for z in layout.get("zones", []):
         x1, x2 = tx(z["x_min"]), tx(z["x_max"])
         y1, y2 = ty(z["y_max"]), ty(z["y_min"])
-        parts.append(f'<rect x="{x1:.1f}" y="{y1:.1f}" width="{max(x2-x1,2):.1f}" height="{max(y2-y1,2):.1f}" fill="#6b7280" fill-opacity="0.08" stroke="#6b7280" stroke-width="1.2" rx="4"/>')
-        parts.append(f'<text x="{x1+4:.1f}" y="{y1+12:.1f}" fill="#111827" font-size="10" font-weight="600">{html.escape(z["name"])}</text>')
+        parts.append(f'<rect x="{x1:.1f}" y="{y1:.1f}" width="{max(x2-x1,2):.1f}" height="{max(y2-y1,2):.1f}" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-width="1.2" rx="4"/>')
+        parts.append(f'<text x="{x1+4:.1f}" y="{y1+12:.1f}" fill="#bae6fd" font-size="10" font-weight="600">{html.escape(z["name"])}</text>')
 
     nodes_map = {n["id"]: n for n in layout.get("road_network", {}).get("nodes", [])}
     for e in layout.get("road_network", {}).get("edges", []):
         n1, n2 = nodes_map.get(e["from"]), nodes_map.get(e["to"])
         if n1 and n2:
-            parts.append(f'<line x1="{tx(n1["x"]):.1f}" y1="{ty(n1["y"]):.1f}" x2="{tx(n2["x"]):.1f}" y2="{ty(n2["y"]):.1f}" stroke="#059669" stroke-opacity="0.55" stroke-width="1.4" stroke-dasharray="4 3"/>')
+            parts.append(f'<line x1="{tx(n1["x"]):.1f}" y1="{ty(n1["y"]):.1f}" x2="{tx(n2["x"]):.1f}" y2="{ty(n2["y"]):.1f}" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1.4" stroke-dasharray="4 3"/>')
 
     for cv in layout.get("conveyors", []):
-        parts.append(f'<line x1="{tx(cv["start"][0]):.1f}" y1="{ty(cv["start"][1]):.1f}" x2="{tx(cv["end"][0]):.1f}" y2="{ty(cv["end"][1]):.1f}" stroke="#059669" stroke-width="3.0" stroke-linecap="round"/>')
+        parts.append(f'<line x1="{tx(cv["start"][0]):.1f}" y1="{ty(cv["start"][1]):.1f}" x2="{tx(cv["end"][0]):.1f}" y2="{ty(cv["end"][1]):.1f}" stroke="#34d399" stroke-width="3.0" stroke-linecap="round"/>')
 
     for st in layout.get("stations", []):
         sw = max(st.get("width", 1600) * scale, 10)
         sh = max(st.get("height", 1600) * scale, 10)
         sx, sy = tx(st["x"]) - sw / 2, ty(st["y"]) - sh / 2
-        parts.append(f'<rect x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sh:.1f}" fill="#111827" stroke="#059669" stroke-width="1.2" rx="3"/>')
-        parts.append(f'<text x="{tx(st["x"]):.1f}" y="{ty(st["y"])+3:.1f}" fill="#ffffff" font-size="9" text-anchor="middle">{html.escape(st["id"])}</text>')
+        parts.append(f'<rect x="{sx:.1f}" y="{sy:.1f}" width="{sw:.1f}" height="{sh:.1f}" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2" rx="3"/>')
+        parts.append(f'<text x="{tx(st["x"]):.1f}" y="{ty(st["y"])+3:.1f}" fill="#f8fafc" font-size="9" text-anchor="middle">{html.escape(st["id"])}</text>')
 
     parts.append("</svg>")
     return "".join(parts)

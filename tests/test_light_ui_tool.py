@@ -148,6 +148,32 @@ class TestLightUiTool(unittest.TestCase):
         self.assertFalse(chk["ok"])
         self.assertIn("portal_iframe_hidden_missing", {i["code"] for i in chk["issues"]})
 
+    def test_cad_drawing_svg_and_figure_exempt_from_color_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "cad_exempt_ok.html"
+            cad_svg = (
+                "<div class='cad-figure' data-cad-visual='true'>"
+                "<div style='color:#38bdf8;background:#0c1422'>CAD 图层图例（深底蓝图）</div>"
+                "<svg viewBox='0 0 200 100' style='background:#0c1422'>"
+                "<rect x='10' y='10' width='80' height='40' fill='#1e293b' stroke='#38bdf8'/>"
+                "<line x1='10' y1='60' x2='180' y2='60' stroke='#fbbf24'/>"
+                "<text x='50' y='35' fill='#ffffff'>ST-01</text>"
+                "</svg></div>"
+            )
+            res = self.catalog.call_tool(
+                "compose_report_html",
+                {
+                    "output_path": str(out_file),
+                    "title": "布局核验",
+                    "extra_css": ".cad-figure { background: #0c1422; }",
+                    "sections": [{"title": "拓扑图", "body_html": cad_svg}],
+                },
+                {},
+            )
+            self.assertEqual(res["status"], "ok", res)
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            self.assertEqual(chk["status"], "ok", chk)
+
 
 if __name__ == "__main__":
     unittest.main()

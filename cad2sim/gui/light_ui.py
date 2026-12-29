@@ -303,17 +303,76 @@ if (pages.length) openTab(0);
 </html>"""
 
 
+_CAD_SCOPED_CSS_RULE = re.compile(
+    r"(?:^|[}\n])\s*(?:[^{};]*?(?:\.cad-figure|\[data-cad-visual|\bsvg\b|\bcanvas\b)[^{};]*)\{[^{}]*\}",
+    re.IGNORECASE | re.S,
+)
+
+
+def _strip_cad_visual_containers(html_text: str) -> str:
+    """Remove balanced HTML containers marked with data-cad-visual or class='... cad-figure ...'."""
+    marker_re = re.compile(
+        r"<(?P<tag>div|figure|section|article)\b[^>]*(?:data-cad-visual\b|\bclass=[\"'][^\"']*\bcad-figure\b[^\"']*[\"'])[^>]*>",
+        re.IGNORECASE,
+    )
+    out: list[str] = []
+    pos = 0
+    while True:
+        m = marker_re.search(html_text, pos)
+        if not m:
+            out.append(html_text[pos:])
+            break
+        out.append(html_text[pos : m.start()])
+        tag = m.group("tag").lower()
+        tag_re = re.compile(rf"</?{tag}\b[^>]*>", re.IGNORECASE)
+        depth = 1
+        scan = m.end()
+        while depth > 0:
+            tm = tag_re.search(html_text, scan)
+            if not tm:
+                scan = len(html_text)
+                break
+            token = tm.group(0)
+            if token.startswith("</"):
+                depth -= 1
+            elif not token.endswith("/>"):
+                depth += 1
+            scan = tm.end()
+        pos = scan
+    return "".join(out)
+
+
+def _strip_cad_visual_regions(html_text: str) -> str:
+    """Strip scripts and CAD/modeling visual regions (<svg>, <canvas>, .cad-figure / data-cad-visual).
+
+    CAD drawings, millimeter topology maps, and 2.5D/3D engineering views are exempt from
+    the light-background and green/red-only UI chrome restrictions so they render with optimal
+    engineering legibility (e.g., dark CAD canvas + crisp white labels + multi-layer colors).
+    """
+    cleaned = re.sub(r"<script[^>]*>.*?</script>", "", html_text, flags=re.S | re.I)
+    cleaned = _strip_cad_visual_containers(cleaned)
+    cleaned = re.sub(r"<svg\b[^>]*>.*?</svg>", "", cleaned, flags=re.S | re.I)
+    cleaned = re.sub(r"<canvas\b[^>]*>.*?</canvas>", "", cleaned, flags=re.S | re.I)
+    cleaned = re.sub(
+        r"(<style\b[^>]*>)(.*?)(</style>)",
+        lambda m: m.group(1) + _CAD_SCOPED_CSS_RULE.sub("\n", m.group(2)) + m.group(3),
+        cleaned,
+        flags=re.S | re.I,
+    )
+    return cleaned
+
+
 def _check_single_html_page(html_text: str, label: str) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
-    # Strip <script type="application/json"> and window.__CAD2SIM_DATA__ blobs before regex checks
-    cleaned = re.sub(r"<script[^>]*>.*?</script>", "", html_text, flags=re.S | re.I)
+    # Strip <script> and exempt CAD/modeling visual regions (<svg>, <canvas>, .cad-figure, data-cad-visual)
+    cleaned = _strip_cad_visual_regions(html_text)
 
     if _DARK_BG_PATTERN.search(cleaned):
         issues.append(
             {
                 "scope": label,
                 "code": "dark_background_forbidden",
-                "message": "检测到深色背景色值（如 #0c1422 / #0f172a / #1e3a8a），违反全站统一浅色规范。",
+                "message": "检测到非图纸区域的深色背景色值（如 #0c1422 / #0f172a / #1e3a8a），违反全站统一浅色规范（图纸/建模图形请置于 <svg>/<canvas> 或 data-cad-visual='true' 容器内）。",
             }
         )
     bad_accent = _FORBIDDEN_ACCENT_PATTERN.search(cleaned)
@@ -322,7 +381,7 @@ def _check_single_html_page(html_text: str, label: str) -> list[dict[str, str]]:
             {
                 "scope": label,
                 "code": "forbidden_accent_color",
-                "message": f"检测到非绿/非红强调色 {bad_accent.group(0)}，违反黑字浅底仅允许绿/红双强调色规范。",
+                "message": f"检测到非图纸区域的非绿/非红强调色 {bad_accent.group(0)}，违反黑字浅底仅允许绿/红双强调色规范（图纸/建模图形请置于 <svg>/<canvas> 或 data-cad-visual='true' 容器内）。",
             }
         )
     if re.search(r'<body\b[^>]*\bclass=["\'][^"\']*\bdeck-mode\b', cleaned, flags=re.I):

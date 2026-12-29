@@ -266,7 +266,7 @@ def register(catalog) -> None:
             "provider": "cad2sim.gui",
             "kind": "standard",
             "title_zh": "按浅色视觉规范组装离线 HTML 报告",
-            "description_zh": "强约束视觉层（全站统一浅色、全页纵向滚动、独立圆角矩形板块框、统一标题层级与 4 色语义），同时对内容板块数量、图表与分析维度零限制；支持单页或带 source_portal_path 复用原仿真页签的多页签离线门户，写入前自动执行视觉规范硬校验。",
+            "description_zh": "强约束页面外壳与正文视觉层（黑字浅底、仅绿/红双强调色、全页纵向滚动、独立圆角矩形板块框、统一标题层级），同时对内容维度零限制；图纸与建模图形（<svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 容器）自动豁免浅底与双色限制，以图纸最佳清晰度为准；写入前自动执行硬校验。",
             "scope": "project",
             "side_effect": "export",
             "input_schema": {
@@ -303,7 +303,7 @@ def register(catalog) -> None:
             "provider": "cad2sim.gui",
             "kind": "standard",
             "title_zh": "校验 HTML 是否符合浅色视觉规范",
-            "description_zh": "程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足全站浅色系、全页滚动与圆角板块框规范，返回结构化违规列表。",
+            "description_zh": "程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足黑字浅底、绿/红双强调色、全页滚动与圆角板块框规范（自动豁免 <svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 图纸建模图形区域），返回结构化违规列表。",
             "scope": "project",
             "side_effect": "read_only",
             "input_schema": {

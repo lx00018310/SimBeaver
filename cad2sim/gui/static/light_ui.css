@@ -315,6 +315,22 @@ th, td { padding: 8px 10px; border-bottom: 1px solid #edf0f3; text-align: left; 
 th { background: var(--bg-subtle); color: var(--ink-primary); position: sticky; top: 0; font-weight: 600; }
 code { background: #f3f4f6; padding: 2px 6px; border-radius: 5px; font: 12px var(--font-mono); color: var(--ink-primary); }
 
+/* --- Exempt CAD / Modeling Technical Figure Frame (internal colors unconstrained) --- */
+.cad-figure {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  padding: 12px;
+  background: var(--bg-subtle);
+}
+.cad-figure > svg,
+.cad-figure > canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+
 @media (max-width: 760px) {
   main.page-flow { padding: 12px 12px 32px; gap: 14px; }
   section.page-box { padding: 16px; }

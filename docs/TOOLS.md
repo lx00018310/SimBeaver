@@ -169,8 +169,8 @@
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
 | `deliver_run` | 按运行编号导出交付物 | `run` | `export` | `output_format` | 可用 | 基于已存在的 run_id 导出工程根目录单文件离线 HTML（html-bundle/report-html/openflow3d-html）或内部 2.5D 结构化回放（web-25d），无结果时拒绝悄悄重算。 |
-| `compose_report_html` | 按浅色视觉规范组装离线 HTML 报告 | `project` | `export` | `output_path` | 可用 | 强约束视觉层（全站统一浅色、全页纵向滚动、独立圆角矩形板块框、统一标题层级与 4 色语义），同时对内容板块数量、图表与分析维度零限制；支持单页或带 source_portal_path 复用原仿真页签的多页签离线门户，写入前自动执行视觉规范硬校验。 |
-| `check_html_ui` | 校验 HTML 是否符合浅色视觉规范 | `project` | `read_only` | `html_path` | 可用 | 程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足全站浅色系、全页滚动与圆角板块框规范，返回结构化违规列表。 |
+| `compose_report_html` | 按浅色视觉规范组装离线 HTML 报告 | `project` | `export` | `output_path` | 可用 | 强约束页面外壳与正文视觉层（黑字浅底、仅绿/红双强调色、全页纵向滚动、独立圆角矩形板块框、统一标题层级），同时对内容维度零限制；图纸与建模图形（<svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 容器）自动豁免浅底与双色限制，以图纸最佳清晰度为准；写入前自动执行硬校验。 |
+| `check_html_ui` | 校验 HTML 是否符合浅色视觉规范 | `project` | `read_only` | `html_path` | 可用 | 程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足黑字浅底、绿/红双强调色、全页滚动与圆角板块框规范（自动豁免 <svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 图纸建模图形区域），返回结构化违规列表。 |
 | `export_project` | 导出当前有效运行交付物 | `project` | `export` | `target` | 可用 | 为当前有效运行导出单文件全结果离线 HTML（推荐 html-bundle）或 2.5D 结构化回放数据。 |
 | `export_exchange` | 导出可重算的换盘回放 | `project` | `export` | `run_id`, `layout` | 可用 | 按 CAD 原尺寸和位置导出单文件 HTML 到工程根目录。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。 |
 | `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | consolidate_root=true 合并台账登记的根目录页面，逐页验证后清理已合并旧文件及核验一致的内部副本。指定 filename 可迁移 .cad2sim/out/ 的历史交付。唯一入口为 cad2sim_offline.html。 |
