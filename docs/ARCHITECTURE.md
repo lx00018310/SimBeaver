@@ -20,7 +20,7 @@
   ├── 仓内统一工作区 (workspaces/<project_id>/，Git 忽略)
   ├── 资料与图纸证据 (sources/, .cad2sim/ir/)
   ├── 确认模型与变更台账 (design.json, .cad2sim/history/revisions/, .cad2sim/history/requirements.json)
-  └── 运行索引与交付物 (.cad2sim/runs/, .cad2sim/out/cad2sim_offline.html)
+  └── 运行索引与交付物 (.cad2sim/runs/, 根目录 cad2sim_offline.html / cad2sim_compare.html / kpi_report.html)
         │
         ▼
 仿真引擎适配边界 (plugins/engines/)
@@ -43,5 +43,5 @@
 ## 3. 参数优先级与工程演化规则
 
 1. **参数覆盖优先级**（由低到高）：登记资料 → 确认设计 (`design.json`) → 命名工况 (`profiles/<name>.yml`) → 单次试算覆盖 (`overrides`)。单次试算不得污染基准。
-2. **版本与历史隔离**：原始资料只读登记；确认版本快照持久化在 `.cad2sim/history/revisions/`；运行轨迹持久化在 `.cad2sim/runs/`；临时核验页等可重建缓存归口于 `.cad2sim/cache/`，保证 `.cad2sim/out/` 仅保留最终单文件离线 HTML。
+2. **版本与历史隔离**：原始资料只读登记；确认版本快照持久化在 `.cad2sim/history/revisions/`；运行轨迹持久化在 `.cad2sim/runs/`；临时核验页等可重建缓存归口于 `.cad2sim/cache/`，`.cad2sim/out/` 保留为内部暂存与非 HTML 结构化产物（如 `playback_payload.json`）；正式离线 HTML 统一通过原子发布入口写入工程根目录，并在 `.cad2sim/history/deliveries.json` 登记摘要与归属。
 3. **非目标边界**：不内置常驻 Web 建模工作台、不内置反向调用大模型 HTTP 客户端、不打包独立 Windows ZIP 软件发行包；全部建模决策与分析均由外部 AI Agent 组合调用 CAD2Sim Tools 完成。

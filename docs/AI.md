@@ -9,7 +9,7 @@
 3. 提交后可用 `project_tag` 标记基线。`project_history` 显示最近 50 次提交。`project_diff` 比较两个提交或标签，返回变更文件清单及设计、工程清单、工况和版本锁差异，配置文本最多 32,000 字符。数值仿真结果需另行比较。
 4. 工作区模式下用 `project_restore` 指定原工程、`ref` 和未使用的 `new_project_id`。从本地历史复制出独立工程，保留原工程与原有改动。单工程模式禁止跨目录恢复。恢复后重新解析并运行。
 
-纳入原始资料、配置、脚本、确认历史、工程报告和 `.cad2sim/out/*.html`，跳过缓存、IR、临时运行目录和常见密钥文件。关键运行证据需另存到工程的 `evidence/`。CAD、表格、PDF、HTML、PNG 和 ZIP 使用 Git LFS。可在生成的忽略规则末尾补充排除项。
+纳入原始资料、配置、脚本、确认历史、工程根目录正式离线 HTML（如 `cad2sim_offline.html`、`cad2sim_compare.html`、`kpi_report.html`）及兼容历史 `.cad2sim/out/*.html`，跳过缓存、IR、临时运行目录、实验中间记录和常见密钥文件。关键运行证据需另存到工程的 `evidence/`。CAD、表格、PDF、HTML、PNG 和 ZIP 使用 Git LFS。可在生成的忽略规则末尾补充排除项。
 
 每次通过工具提交时更新 `cad2sim.lock.json`，记录当时的工具版本、Git 提交号、源码摘要、工作树修改标志、Python 和主要依赖版本。`dirty=true` 时，仅凭提交号不能还原工具的未提交修改。锁文件不证明旧报告是由当前版本生成的。直接使用 Git 提交不会自动刷新该文件。
 
@@ -27,7 +27,7 @@
 - **不以矩形猜设备**：通过 `measure_geometry`、`query_region` 获取几何与反证，不凭块数量或外观臆断设备角色。
 - **局部变更必经审核**：修改模型参数必须走 `change_propose`（带 `base_revision`、`changes`、`allowed_changes`）→ 展示差异 → 用户确认后 `confirm_change`；撤回走 `restore_revision`。
 - **独立质量审查**：仿真完成后必须调用 `run_checks`（Q01–Q09）；出现 `fail` 或 `unverified` 时列出缺证或反例，禁止宣布正式结论。
-- **交付绑定 `run_id`**：调用 `deliver_run` 指定已有 `run_id` 导出，无有效轨迹时拒绝隐式重算。
+- **交付绑定 `run_id` 与根目录原子发布**：调用 `deliver_run` 指定已有 `run_id` 导出，正式 HTML 统一发布到工程根目录（`cad2sim_offline.html`、`kpi_report.html`、`<run_id>_openflow3d.html`、`<run_id>-<布局摘要>.html`），无有效轨迹时拒绝隐式重算；同名陌生文件或已手改文件返回 `conflict`，旧工程可通过 `migrate_deliverables` 核验后显式迁移。
 
 ## 2. 四类标准任务范例
 

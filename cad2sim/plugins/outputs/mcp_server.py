@@ -67,8 +67,11 @@ MCP_TOOLS = [
     ),
     tool(
         "export_project",
-        "Write single-file offline HTML or normalized playback for the effective run",
-        {"target": {"enum": ["html-bundle", "web-25d", "report-html"]}},
+        "Write single-file offline HTML to project root or normalized playback to internal out dir for the effective run",
+        {
+            "target": {"enum": ["html-bundle", "web-25d", "report-html"]},
+            "conflict_policy": {"enum": ["reject", "overwrite", "backup_and_replace"]},
+        },
         ["target"],
     ),
 ]
@@ -172,7 +175,7 @@ def legacy_call(hub, name, args):
         }
         return hub.compute_cad_diff(paths[args["old"]], paths[args["new"]])
     if name == "export_project":
-        return hub.deliver(args["target"])
+        return hub.deliver(args["target"], conflict_policy=args.get("conflict_policy", "reject"))
     raise ValueError("未知旧接口")
 
 

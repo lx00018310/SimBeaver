@@ -233,8 +233,7 @@ class Cad2SimHub:
                 "kpi": trace["kpi"], "source_current": record["source"] == model.source_key(ws),
                 "audit": audit_exchange(record["scenario"], trace), **({"trace":trace} if details else {})}
 
-    def export_exchange(self, rid, layout):
-        import os
+    def export_exchange(self, rid, layout, *, conflict_policy: str = "reject"):
         import tempfile
         from pathlib import Path
 
@@ -246,20 +245,30 @@ class Cad2SimHub:
             raise ValueError("需要当前资料下审查通过的换盘运行")
         geo = geometry(self, layout, record["scenario"])
         html = render(geo, {"baseline": replay(record, "原始工况")}, "baseline")
-        with ws.write_lock():
+        layout_digest = model.digest(layout)[:12]
+        ws.ensure_dirs()
+
+        def _verify_source() -> None:
             if record["source"] != model.source_key(ws):
                 raise ValueError("导出期间资料变化")
-            target = ws.record_path(ws.out_dir, rid + "-" + model.digest(layout)[:12], ".html")
-            with tempfile.NamedTemporaryFile(dir=ws.out_dir, delete=False) as stream:
-                tmp = Path(stream.name)
-            try:
-                tmp.write_text(html, encoding="utf8")
-                os.replace(tmp, target)
-            finally:
-                tmp.unlink(missing_ok=True)
+
+        with tempfile.TemporaryDirectory(dir=ws.out_dir, prefix=".stage-exchange-") as stage_dir:
+            staged = Path(stage_dir) / f"{rid}-{layout_digest}.html"
+            staged.write_text(html, encoding="utf8")
+            published = ws.publish_html(
+                staged,
+                "exchange",
+                run_id=rid,
+                layout_digest=layout_digest,
+                source_key=record["source"],
+                audit_status=record["audit"]["status"],
+                conflict_policy=conflict_policy,
+                verify_under_lock=_verify_source,
+            )
             diagnostic = (ws.read_ir("cad") or {}).get("diagnostic")
         return {
-            "path": str(target),
+            "path": published["path"],
+            "delivery_sha256": published["sha256"],
             "entities": geo["entities"],
             "expanded": geo["expanded"],
             "geometry_check": geo["geometry_check"],
@@ -359,7 +368,19 @@ class Cad2SimHub:
         ]
         return diff_layouts(a, b, item_pitch_m=item_pitch_m)
 
-    def deliver(self, output_plugin_id, profile_name=None, strategy_id=None, *, run_id=None, allow_simulate=False):
+    def deliver(
+        self,
+        output_plugin_id,
+        profile_name=None,
+        strategy_id=None,
+        *,
+        run_id=None,
+        allow_simulate=False,
+        conflict_policy: str = "reject",
+    ):
+        import tempfile
+
+        expected_sig = self.signature() if not run_id else None
         if run_id:
             trace = self.ws.load_run_trace(run_id)
             if not trace:
@@ -374,6 +395,7 @@ class Cad2SimHub:
                 if not allow_simulate:
                     raise ValueError("当前没有匹配的已计算运行结果，请先运行仿真或指定已有 run_id")
                 trace = self.simulate(profile_name, strategy_id)
+                expected_sig = self.signature()
         if trace.get("engine") == "engine-openflow3d":
             raise ValueError("此运行需要 OpenFlow3D 专用导出")
         if (profile_name and trace["profile"] != profile_name) or (strategy_id and trace["strategy"] != strategy_id):
@@ -413,5 +435,38 @@ class Cad2SimHub:
             bundle["underlay"] = plot
         if self.registry.get(output_plugin_id).manifest.kind != "output":
             raise ValueError("需要选择输出插件")
+
+        if output_plugin_id in ("html-bundle", "report-html"):
+            self.ws.ensure_dirs()
+            path_key = "html_path" if output_plugin_id == "html-bundle" else "report_path"
+
+            def _verify_under_lock() -> None:
+                if expected_sig is not None and self.signature() != expected_sig:
+                    raise ValueError("交付期间工程资料或确认版本已变化，请重新验证后发布")
+                meta = self.ws.load_run_meta(trace["run_id"])
+                if not meta or meta.get("status") != "ok":
+                    raise ValueError(f"交付期间运行记录 {trace['run_id']} 已失效")
+
+            with tempfile.TemporaryDirectory(dir=self.ws.out_dir, prefix=f".stage-{output_plugin_id}-") as stage_dir:
+                result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, Path(stage_dir))
+                if not isinstance(result, dict) or not result.get("ok"):
+                    raise ValueError(f"输出插件 {output_plugin_id} 渲染失败")
+                staged_file = Path(result[path_key])
+                published = self.ws.publish_html(
+                    staged_file,
+                    output_plugin_id,
+                    run_id=trace["run_id"],
+                    model_revision=trace.get("model_revision"),
+                    source_key=model.source_key(self.ws),
+                    audit_status="pass",
+                    conflict_policy=conflict_policy,
+                    verify_under_lock=_verify_under_lock,
+                )
+            out = dict(result, geometry_check=trace["geometry_check"], delivery_sha256=published["sha256"])
+            out[path_key] = published["path"]
+            if "backup_path" in published:
+                out["backup_path"] = published["backup_path"]
+            return out
+
         result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, self.ws.out_dir)
         return dict(result, geometry_check=trace["geometry_check"])

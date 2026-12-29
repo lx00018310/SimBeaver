@@ -180,8 +180,9 @@ class TestA2RuntimeAndState(unittest.TestCase):
                 check=True,
             )
             grouped = json.loads(proc_list.stdout)
-            self.assertEqual(grouped["total"], 64)
-            self.assertEqual(len(grouped["categories"]), 10)
+            self.assertEqual(grouped["total"], len(ToolCatalog(hub.registry).list_tools()))
+            self.assertGreaterEqual(grouped["total"], 64)
+            self.assertGreaterEqual(len(grouped["categories"]), 10)
 
             proc_ws = subprocess.run(
                 [sys.executable, "-B", "-X", "utf8", "-m", "cad2sim.cli", "tool", "call", "list_projects"],

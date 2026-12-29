@@ -1,6 +1,6 @@
 # 模型和接口约定
 
-- 项目目录包含 cad2sim.yml、sources 和可选 profiles。design.json 保存确认过的提案及来源摘要。草稿在 .cad2sim/ir/draft.json，布局、工艺、参数、图纸证据及运行轨迹均是可重建数据。导出物在 .cad2sim/out。
+- 项目目录包含 cad2sim.yml、sources 和可选 profiles。design.json 保存确认过的提案及来源摘要。草稿在 .cad2sim/ir/draft.json，布局、工艺、参数、图纸证据及运行轨迹均是可重建数据。正式离线 HTML 经统一原子发布入口写入工程根目录，`.cad2sim/out` 仅保留内部暂存与 JSON 产物。
 - 数据来自登记顺序，字典递归合并，数组整体替换。普通来源只允许一个主布局。精细标注必须显式设为 annotation，并绑定 for_sha256。文本图纸计算摘要前统一行尾。确认的参数覆盖源参数，命名工况覆盖同名参数，单次重算最后生效。修改资料或重建会使旧结果失效。
 - 图纸归一为毫米。约定 X 向右、Y 向上。unit_mm 表示每个图纸单位的毫米数。设备使用独立 id。分支可用 main 指定主线，主线用 from_station 指定拆垛机，分支用 to_station 指定码垛机。未显式给出时，按分支起点与主线重合、最近设备和接驳点生成候选。必须在草稿中确认。AGV 支持 dock_node、pick_nodes、rack_nodes。没有接驳标注时按最近节点计算，未计站点到该节点的短驳。
 - 未知 DWG 块在底图显示外包框，部分曲线离散化。原图不是逐像素渲染。DXF 支持标准文件和旧样例的简化 ENTITIES 格式。只在端点与已有路段重合处拆分路网，单纯交叉不连通。由 AI Agent 通过 `inspect_drawing`、`propose_design` 按图元、块或图层映射并经用户核对。

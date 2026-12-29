@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **64** 个已注册工具，按 **10** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **65** 个已注册工具，按 **10** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -15,7 +15,7 @@
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 8 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 get_events / trace_load / explain_wait / inspect_issue。 |
-| 10 | **结果交付与可复用能力/配方** | 11 | 最终交付统一推荐单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange。 |
+| 10 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
 
@@ -133,15 +133,16 @@
 | `explain_wait` | 解释物件或资源等待原因 | `run` | `read_only` | `target_id` | 可用 | 基于运行事件流分析阻塞、缺料、故障、等空托或互斥段等待，严格区分事件实证与推测线索。 |
 | `inspect_issue` | 定位运行首个异常与上下文事件 | `run` | `read_only` | `checks_report` | 可用 | 按运行事件与检查结论定位首个异常对象、发生时刻与前后上下文事件。 |
 
-## 10. 结果交付与可复用能力/配方（11）
+## 10. 结果交付与可复用能力/配方（12）
 
-> **AI 选用指引**：最终交付统一推荐单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange。
+> **AI 选用指引**：最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
-| `deliver_run` | 按运行编号导出交付物 | `run` | `export` | `output_format` | 可用 | 基于已存在的 run_id 导出单文件全结果离线 HTML（推荐 html-bundle）、2.5D 结构化回放或 OpenFlow3D 离线 3D HTML，无结果时拒绝悄悄重算。 |
+| `deliver_run` | 按运行编号导出交付物 | `run` | `export` | `output_format` | 可用 | 基于已存在的 run_id 导出工程根目录单文件离线 HTML（html-bundle/report-html/openflow3d-html）或内部 2.5D 结构化回放（web-25d），无结果时拒绝悄悄重算。 |
 | `export_project` | 导出当前有效运行交付物 | `project` | `export` | `target` | 可用 | 为当前有效运行导出单文件全结果离线 HTML（推荐 html-bundle）或 2.5D 结构化回放数据。 |
-| `export_exchange` | 导出可重算的换盘回放 | `project` | `export` | `run_id`, `layout` | 可用 | 按 CAD 原尺寸和位置导出。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。 |
+| `export_exchange` | 导出可重算的换盘回放 | `project` | `export` | `run_id`, `layout` | 可用 | 按 CAD 原尺寸和位置导出单文件 HTML 到工程根目录。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。 |
+| `migrate_deliverables` | 迁移旧工程正式 HTML 至根目录 | `project` | `export` | — | 可用 | 显式核验旧工程 .cad2sim/out/ 下的正式 HTML 与审查记录，通过后原样发布到工程根目录并核对字节摘要，不扫描或删除任意文件。 |
 | `list_capabilities` | 列出已沉淀通用能力卡 | `workspace` | `read_only` | — | 可用 | 查询通用能力目录（含版本、适用范围、校验夹具）以及明确不推广的私有规则边界。 |
 | `list_recipes` | 列出声明式组合配方 | `workspace` | `read_only` | — | 可用 | 返回已通过契约验证且不含客户数据的声明式组合工具清单。 |
 | `run_recipe` | 执行声明式组合配方 | `project` | `read_only` | `recipe_id` | 可用 | 按声明式步骤与参数上限调用既有工具链，失败时精确归因到子步骤与子工具。 |

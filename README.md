@@ -63,7 +63,7 @@ DWG/DXF + Excel Orders + Process Spec
   Q01–Q09 Pass / Fail / Unverified Evidence + Geometry Binding Report
         │
         ▼  5. Single-File Offline Delivery (deliver_run html-bundle / export_exchange)
-  .cad2sim/out/cad2sim_offline.html (2.5D/Plan Replay + KPIs + Audits + Orders)
+  workspaces/<project_id>/cad2sim_offline.html (2.5D/Plan Replay + KPIs + Audits + Orders)
 ```
 
 ## Quick Start

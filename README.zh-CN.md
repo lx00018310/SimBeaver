@@ -63,7 +63,7 @@ DWG/DXF 图纸 + Excel 订单表 + 工艺说明
   Q01–Q09 审查实证 + 几何绑定核验报告
         │
         ▼  5. 单文件离线交付（deliver_run html-bundle / export_exchange）
-  .cad2sim/out/cad2sim_offline.html（2.5D/俯视回放 + KPI + 审查 + 订单明细）
+  workspaces/<project_id>/cad2sim_offline.html（2.5D/俯视回放 + KPI + 审查 + 订单明细）
 ```
 
 ## 快速开始

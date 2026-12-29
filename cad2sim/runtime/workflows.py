@@ -197,7 +197,11 @@ def register_workflows(catalog):
     )
 
     def export_exchange(hub, args):
-        result = hub.export_exchange(args["run_id"], args["layout"])
+        result = hub.export_exchange(
+            args["run_id"],
+            args["layout"],
+            conflict_policy=args.get("conflict_policy", "reject"),
+        )
         check = result["geometry_check"]
         mode = "CAD 2.5D" if check["elevation_groups"] else "CAD 俯视核图（缺少标高）"
         return ok_response(f"{mode}，推算路段 {check['estimated_segments']} 条", result, run_id=args["run_id"])
@@ -205,8 +209,12 @@ def register_workflows(catalog):
     register(
         "export_exchange",
         "导出可重算的换盘回放",
-        "按 CAD 原尺寸和位置导出。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。",
-        {"run_id": string, "layout": load_schema("exchange_map")},
+        "按 CAD 原尺寸和位置导出单文件 HTML 到工程根目录。绑定图纸指纹、毫米节点和双向路段，校验原图线段覆盖。home 等待、dock 充电、drop 放满、empty 取空，slots 绑定双工位。elevations 按原图 ID 和来源生成 2.5D，缺少标高时仅供俯视核图。",
+        {
+            "run_id": string,
+            "layout": load_schema("exchange_map"),
+            "conflict_policy": {"type": "string", "enum": ["reject", "overwrite", "backup_and_replace"]},
+        },
         ["run_id", "layout"],
         export_exchange,
         effect="export",

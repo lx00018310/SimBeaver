@@ -87,24 +87,29 @@ class ProjectManager:
         return {"ok": True, "id": project_id, "name": manifest["name"]}
 
     def reset_project(self, project_id: str, clear_sources: bool = False) -> dict[str, Any]:
-        """Clear compiled IR, cache, and outputs (and optionally uploaded source files)."""
+        """Clear rebuildable IR, cache, and internal staging out_dir only.
+        Never deletes project root, user files, published root HTML, confirmed history, runs, or experiments.
+        """
         pdir = self._proj_dir(project_id)
         if not (pdir / "cad2sim.yml").exists():
             raise FileNotFoundError(f"Project not found: {project_id}")
         hub = Cad2SimHub(pdir)
-        for d in (hub.ws.ir_dir, hub.ws.cache_dir, hub.ws.out_dir):
-            if d.exists():
-                shutil.rmtree(d)
-        if clear_sources:
-            if hub.ws.sources_dir.exists():
-                shutil.rmtree(hub.ws.sources_dir)
-            manifest = hub.ws.load_manifest()
-            manifest["sources"] = []
-            manifest.pop("design", None)
-            manifest.pop("reviewed_source", None)
-            (pdir / "design.json").unlink(missing_ok=True)
-            hub.ws.save_manifest(manifest)
-        hub.ws.ensure_dirs()
+        with hub.ws.write_lock():
+            for d in (hub.ws.ir_dir, hub.ws.cache_dir, hub.ws.out_dir):
+                if d.resolve() == hub.ws.root:
+                    raise RuntimeError("拒绝清空工程根目录")
+                if d.exists():
+                    shutil.rmtree(d)
+            if clear_sources:
+                if hub.ws.sources_dir.exists():
+                    shutil.rmtree(hub.ws.sources_dir)
+                manifest = hub.ws.load_manifest()
+                manifest["sources"] = []
+                manifest.pop("design", None)
+                manifest.pop("reviewed_source", None)
+                (pdir / "design.json").unlink(missing_ok=True)
+                hub.ws.save_manifest(manifest)
+            hub.ws.ensure_dirs()
         return {"ok": True, "id": project_id, "cleared_sources": clear_sources, "status": "empty"}
 
     def upload_source(
