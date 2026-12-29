@@ -145,7 +145,9 @@ def drawing_paths(ws, layout, factor, *, exchange=True):
             pts = [*pts, pts[0]]
         nested = "/" in e["id"] or e["id"].startswith("virtual-")
         expanded += nested
-        key = e["id"].split("/", 1)[0]
+        key = e["id"]
+        while key not in indices and "/" in key:
+            key = key.rsplit("/", 1)[0]
         if key in indices:
             used.add(key)
         points = [(x * factor, y * factor) for x, y in pts]

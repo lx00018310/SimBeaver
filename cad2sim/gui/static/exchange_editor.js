@@ -11,9 +11,10 @@ let fields=[]
 function form(c) {
   fields=[]
   function field(id,object,key,spec,label,scale=1,initial=object[key]) {
-    fields.push({id,object,key,spec,label,scale,initial})
+    const display=scale===1?initial:+(initial*scale).toPrecision(14)
+    fields.push({id,object,key,spec,label,scale,initial,display})
     return '<input type="number" required step="any" id="'+id+'" aria-label="'+esc(label)+'" value="'+
-      initial*scale+'">'
+      display+'">'
   }
   const prop=schema.properties, lineSchema=prop.lines.items.properties, legSchema=lineSchema.legs.items.properties
   let general=Object.entries(parameters).map(([k,[label,scale]])=>
@@ -44,10 +45,10 @@ function readForm() {
     pairs.set(line,c.lines[i])
     line.legs.forEach((leg,j)=>pairs.set(leg,c.lines[i].legs[j]))
   })
-  for (const {id,object,key,spec,label,scale,initial} of fields) {
+  for (const {id,object,key,spec,label,scale,initial,display} of fields) {
     const input=$(id)
     const raw=input.valueAsNumber
-    const v=raw===initial*scale?initial:raw/scale
+    const v=raw===display?initial:raw/scale
     if(!Number.isFinite(v)||v<spec.minimum||v>spec.maximum) {
       input.closest('details').open=true
       input.focus()

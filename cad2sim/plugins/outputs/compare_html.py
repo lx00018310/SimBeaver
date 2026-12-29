@@ -87,12 +87,7 @@ def deliver_experiment_compare(
             if cid and cid not in priority_ids:
                 priority_ids.append(cid)
 
-    underlay = None
-    try:
-        underlay = hub.underlay(snapshot["layout"], snapshot.get("geometry_check") or {})
-    except Exception:
-        underlay = None
-
+    underlays = {}
     max_embed_bytes = int(max(0.001, float(max_embed_mb)) * 1024 * 1024)
     embedded_replays: dict[str, dict[str, Any]] = {}
     diagnoses: dict[str, dict[str, Any]] = {}
@@ -129,6 +124,10 @@ def deliver_experiment_compare(
         # Strip heavy nested snapshot inside trace copy for clean single-layer embedding
         clean_trace = {k: v for k, v in tr_full.items() if k != "snapshot"}
 
+        report = clean_trace.get("geometry_check") or snapshot.get("geometry_check") or {}
+        key = (layout_dig, model.digest(report))
+        if key not in underlays:
+            underlays[key] = hub.underlay(layout_used, report)
         entry = {
             "candidate_id": cid,
             "attempt_id": aid,
@@ -136,9 +135,9 @@ def deliver_experiment_compare(
             "trace_digest": att_rec["trace_digest"],
             "layout_digest": layout_dig,
             "layout": layout_used,
-            "underlay": underlay,
+            "underlay": underlays[key],
             "params": params_used,
-            "geometry_check": clean_trace.get("geometry_check") or snapshot.get("geometry_check") or {},
+            "geometry_check": report,
             "trace": clean_trace,
         }
         est_size = len(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
@@ -245,11 +244,7 @@ def deliver_single_candidate(
     params_used = snap_used.get("params") or snapshot["effective_params"]
     clean_trace = {k: v for k, v in tr_full.items() if k != "snapshot"}
 
-    underlay = None
-    try:
-        underlay = hub.underlay(layout_used, clean_trace.get("geometry_check") or snapshot.get("geometry_check") or {})
-    except Exception:
-        underlay = None
+    underlay = hub.underlay(layout_used, clean_trace.get("geometry_check") or snapshot.get("geometry_check") or {})
 
     manifest = ws.load_manifest()
     bundle = {

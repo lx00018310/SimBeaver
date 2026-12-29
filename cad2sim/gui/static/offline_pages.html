@@ -38,11 +38,12 @@ for(const item of pages){
   b.dataset.kind=item.kind
   b.textContent=item.title+(pages.filter(p=>p.kind===item.kind).length>1?' · '+item.id.split(':').slice(1).join(' / '):'')
   b.title=item.id
-  b.onclick=()=>{location.hash=item.id}
+  b.onclick=()=>{location.hash=encodeURIComponent(item.id)}
   nav.append(b)
 }
 async function openPage(){
   let key=location.hash.slice(1)
+  try{key=decodeURIComponent(key)}catch{key=""}
   try{key=decodeURIComponent(key)}catch{}
   const item=pages.find(p=>p.id===key) || pages.find(p=>p.kind===key) || pages[0]
   if(current===item.id)return
@@ -64,6 +65,7 @@ async function openPage(){
     frame.name='cad2sim-view'
     frame.title=item.title
     frame.dataset.kind=item.kind
+    frame.dataset.pageId=item.id
     url=URL.createObjectURL(new Blob([doc],{type:'text/html;charset=utf-8'}))
     frame.onload=()=>{if(ticket===version){notice.hidden=true;frame.dataset.ready='true'}}
     frame.src=url

@@ -353,6 +353,7 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
         leg = sim.delivery_routes[side, robot][0]
         branch_s = sim.capacities["branch_length_m"][side] / config["conveyor_speed_mps"]
         route.update(
+            side_index=side, robot_index=robot,
             travel=leg.seconds + branch_s,
             branch_s=branch_s,
             staging_s=sim.capacities["staging_length_m"][side] / config["conveyor_speed_mps"],

@@ -76,6 +76,7 @@ def _main(argv: list[str] | None = None) -> int:
     p_ver.add_argument("--profile", default=None)
 
     p_diff = sub.add_parser("diff", help="[兼容] 对比两份 CAD DXF 布局")
+    p_diff.add_argument("--dir", default=".")
     p_diff.add_argument("old_dxf")
     p_diff.add_argument("new_dxf")
     p_diff.add_argument("--pitch", type=float, default=0.4)
@@ -152,7 +153,7 @@ def _main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "diff":
-        hub = Cad2SimHub(".")
+        hub = Cad2SimHub(args.dir)
         res = hub.compute_cad_diff(Path(args.old_dxf), Path(args.new_dxf), item_pitch_m=args.pitch)
         print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
@@ -209,14 +210,17 @@ def _main(argv: list[str] | None = None) -> int:
     elif args.cmd == "bench":
         if not hub.verify()["ok"]:
             raise ValueError("请先校验并确认模型")
+        if args.monte_carlo < 0:
+            raise ValueError("试算次数不能为负数")
         if args.monte_carlo > 0:
-            strat = hub.registry.get(args.strategy or "palletizing-priority")
+            strat = args.strategy or hub.ws.load_manifest().get("strategy", "fifo-default")
             res = run_monte_carlo(
                 hub.ws.read_ir("layout"),
                 hub.ws.read_ir("process"),
                 hub.ws.resolve_params(),
                 strat,
                 trials=args.monte_carlo,
+                hub=hub,
             )
             res["geometry_check"] = hub.geometry_check(hub.ws.read_ir("layout"))
             print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -238,7 +242,7 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")
     try:
         return _main(argv)
-    except (OSError, PluginError, ValueError, KeyError) as exc:
+    except (OSError, PluginError, ValueError, KeyError, TypeError, RuntimeError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 1
 

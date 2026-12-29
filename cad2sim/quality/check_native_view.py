@@ -73,7 +73,7 @@ CHECK = """() => {
 }"""
 
 
-def verify(path):
+def verify(path, page_id=None):
     from playwright.sync_api import sync_playwright
 
     errors = []
@@ -86,12 +86,14 @@ def verify(path):
                 offline=True, viewport={"width": 1536, "height": 960}
             )
             page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("request", lambda req: errors.append(f"离线页面发起网络请求 {req.url}")
+                    if req.url.startswith(("http:", "https:")) else None)
             if __package__:
                 from cad2sim.quality.offline_view import open_view
             else:
                 from offline_view import open_view
             browser_page = page
-            page = open_view(browser_page, path, "html-bundle")
+            page = open_view(browser_page, path, "html-bundle", page_id)
             page.wait_for_selector("#planView", timeout=12000)
             page.evaluate(
                 "()=>{setPlaying(false);cursor=state.trace.replay_s*.25;paint()}"

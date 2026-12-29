@@ -454,6 +454,8 @@ class ProjectWorkspace:
                     f"旧页面已修改，无法合并: {name}", filename=name, existing_sha256=sha,
                     expected_sha256=rec.get("sha256"), reason="modified_by_user",
                 )
+            if match:
+                rec = dict(rec, meta={**(rec.get("meta") or {}), "legacy_layout_digest": match[2]})
             key = offline.page_id(rec)
             if key in pages and pages[key][1] != data:
                 raise ValueError(f"旧交付存在同编号的不同页面: {key}")
@@ -545,6 +547,28 @@ class ProjectWorkspace:
                             page_ids=list(pages))
             return dict(self._store_pages(pages, retire, original, key), migrated=True, already_current=False)
 
+    def publish_payload(self, data: bytes, policy: str) -> dict:
+        path = self.out_dir / "playback_payload.json"
+        if policy not in ("reject", "overwrite", "backup_and_replace") or path.resolve() != path:
+            raise ValueError("回放数据路径或冲突策略无效")
+        out = {"payload_path": str(path)}
+        if path.exists():
+            previous = path.read_bytes()
+            if previous == data:
+                return out
+            sha = hashlib.sha256(previous).hexdigest()
+            if policy == "reject":
+                raise DeliveryConflictError("回放数据已存在", filename=path.name, existing_sha256=sha)
+            if policy == "backup_and_replace":
+                backup = self.history_dir / "delivery_backups" / f"playback_payload.{sha}.bak"
+                if backup.resolve() != backup:
+                    raise ValueError("备份路径不能通过链接重定向")
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                self._atomic_delivery(backup, previous)
+                out["backup_path"] = str(backup)
+        self._atomic_delivery(path, data)
+        return out
+
     def publish_html(
         self,
         staged_path: str | Path,
@@ -560,6 +584,7 @@ class ProjectWorkspace:
         conflict_policy: str = "reject",
         verify_under_lock: Callable[[], None] | None = None,
         extra_meta: dict[str, Any] | None = None,
+        expected_sha256: str | None = None,
     ) -> dict[str, Any]:
         """Atomically publish a validated staged HTML artifact to the project root."""
         if conflict_policy not in ("reject", "overwrite", "backup_and_replace"):
@@ -584,6 +609,8 @@ class ProjectWorkspace:
             if verify_under_lock is not None:
                 verify_under_lock()
             new_sha256 = hashlib.sha256(content).hexdigest()
+            if expected_sha256 and new_sha256 != expected_sha256:
+                raise ValueError("迁移期间旧文件内容已变化")
             record: dict[str, Any] = {
                 "filename": filename,
                 "kind": kind,
@@ -656,7 +683,10 @@ class ProjectWorkspace:
         else:
             raise ValueError(f"仅支持迁移已知命名规则的正式交付物，不支持任意文件名: {filename}")
 
-        key = offline.page_id({"kind": kind, "run_id": run_id})
+        extra = {"migrated_from": legacy_path.relative_to(self.root).as_posix()}
+        if kind == "exchange":
+            extra["legacy_layout_digest"] = layout_digest
+        key = offline.page_id({"kind": kind, "run_id": run_id, "meta": extra})
         current = self.load_deliveries().get(target.name, {})
         page = current.get("pages", {}).get(key)
         if current.get("kind") == kind and offline.page_id(current) == key:
@@ -686,179 +716,17 @@ class ProjectWorkspace:
             }
         legacy_sha = hashlib.sha256(legacy_bytes).hexdigest()
 
-        # Verify provenance and audit records before migrating
-        if kind == "html-bundle":
-            text = legacy_bytes.decode("utf-8", errors="replace")
-            embedded = self._extract_embedded_html_bundle_meta(text)
-            if not embedded or not isinstance(embedded.get("trace"), dict):
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": "旧 HTML 缺少有效内置运行数据，无法验证归属，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            proj_id = (embedded.get("project") or {}).get("id")
-            if proj_id != self.root.name:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"旧 HTML 工程归属不符（内嵌 {proj_id!r} != 当前 {self.root.name!r}），已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            emb_trace = embedded["trace"]
-            run_id = emb_trace.get("run_id")
-            if not run_id:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": "旧 HTML 缺少 run_id，无法核验运行记录，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            try:
-                saved_trace = self.load_run_trace(run_id)
-            except ValueError as exc:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"历史运行记录核验失败（{exc}），已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            if not saved_trace:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"未找到对应的有效历史运行 {run_id}，已保留原件，建议重跑并重新导出",
-                    "legacy_path": str(legacy_path),
-                }
-            audits = {a.get("plugin") for a in saved_trace.get("audits", []) if a.get("ok")}
-            if not {"physics-validator", "conservation-guard", "verification-gate"} <= audits:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"运行 {run_id} 缺少必要审查记录，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            if emb_trace.get("kpis") != saved_trace.get("kpis"):
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"旧 HTML 内嵌 KPI 与历史运行 {run_id} 不一致，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            snapshot = saved_trace.get("snapshot")
-            if snapshot:
-                from cad2sim.core.design import process_mode
-                from cad2sim.quality.geometry import check_run
-
-                try:
-                    if process_mode(snapshot["process"]) == "conveyor" or snapshot["process"].get("rules", {}).get("loading_fleet"):
-                        from cad2sim.quality.audit import audit_trace
-
-                        rep = audit_trace(saved_trace)
-                        if rep["summary"]["overall_status"] != "pass":
-                            return {
-                                "migrated": False,
-                                "already_current": False,
-                                "filename": filename,
-                                "reason": f"运行 {run_id} 独立审查未通过，已保留原件",
-                                "legacy_path": str(legacy_path),
-                            }
-                    else:
-                        check_run(saved_trace)
-                except ValueError as exc:
-                    return {
-                        "migrated": False,
-                        "already_current": False,
-                        "filename": filename,
-                        "reason": f"运行 {run_id} 几何/快照核验失败（{exc}），已保留原件",
-                        "legacy_path": str(legacy_path),
-                    }
-            model_revision = saved_trace.get("model_revision")
-        elif kind == "openflow3d-html":
-            try:
-                saved_trace = self.load_run_trace(run_id)
-            except ValueError as exc:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"OpenFlow3D 运行记录核验失败（{exc}），已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            if not saved_trace or saved_trace.get("engine") != "engine-openflow3d":
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"未找到对应的 OpenFlow3D 有效运行 {run_id}，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            of_res = saved_trace.get("openflow3d_result") or {}
-            if of_res.get("status") != "ok" or (of_res.get("openflow_check") or {}).get("status") not in ("pass", "warn"):
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"OpenFlow3D 运行 {run_id} 审查未通过，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            audit_status = of_res["openflow_check"]["status"]
-            model_revision = saved_trace.get("model_revision")
-        elif kind == "exchange":
-            from cad2sim.core import model
-            from cad2sim.quality.exchange import audit_exchange
-
-            rec = self.read_json(self.record_path(self.runs_dir, run_id, ".exchange.json"))
-            if not rec or rec.get("project") != self.root.name or run_id != "exchange-" + model.digest(rec)[:24]:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"未找到对应的有效换盘运行 {run_id}，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            aud = audit_exchange(rec["scenario"], rec["trace"])
-            if aud["status"] != "pass":
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": f"换盘运行 {run_id} 审查未通过，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            source_key = rec.get("source")
-        elif kind == "report-html":
-            text = legacy_bytes.decode("utf-8", errors="replace")
-            if "<title>CAD2Sim KPI Report</title>" not in text:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": "旧 kpi_report.html 不是可验证的 CAD2Sim KPI 报告，已保留原件",
-                    "legacy_path": str(legacy_path),
-                }
-            runs = [r for r in self.list_runs() if r.get("status") == "ok"]
-            if not runs:
-                return {
-                    "migrated": False,
-                    "already_current": False,
-                    "filename": filename,
-                    "reason": "工程无有效运行记录可佐证 kpi_report.html，已保留原件，建议通过 deliver_run 重新导出",
-                    "legacy_path": str(legacy_path),
-                }
-            run_id = runs[-1].get("run_id")
-            model_revision = runs[-1].get("model_revision")
-
         from cad2sim.core import model
+        from cad2sim.core.legacy import verify_delivery
 
-        source_key = source_key or model.source_key(self)
+        try:
+            run_id, model_revision, audit_status = verify_delivery(
+                self, kind, run_id, layout_digest, legacy_bytes.decode("utf-8").replace("\r\n", "\n")
+            )
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            return dict(migrated=False, already_current=False, filename=filename,
+                        reason=f"旧交付归属或内容无法核验（{exc}），已保留原件", legacy_path=str(legacy_path))
+        source_key = model.source_key(self)
 
         already_same = bool(verified and page["sha256"] == legacy_sha)
         if not already_same:
@@ -871,7 +739,8 @@ class ProjectWorkspace:
                 source_key=source_key,
                 audit_status=audit_status,
                 conflict_policy=conflict_policy,
-                extra_meta={"migrated_from": str(legacy_path.relative_to(self.root).as_posix())},
+                extra_meta=extra,
+                expected_sha256=legacy_sha,
             )
             if published["page_sha256"] != legacy_sha:
                 raise RuntimeError("迁移后字节摘要核对失败")

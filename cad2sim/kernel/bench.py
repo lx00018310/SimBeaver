@@ -59,14 +59,22 @@ def run_monte_carlo(
     strategy: Any,
     trials: int = 12,
     noise: float = 0.1,
+    *, hub=None,
 ) -> dict[str, Any]:
+    if trials < 1:
+        raise ValueError("试算至少需要一轮")
+    geometry = hub.geometry_check(layout) if hub else None
     delivered = []
     durations_h = []
     base_seed = int(params.get("seed", 20261207))
     for i in range(trials):
         p = dict(params)
         p["seed"] = base_seed + i * 17
-        trace = run_simulation(layout, process, p, strategy, service_noise=noise, max_frames=10)
+        if hub:
+            trace, _ = hub.evaluate_bundle(layout=layout, process=process, params=p, service_noise=noise,
+                                           geometry_check=geometry, ledger=hub.ledger(), strategy_id=strategy)
+        else:
+            trace = run_simulation(layout, process, p, strategy, service_noise=noise, max_frames=10)
         delivered.append(trace["kpis"]["delivered_boxes"])
         durations_h.append(trace["duration_s"] / 3600.0)
     return {

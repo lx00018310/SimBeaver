@@ -203,7 +203,8 @@ def register_workflows(catalog):
         )
         check = result["geometry_check"]
         mode = "CAD 2.5D" if check["elevation_groups"] else "CAD 俯视核图（缺少标高）"
-        return ok_response(f"{mode}，推算路段 {check['estimated_segments']} 条", result, run_id=args["run_id"])
+        return ok_response(f"{mode}，推算路段 {check['estimated_segments']} 条", result, run_id=args["run_id"],
+                           artifacts=[{"kind": "exchange", "path": result["path"]}])
 
     register(
         "export_exchange",

@@ -215,6 +215,7 @@
     <div class="layout-diff-banner" id="layoutDiffBanner" hidden></div>
     <div class="stage-wrap">
       <canvas id="simCanvas"></canvas>
+      <dialog id="objectInfo"><button type="button" onclick="this.parentNode.close()">关闭</button><div id="objectDetails"></div></dialog>
       <div class="hud" id="hudBar"></div>
     </div>
     <div class="controls">
@@ -359,6 +360,23 @@ function buildTimeline({trace: q, layout: l, params}) {
     if (s.kind === 'palletizer') pals.set(s.id, {picks: [], racks: (s.racks || [null]).map(() => ({filled: [], cleared: []}))});
     if (s.kind === 'depalletizer') depals.set(s.id, {moves: [], feed: [[], []]});
   }
+  const {robots, sides} = replayStations(routes, pals, depals);
+  const shipping = q.dispatch?.shipping;
+  const lanes = (q.dispatch?.loading_dock_boxes || []).map(() => []);
+  if (shipping) {
+    const loads = new Map();
+    for (const v of q.vehicles || []) for (const job of v.trips) {
+      if (!['direct', 'wip_to_loading'].includes(job.mission)) continue;
+      if (!loads.has(job.order_id)) loads.set(job.order_id, []);
+      loads.get(job.order_id).push(job);
+    }
+    for (const truck of shipping.trucks) {
+      let total = 0;
+      const jobs = (loads.get(truck.order_id) || []).sort((a,b) => a.end - b.end);
+      lanes[truck.lane].push({...truck, progress: jobs.map(j => [j.end, total += j.boxes])});
+    }
+    for (const lane of lanes) lane.sort((a,b) => a.start - b.start);
+  }
   for (const m of q.movements || []) {
     const [entry, pick, end, r, , slot, rack] = m;
     if (m[7] !== null && m[7] !== undefined) done.push(m[7]);
@@ -379,11 +397,11 @@ function buildTimeline({trace: q, layout: l, params}) {
       if (/^(dispatch|wip):/.test(source)) record(source, trip.pickup, 0);
       if (trip.mission === 'wip_store') {
         const [, r, k] = source.split(':');
-        pals.get('R' + (+r + 1))?.racks[k]?.cleared.push(trip.pickup);
+        pals.get(robots[r])?.racks[k]?.cleared.push(trip.pickup);
       }
       if (trip.mission === 'wip_return') {
         const [, r, k] = trip.loaded.at(-1).split(':');
-        pals.get('R' + (+r + 1))?.racks[k]?.filled.push(...Array(trip.boxes).fill(trip.end));
+        pals.get(robots[r])?.racks[k]?.filled.push(...Array(trip.boxes).fill(trip.end));
       }
       continue;
     }
@@ -453,6 +471,18 @@ function buildTimeline({trace: q, layout: l, params}) {
       front.set(k, dist - pitch);
       frame.cartons.push(pathPoint(r.points, dist / Math.max(1e-6, r.length_m)));
     }
+    for (const v of l.vision_portals || []) {
+      frame.vision_active[v.id] = frame.cartons.some(c => Math.hypot(c.x-v.x,c.y-v.y) < 550);
+    }
+    if (shipping) {
+      frame.trucks = lanes.map(rows => {
+        const truck = rows[upper(rows, t, r => r.start) - 1];
+        if (!truck || truck.end <= t) return null;
+        const boxes = at(truck.progress, t)?.[1] || 0;
+        return {id: truck.order_id, ratio: boxes / truck.target};
+      });
+      frame.zones.zone_loading = [];
+    }
     for (const [id, p] of pals) {
       const m = p.picks[upper(p.picks, t, m => m[1]) - 1];
       const busy = !!m && m[2] > t;
@@ -465,7 +495,7 @@ function buildTimeline({trace: q, layout: l, params}) {
     for (const [id, d] of depals) {
       const m = d.moves[upper(d.moves, t, m => m[0])];
       if (dual) {
-        const side = Number(id.at(-1)) - 3;
+        const side = sides.indexOf(id);
         const [, slots = [], empty] = at(q.dispatch.feed[side] || [], t) || [];
         const lift = at(q.dispatch.lifts[side] || [], t);
         const phase = lift && t < lift[1] ? (t - lift[0]) / Math.max(1e-6, lift[1] - lift[0]) : 0;
@@ -522,7 +552,11 @@ const allRows = [
 const rowsById = new Map(allRows.map(r => [r.candidate_id, r]));
 const objectives = cmp.pareto?.objectives || [];
 
-const renderer = new GenericPlantRenderer($('simCanvas'), () => {});
+const renderer = new GenericPlantRenderer($('simCanvas'), item => {
+  $('objectDetails').innerHTML = '<b>' + esc(item.title) + '</b>' +
+    item.kv.map(([k,v]) => '<p>' + esc(k) + '　' + esc(v) + '</p>').join('');
+  $('objectInfo').showModal();
+});
 let activeCandId = null, activeBundle = null, activeSample = null, activeEvents = [0];
 let cursor = 0, playing = false, lastTs = 0;
 renderer.onRepaint = () => paint();
@@ -551,6 +585,7 @@ function switchCandidate(candId, jumpToReplay = false) {
   const bundle = DATA.embedded_replays[candId];
   if (!bundle) return false;
   setPlaying(false);
+  $('objectInfo').close();
   activeCandId = candId;
   activeBundle = bundle;
   cursor = 0;
@@ -758,8 +793,8 @@ function renderDrilldown(candId) {
   const bBatches = baseDiag?.drilldown?.batches || baseDiag?.drilldowns?.batches || [];
   if (cBatches.length) {
     $('batchCompareWrap').innerHTML = `<table><thead><tr><th>批次</th><th>车次</th><th>配零 / 总出货箱</th><th>当前耗时(s)</th><th>基准耗时(s)</th><th>超窗(s)</th></tr></thead><tbody>` +
-      cBatches.map((cb, idx) => {
-        const bb = bBatches[idx];
+      cBatches.map(cb => {
+        const bb = bBatches.find(b => b.batch === cb.batch);
         const vCount = cb.vehicles ?? cb.trucks ?? '—';
         const boxStr = `${fmtNum(cb.pick_boxes ?? cb.actual_boxes, 0)} / ${fmtNum(cb.total_boxes ?? cb.planned_boxes, 0)}`;
         return `<tr><td>B${esc(cb.batch)}</td><td>${esc(vCount)}</td><td>${esc(boxStr)}</td><td>${esc(fmtNum(cb.elapsed_s))}</td><td>${bb ? esc(fmtNum(bb.elapsed_s)) : '—'}</td><td>${esc(fmtNum(cb.overtime_s))}</td></tr>`;
@@ -768,10 +803,26 @@ function renderDrilldown(candId) {
     $('batchCompareWrap').innerHTML = '<div style="padding:10px" class="muted">当前拓扑无分批下钻数据</div>';
   }
 
+  const drill = candDiag?.drilldown || {};
+  const cap = candDiag?.capacity_analysis || {};
+  function detail(title, columns, rows) {
+    if (!rows.length) return;
+    const tr = (items, tag) => '<tr>' + items.map(v => '<' + tag + '>' + esc(v ?? '—') + '</' + tag + '>').join('') + '</tr>';
+    $('batchCompareWrap').insertAdjacentHTML('beforeend', '<h4>' + title + '</h4><table><thead>' +
+      tr(columns, 'th') + '</thead><tbody>' + rows.map(row => tr(row, 'td')).join('') + '</tbody></table>');
+  }
+  detail('装车线', ['线别','车辆','占线秒','空占秒'], (drill.lanes || []).map(
+    r => [r.lane_label,r.trucks,r.occupancy_union_s,r.idle_hold_s]));
+  detail('车队', ['车队','台数','行程','空驶秒','装卸秒'], Object.entries(drill.fleets?.fleets || {}).map(
+    ([name,r]) => [name,r.count,r.trips,r.deadhead_s,r.dock_service_s]));
+  detail('空占时间最长的车辆', ['车次','批次','占线秒','作业秒'], (drill.trucks_top_idle || []).map(
+    r => [r.order_id,r.batch,r.lane_occupancy_s,r.active_dock_s]));
+  if (Object.keys(cap).length) detail('产能核对（箱/小时）', ['配零需求','最忙批次需求','班内实际配零','全程实际配零'],
+    [[cap.overall_required_pick_bph,cap.busiest_batch_required_pick_bph,cap.realized_in_shift_pick_bph,cap.realized_full_clear_pick_bph]]);
   const findings = candDiag?.findings || [];
   $('findingsWrap').innerHTML = findings.length
     ? `<table><thead><tr><th>发现 ID</th><th>观测现象</th><th>建议控制变量实验</th><th>证据引用</th></tr></thead><tbody>` +
-      findings.map(f => `<tr><td><code>${esc(f.finding_id)}</code></td><td>${esc(f.observation)}</td><td>${esc(f.controlled_experiment?.change || f.hypothesis)}</td><td><code>${esc((f.evidence_refs || []).slice(0, 2).join(', '))}</code></td></tr>`).join('') +
+      findings.map(f => `<tr><td><code>${esc(f.finding_id)}</code></td><td>${esc(f.observation) + '<br>' + esc(f.candidate_cause)}</td><td>${esc(typeof f.controlled_experiment === 'string' ? f.controlled_experiment : f.controlled_experiment?.change || f.hypothesis)}</td><td><code>${esc(f.raw_evidence?.source_ref || (f.evidence_refs || []).join(', '))}</code></td></tr>`).join('') +
       `</tbody></table>`
     : '<div style="padding:10px" class="muted">该候选无显著瓶颈异常发现</div>';
 

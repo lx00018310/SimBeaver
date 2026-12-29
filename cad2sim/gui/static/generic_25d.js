@@ -371,7 +371,7 @@
       if (this.plan) {
         for (const c of layout.conveyors) {
           this.stroke(ctx,[c.start,c.end].map(p=>this.project(...this.W(p))),'#008698',2,
-            !this.coverage?.covered_belts.includes(c.id));
+            !this.coverage?.covered_belts?.includes(c.id));
         }
         for (const station of layout.stations) {
           for (const point of station.racks || []) {
@@ -380,7 +380,7 @@
             ctx.strokeRect(u-3,v-3,6,6);
           }
           const [x,y] = this.project(...this.W([station.x,station.y]));
-          ctx.fillStyle=this.coverage?.bound_ids.includes(station.id)?'#7032a8':'#ae540f';
+          ctx.fillStyle=this.coverage?.bound_ids?.includes(station.id)?'#7032a8':'#ae540f';
           ctx.beginPath(); ctx.arc(x,y,4,0,Math.PI*2); ctx.fill();
           ctx.font='bold 13px "Microsoft YaHei UI",sans-serif';
           ctx.fillText(station.id,x+7,y-6);
@@ -874,3 +874,14 @@
 
   window.GenericPlantRenderer = GenericPlantRenderer;
 })();
+
+function replayStations(routes, pals, depals) {
+  const byIndex = (key, index, stations) => {
+    const ids = [...stations.keys()].sort((a,b) => a.localeCompare(b, 'en', {numeric:true}));
+    for (const route of routes) {
+      if (Number.isInteger(route[index])) ids[route[index]] = route[key];
+    }
+    return ids;
+  };
+  return {robots:byIndex('pal','robot_index',pals), sides:byIndex('depal','side_index',depals)};
+}

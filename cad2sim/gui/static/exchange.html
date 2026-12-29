@@ -96,7 +96,7 @@ if(last!==ix){
 $('events').innerHTML='<thead><tr>'+['时间段','动作','任务','工位','时长 / 秒','起始 SOC','结束 SOC'].map(s=>'<th>'+s+'</th>').join('')+'</tr></thead><tbody>'+ev.slice(Math.max(ix-2,0),ix+4).map(r=>{let z=jobs[r[3]-1];return '<tr style="'+(r===e?'background:#e6f7f4;font-weight:600':'')+'">'+[clock(r[0])+' – '+clock(r[1]),names[r[2]],r[3]||'—',z?esc(z[0])+'-'+z[1]:'—',fmt(r[1]-r[0],2),fmt(r[4],2)+'%',fmt(r[5],2)+'%'].map(s=>'<td>'+s+'</td>').join('')+'</tr>'}).join('')+'</tbody>'
 }}
 function chart(){
-let min=Math.min(45,Math.floor(K.min_pct/5)*5,cur.scenario.trigger_pct),max=ev.reduce((m,e)=>Math.max(m,Math.ceil(e[5]/5)*5),Math.max(55,cur.scenario.trigger_pct))
+let min=Math.min(45,Math.floor(K.min_pct/5)*5,cur.scenario.trigger_pct),max=ev.reduce((m,e)=>Math.max(m,Math.ceil(e[5]/5)*5),Math.max(55,cur.scenario.trigger_pct,cur.scenario.initial_pct))
 let y=v=>110-(v-min)*99/(max-min),x=time=>46+time/T*1136
 let m=''
 for(let v of [...new Set([min,cur.scenario.trigger_pct,max])])m+=textLine(v)
@@ -118,7 +118,7 @@ let c=cur.scenario,s=K.seconds,mins=T/60
 $('heading').textContent=(Math.round(T/36)/100)+' 小时换盘仿真　/　'+cur.title
 $('condition').textContent='1 台车 · '+stations.length+' 工位　均速 '+c.speed_mps+' m/s　移载 '+c.transfer_s+' s/次　进出桩 '+c.dock_s+' s/程　冗余 '+fmt(c.margin*100,0)+'%'
 $('audited').textContent=cur.audit.status==='pass'?'事件核对通过':'本地试算'
-$('cards').innerHTML=[['产出 / 送达 · 托',K.produced+' / '+K.delivered,'已补空 '+K.refilled+' 次'],['车辆作业率',fmt(K.busy_pct,2)+'%','五段任务 '+fmt(K.busy_pct*mins/100)+' min'],['最长等车',fmt(K.max_wait_s)+' s','平均 '+fmt(K.mean_wait_s)+' s'],['双位占满停线',K.stops+' 次',fmt(K.blocked_line_s/60)+' 线分钟'],['最低电量',fmt(K.min_pct,2)+'%','期末 '+fmt(K.end_pct,2)+'%']].map(([a,b,f],i)=>'<div class="card"><small>'+a+'</small><b class="'+(i>=3?(K.stops?'red':'green'):'')+'">'+b+'</b><small>'+f+'</small></div>').join('')
+$('cards').innerHTML=[['产出 / 送达 · 托',K.produced+' / '+K.delivered,'已补空 '+K.refilled+' 次'],['车辆作业率',fmt(K.busy_pct,2)+'%','五段任务 '+fmt(K.busy_pct*mins/100)+' min'],['最长等车',fmt(K.max_wait_s)+' s','平均 '+fmt(K.mean_wait_s)+' s'],['双位占满停线',K.stops+' 次',fmt(K.blocked_line_s/60)+' 线分钟'],['最低电量',fmt(K.min_pct,2)+'%','期末 '+fmt(K.end_pct,2)+'%']].map(([a,b,f],i)=>'<div class="card"><small>'+a+'</small><b class="'+(i===3?(K.stops?'red':'green'):i===4?(K.min_pct<=0?'red':'green'):'')+'">'+b+'</b><small>'+f+'</small></div>').join('')
 let parts=[['换盘作业',K.busy_pct*T/100,'#057f78'],['在桩充电',s.charge+s.taper,'#57bca8'],['对接与离桩',s.dock+s.undock,'#e19b48'],['待命',s.wait+s.full,'#9fb6c7'],['电量耗尽',s.depleted,'#c8543c']].filter(x=>x[1]>0)
 $('bar').innerHTML=parts.map(([n,v,z])=>'<span style="background:'+z+';width:'+100*v/T+'%"></span>').join('')
 $('parts').innerHTML=parts.map(([n,v,z])=>row('<i style="color:'+z+'">●</i> '+n,fmt(v/60)+' min')).join('')

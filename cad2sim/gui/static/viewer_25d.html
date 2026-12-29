@@ -447,6 +447,7 @@ function timeline({trace:q,layout:l,params}) {
     if(s.kind==='palletizer') pals.set(s.id,{picks:[],racks:(s.racks||[null]).map(()=>({filled:[],cleared:[]}))})
     if(s.kind==='depalletizer') depals.set(s.id,{moves:[],feed:[[],[]]})
   }
+  const {robots,sides}=replayStations(routes,pals,depals)
   for (const m of q.movements){
     const [entry,pick,end,r,line,slot,rack]=m
     if(m[7]!==null)done.push(m[7])
@@ -469,11 +470,11 @@ function timeline({trace:q,layout:l,params}) {
       if(/^(dispatch|wip):/.test(source)) record(source,trip.pickup,0)
       if(trip.mission==='wip_store') {
         const [,r,k]=source.split(':')
-        pals.get('R'+(+r+1)).racks[k].cleared.push(trip.pickup)
+        pals.get(robots[r]).racks[k].cleared.push(trip.pickup)
       }
       if(trip.mission==='wip_return') {
         const [,r,k]=trip.loaded.at(-1).split(':')
-        pals.get('R'+(+r+1)).racks[k].filled.push(...Array(trip.boxes).fill(trip.end))
+        pals.get(robots[r]).racks[k].filled.push(...Array(trip.boxes).fill(trip.end))
       }
       continue
     }
@@ -555,7 +556,7 @@ function timeline({trace:q,layout:l,params}) {
     for(const [id,d] of depals){
       const m=d.moves[upper(d.moves,t,m=>m[0])]
       if(dual){
-        const side=Number(id.at(-1))-3
+        const side=sides.indexOf(id)
         const [,slots=[],empty]=at(q.dispatch.feed[side],t)||[]
         const lift=at(q.dispatch.lifts[side],t)
         const phase=lift&&t<lift[1]?(t-lift[0])/(lift[1]-lift[0]):0

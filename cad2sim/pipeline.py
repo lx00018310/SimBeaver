@@ -270,11 +270,12 @@ class Cad2SimHub:
                 conflict_policy=conflict_policy,
                 verify_under_lock=_verify_source,
             )
-            diagnostic = (ws.read_ir("cad") or {}).get("diagnostic")
+            diagnostic = (model.inspection_cad(ws) or {}).get("diagnostic")
         return {
             "path": published["path"],
             "page_id": published["page_id"],
             "delivery_sha256": published["sha256"],
+            **({"backup_path": published["backup_path"]} if "backup_path" in published else {}),
             "entities": geo["entities"],
             "expanded": geo["expanded"],
             "geometry_check": geo["geometry_check"],
@@ -472,6 +473,40 @@ class Cad2SimHub:
         ]
         return diff_layouts(a, b, item_pitch_m=item_pitch_m)
 
+    def _delivery_inputs(self, output_plugin_id, trace):
+        audits = {a["plugin"] for a in trace.get("audits", []) if a.get("ok")}
+        if not {"physics-validator", "conservation-guard", "verification-gate"} <= audits:
+            raise ValueError("运行缺少必要审查记录，请重算")
+        snapshot = trace.get("snapshot")
+        from cad2sim.core.design import process_mode
+        if snapshot and (process_mode(snapshot["process"]) == "conveyor" or snapshot["process"].get("rules", {}).get("loading_fleet")):
+            from cad2sim.quality.audit import audit_trace
+            audit = audit_trace(trace)
+            if audit["summary"]["overall_status"] != "pass":
+                raise ValueError(f"独立审查未通过，请用 audit_run 核查 {audit['summary']['blocking_failures']}")
+            geometry = audit["geometry_check"]
+        else:
+            geometry = check_run(trace)
+        if output_plugin_id == "project":
+            raise ValueError("已移除带 start.cmd 的可编辑 ZIP 打包，请使用 html-bundle 输出单文件全结果离线 HTML")
+        manifest = self.ws.load_manifest()
+        bundle = dict(
+            **snapshot,
+            project=dict(id=self.ws.root.name, name=manifest.get("name", self.ws.root.name)),
+            sources=manifest.get("sources", []),
+            plugins=self.registry.list_manifests(),
+            profiles=self.ws.list_profiles(),
+        )
+        trace = {k: v for k, v in trace.items() if k != "snapshot"}
+        if snapshot["process"].get("rules", {}).get("loading_fleet"):
+            trace["delivery_checks"] = audit["checks"]
+        if output_plugin_id in ("web-25d", "html-bundle"):
+            plot = self.underlay(snapshot["layout"], geometry)
+            if geometry["basis"] != "model_only" and (not plot or not any(plot["ink"])):
+                raise ValueError("范围内无可绘制的 CAD 线条，无法交付原图叠加")
+            bundle["underlay"] = plot
+        return bundle, trace
+
     def deliver(
         self,
         output_plugin_id,
@@ -506,50 +541,21 @@ class Cad2SimHub:
             raise ValueError("指定运行与工况或策略不符")
         if not run_id and trace.get("snapshot_key"):
             trace = self.ws.load_run_trace(trace["run_id"]) or {}
-        audits = {a["plugin"] for a in trace.get("audits", []) if a.get("ok")}
-        if not {"physics-validator", "conservation-guard", "verification-gate"} <= audits:
-            raise ValueError("运行缺少必要审查记录，请重算")
-        snapshot = trace.get("snapshot")
-        from cad2sim.core.design import process_mode
-        if snapshot and (process_mode(snapshot["process"]) == "conveyor" or snapshot["process"].get("rules", {}).get("loading_fleet")):
-            from cad2sim.quality.audit import audit_trace
-            audit = audit_trace(trace)
-            if audit["summary"]["overall_status"] != "pass":
-                raise ValueError(f"独立审查未通过，请用 audit_run 核查 {audit['summary']['blocking_failures']}")
-            geometry = audit["geometry_check"]
-        else:
-            geometry = check_run(trace)
-        if output_plugin_id == "project":
-            raise ValueError("已移除带 start.cmd 的可编辑 ZIP 打包，请使用 html-bundle 输出单文件全结果离线 HTML")
-        manifest = self.ws.load_manifest()
-        bundle = dict(
-            **snapshot,
-            project=dict(id=self.ws.root.name, name=manifest.get("name", self.ws.root.name)),
-            sources=manifest.get("sources", []),
-            plugins=self.registry.list_manifests(),
-            profiles=self.ws.list_profiles(),
-        )
-        trace = {k: v for k, v in trace.items() if k != "snapshot"}
-        if snapshot["process"].get("rules", {}).get("loading_fleet"):
-            trace["delivery_checks"] = audit["checks"]
-        if output_plugin_id in ("web-25d", "html-bundle"):
-            plot = self.underlay(snapshot["layout"], geometry)
-            if geometry["basis"] != "model_only" and (not plot or not any(plot["ink"])):
-                raise ValueError("范围内无可绘制的 CAD 线条，无法交付原图叠加")
-            bundle["underlay"] = plot
+        saved = trace
+        bundle, trace = self._delivery_inputs(output_plugin_id, trace)
+
+        def _verify_under_lock() -> None:
+            if expected_sig is not None and self.signature() != expected_sig:
+                raise ValueError("交付期间工程资料或确认版本已变化，请重新验证后发布")
+            if self.ws.load_run_trace(trace["run_id"]) != saved:
+                raise ValueError("交付期间运行记录已变化")
+
         if self.registry.get(output_plugin_id).manifest.kind != "output":
             raise ValueError("需要选择输出插件")
 
         if output_plugin_id in ("html-bundle", "report-html"):
             self.ws.ensure_dirs()
             path_key = "html_path" if output_plugin_id == "html-bundle" else "report_path"
-
-            def _verify_under_lock() -> None:
-                if expected_sig is not None and self.signature() != expected_sig:
-                    raise ValueError("交付期间工程资料或确认版本已变化，请重新验证后发布")
-                meta = self.ws.load_run_meta(trace["run_id"])
-                if not meta or meta.get("status") != "ok":
-                    raise ValueError(f"交付期间运行记录 {trace['run_id']} 已失效")
 
             with tempfile.TemporaryDirectory(dir=self.ws.out_dir, prefix=f".stage-{output_plugin_id}-") as stage_dir:
                 result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, Path(stage_dir))
@@ -566,7 +572,7 @@ class Cad2SimHub:
                     conflict_policy=conflict_policy,
                     verify_under_lock=_verify_under_lock,
                 )
-            out = dict(result, geometry_check=trace["geometry_check"], delivery_sha256=published["sha256"])
+            out = dict(result, run_id=trace["run_id"], geometry_check=trace["geometry_check"], delivery_sha256=published["sha256"])
             out[path_key] = published["path"]
             out["page_id"] = published["page_id"]
             out["size_kb"] = round(published["size_bytes"] / 1024, 1)
@@ -574,5 +580,14 @@ class Cad2SimHub:
                 out["backup_path"] = published["backup_path"]
             return out
 
-        result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, self.ws.out_dir)
-        return dict(result, geometry_check=trace["geometry_check"])
+        if output_plugin_id == "web-25d":
+            self.ws.ensure_dirs()
+            with tempfile.TemporaryDirectory(dir=self.ws.out_dir, prefix=".stage-web-") as stage:
+                result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, Path(stage))
+                data = Path(result["payload_path"]).read_bytes()
+                with self.ws.write_lock():
+                    _verify_under_lock()
+                    result.update(self.ws.publish_payload(data, conflict_policy))
+        else:
+            result = self.registry.safe_call(output_plugin_id, "deliver", bundle, trace, self.ws.out_dir)
+        return dict(result, run_id=trace["run_id"], geometry_check=trace["geometry_check"])

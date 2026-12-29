@@ -171,6 +171,37 @@ class TestPlan5P1RootDelivery(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "<html>ok</html>")
             self.assertEqual(list(ws.root.glob(".cad2sim_pub_*.tmp")), [])
 
+    def test_report_and_payload_provenance(self):
+        from cad2sim.core.legacy import _original_kpi_page
+        from cad2sim.core.workspace import DeliveryConflictError
+
+        with tempfile.TemporaryDirectory() as td:
+            _, hub, cat = self._make_project(Path(td), "reports")
+            trace = hub.simulate("baseline", "fifo-default")
+            rid = trace["run_id"]
+            ws = hub.ws
+            path = ws.out_dir / "kpi_report.html"
+            for fake in ["<title>CAD2Sim KPI Report</title>fake", "<html>报告</html>"]:
+                path.write_text(fake, encoding="utf8")
+                self.assertFalse(ws.migrate_legacy_deliverable(path.name, cleanup_legacy=True)["migrated"])
+                self.assertTrue(path.exists())
+            saved = ws.load_run_trace(rid)
+            path.write_text(_original_kpi_page(saved["snapshot"], saved), encoding="utf8")
+            self.assertEqual(ws.migrate_legacy_deliverable(path.name)["run_id"], rid)
+            hub.registry.get("report-html").deliver(saved["snapshot"], saved, ws.out_dir)
+            self.assertTrue(ws.migrate_legacy_deliverable(path.name)["migrated"])
+            path.write_bytes(path.read_bytes() + b"<script>1</script>")
+            self.assertFalse(ws.migrate_legacy_deliverable(path.name)["migrated"])
+            result = cat.call_tool("deliver_run", {"output_format": "report-html"}, {"hub": hub})
+            self.assertEqual(result["run_id"], rid)
+            self.assertEqual(result["artifacts"][0]["path"], result["data"]["output_path"])
+            payload = Path(hub.deliver("web-25d", run_id=rid)["payload_path"])
+            payload.write_bytes(b"manual")
+            with self.assertRaises(DeliveryConflictError):
+                hub.deliver("web-25d", run_id=rid)
+            output = hub.deliver("web-25d", run_id=rid, conflict_policy="backup_and_replace")
+            self.assertEqual(Path(output["backup_path"]).read_bytes(), b"manual")
+
     def test_legacy_migration_verification_idempotency_and_cleanup(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pm, hub, cat = self._make_project(Path(td), "legacy-proj")

@@ -41,6 +41,23 @@ class SingleOffline(unittest.TestCase):
         self.ws.write_json(self.ws.deliveries_ledger_path, records)
         return other
 
+    def test_multiple_legacy_exchange_layouts_and_changed_staging(self):
+        self.publish("html-bundle", b"main")
+        records = self.ws.load_deliveries()
+        for value in ("a", "b"):
+            name = "exchange-1-" + value * 12 + ".html"
+            (self.root / name).write_bytes(value.encode())
+            records[name] = dict(filename=name, kind="exchange", run_id="exchange-1", audit_status="pass",
+                                 sha256=hashlib.sha256(value.encode()).hexdigest())
+        self.ws.write_json(self.ws.deliveries_ledger_path, records)
+        self.ws.consolidate_deliveries()
+        self.publish("exchange", b"live", run_id="exchange-1", layout_digest="c"*12)
+        self.assertEqual({e[1] for e in self.pages().values()}, {b"main", b"a", b"b", b"live"})
+        original = self.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "已变化"):
+            self.publish("html-bundle", b"changed", expected_sha256="0"*64)
+        self.assertEqual(self.path.read_bytes(), original)
+
     def test_all_outputs_preserved_update_in_place(self):
         self.publish("report-html", b"kpi")
         self.publish("html-bundle", b"MAIN")

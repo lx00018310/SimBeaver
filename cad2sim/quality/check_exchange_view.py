@@ -39,7 +39,7 @@ CHECK = """() => {
 }"""
 
 
-def verify(path):
+def verify(path, page_id=None):
     from playwright.sync_api import sync_playwright
 
     failures = []
@@ -62,7 +62,7 @@ def verify(path):
             else:
                 from offline_view import open_view
             browser_page = page
-            page = open_view(browser_page, path, "exchange")
+            page = open_view(browser_page, path, "exchange", page_id)
             page.locator("#plan").wait_for()
             if not page.is_visible("#relief"):
                 raise ValueError("缺少标高，仅能核对俯视图")

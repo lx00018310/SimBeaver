@@ -35,6 +35,10 @@ class DeliveryHandlersMixin:
                 return error_response("failed", "指定运行未通过审查", "invalid_run")
             if result.get("seed") != 1:
                 return error_response("unsupported", "独立页面无法指定非默认种子", "unsupported_build_seed")
+            def verify_trace():
+                if hub.ws.load_run_trace(rid) != trace:
+                    raise ValueError("导出期间运行记录已变化")
+
             eng = self.registry.get("engine-openflow3d")
             hub.ws.ensure_dirs()
             with tempfile.TemporaryDirectory(dir=hub.ws.out_dir, prefix=".stage-of3d-") as stage_dir:
@@ -49,6 +53,7 @@ class DeliveryHandlersMixin:
                     model_revision=trace.get("model_revision"),
                     source_key=model.source_key(hub.ws),
                     audit_status=result["openflow_check"]["status"],
+                    verify_under_lock=verify_trace,
                     conflict_policy=conflict_policy,
                 )
             out_path = Path(published["path"])
@@ -70,7 +75,12 @@ class DeliveryHandlersMixin:
                 run_id=trace["run_id"],
             )
         result = hub.deliver(fmt, run_id=rid, allow_simulate=False, conflict_policy=conflict_policy)
-        return ok_response(f"已导出 {fmt}", {"delivery": result}, run_id=rid)
+        path = result.get("html_path") or result.get("report_path") or result["payload_path"]
+        data = {"delivery": result, "output_path": path, "run_id": result["run_id"]}
+        for key in ("page_id", "delivery_sha256", "backup_path"):
+            if key in result:
+                data[key] = result[key]
+        return ok_response(f"已导出 {fmt}", data, run_id=result["run_id"], artifacts=[{"kind": fmt, "path": path}])
 
     def _handle_migrate_deliverables(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         hub = self._resolve_hub(args, ctx)

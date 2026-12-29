@@ -32,6 +32,8 @@ def page_id(record: dict) -> str:
         return f"{kind}:{record['experiment_id']}:{record['candidate_id']}{suffix}"
     if kind == "experiment-compare":
         return f"{kind}:{record['experiment_id']}"
+    if kind == "exchange" and (layout := (record.get("meta") or {}).get("legacy_layout_digest")):
+        return f"{kind}:{record['run_id']}:{layout}"
     if kind in ("exchange", "openflow3d-html"):
         return f"{kind}:{record['run_id']}"
     return kind
