@@ -41,10 +41,11 @@ button{background:transparent;white-space:nowrap;border:0;border-bottom:3px soli
 button:hover{background:#f8f9fb;color:#111827}
 button[aria-current]{color:#059669;border-bottom-color:#059669;background:#ecfdf5;font-weight:700}
 code{margin-left:auto;white-space:nowrap;color:#6b7280;background:#f3f4f6;padding:3px 9px;border-radius:6px;font-size:12px;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
-main{flex:1;min-height:0;position:relative;background:#f4f6fa}
-iframe{display:block;border:none;width:100%;height:100%;background:#f4f6fa}
-#status{position:absolute;inset:0;background:#f4f6fa;color:#374151;display:grid;place-items:center;font-weight:500}
-#status[hidden]{display:none}
+main{flex:1;min-height:0;position:relative;overflow:hidden;background:#f4f6fa}
+iframe{position:absolute;inset:0;display:block;border:none;width:100%;height:100%;background:#f4f6fa}
+iframe[hidden]{display:none!important}
+#status{position:absolute;inset:0;z-index:2;background:#f4f6fa;color:#374151;display:grid;place-items:center;font-weight:500}
+#status[hidden]{display:none!important}
 @media(max-width:850px){header{padding:0 8px}code,strong{display:none}button{padding:0 10px}}
 </style>"""
 
@@ -240,6 +241,8 @@ const main = document.querySelector('main');
 const label = document.querySelector('code');
 const status = document.getElementById('status');
 const frames = new Map();
+const inflight = new Map();
+let activeTab = 0;
 
 async function inflateB64(b64) {{
   const bin = atob(b64);
@@ -253,6 +256,7 @@ async function inflateB64(b64) {{
 async function openTab(idx) {{
   const p = pages[idx];
   if (!p) return;
+  activeTab = idx;
   [...nav.children].forEach((b, i) => {{
     if (i === idx) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
@@ -263,15 +267,26 @@ async function openTab(idx) {{
   status.hidden = false;
   status.textContent = '正在加载 ' + p.title + '…';
   try {{
-    const htmlStr = await inflateB64(p.data);
-    const fr = document.createElement('iframe');
-    fr.title = p.title;
-    fr.srcdoc = htmlStr;
-    main.appendChild(fr);
-    frames.set(idx, fr);
-    status.hidden = true;
+    let task = inflight.get(idx);
+    if (!task) {{
+      task = inflateB64(p.data).then((htmlStr) => {{
+        const fr = document.createElement('iframe');
+        fr.title = p.title;
+        fr.srcdoc = htmlStr;
+        fr.hidden = (activeTab !== idx);
+        main.appendChild(fr);
+        frames.set(idx, fr);
+        inflight.delete(idx);
+        return fr;
+      }});
+      inflight.set(idx, task);
+    }}
+    await task;
+    for (const [k, fr] of frames.entries()) fr.hidden = (k !== activeTab);
+    if (activeTab === idx) status.hidden = true;
   }} catch (err) {{
-    status.textContent = '页面加载失败：' + (err && err.message ? err.message : String(err));
+    inflight.delete(idx);
+    if (activeTab === idx) status.textContent = '页面加载失败：' + (err && err.message ? err.message : String(err));
   }}
 }}
 
@@ -360,6 +375,14 @@ def validate_light_ui_html(html_text: str) -> dict[str, Any]:
                     "scope": "portal_shell",
                     "code": "dark_portal_shell_forbidden",
                     "message": "外层多页签顶栏/壳子存在深色背景，必须统一使用浅色白底顶栏。",
+                }
+            )
+        if "iframe[hidden]" not in shell_head:
+            issues.append(
+                {
+                    "scope": "portal_shell",
+                    "code": "portal_iframe_hidden_missing",
+                    "message": "外层多页签壳子缺少 iframe[hidden]{display:none} 规则，会导致页签切换被首页 iframe 遮挡。",
                 }
             )
         pages = extract_portal_pages(html_text)

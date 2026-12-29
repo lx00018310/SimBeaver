@@ -129,6 +129,25 @@ class TestLightUiTool(unittest.TestCase):
             self.assertEqual(res["issues"][0]["code"], "ui_contract_violation")
             self.assertFalse(out_file.exists())
 
+    def test_portal_has_iframe_hidden_rule_and_validator_guards_it(self) -> None:
+        tab_html = render_light_page(
+            title="测试页",
+            sections=[{"title": "板块", "body_html": "<p>ok</p>"}],
+        )
+        portal = render_light_portal(
+            [
+                {"id": "t1", "title": "页签一", "html": tab_html},
+                {"id": "t2", "title": "页签二", "html": tab_html},
+            ]
+        )
+        self.assertIn("iframe[hidden]{display:none!important}", portal)
+        self.assertTrue(validate_light_ui_html(portal)["ok"])
+
+        broken_portal = portal.replace("iframe[hidden]{display:none!important}", "")
+        chk = validate_light_ui_html(broken_portal)
+        self.assertFalse(chk["ok"])
+        self.assertIn("portal_iframe_hidden_missing", {i["code"] for i in chk["issues"]})
+
 
 if __name__ == "__main__":
     unittest.main()
