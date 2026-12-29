@@ -50,6 +50,17 @@ def _compile_plant_detail_to_generic_ir(pd: dict[str, Any], drawing: str = "CAD_
             "color": "#7c3aed", "slot_size": w.get("slot_size", 1450),
             "slots": w["slots"], "capacity": len(w["slots"]),
         })
+    if "loading_docks" in pd:
+        ld = pd["loading_docks"]
+        zones.append({
+            "id": "zone_loading",
+            "name": ld.get("name", f"顶部装车机构 ({len(ld['slots'])}条装车线 · 扩展区)"),
+            "kind": "loading_docks",
+            "x_min": ld["zone_x"][0], "x_max": ld["zone_x"][1],
+            "y_min": ld["zone_y"][0], "y_max": ld["zone_y"][1],
+            "color": "#0284c7", "slot_size": ld.get("slot_size", 1800),
+            "slots": ld["slots"], "capacity": len(ld["slots"]),
+        })
 
     stations: list[dict[str, Any]] = []
     if "asrs" in pd:
@@ -57,6 +68,12 @@ def _compile_plant_detail_to_generic_ir(pd: dict[str, Any], drawing: str = "CAD_
         stations.append({"id": "ASRS-SUP", "name": "立库整板出库口", "kind": "asrs_supply", "x": a["supply_dock"][0], "y": a["supply_dock"][1]})
         stations.append({"id": "ASRS-FIN", "name": "立库成品回库口", "kind": "asrs_finished", "x": a["finished_dock"][0], "y": a["finished_dock"][1]})
         stations.append({"id": "ASRS-RET", "name": "立库余料回库口", "kind": "asrs_return", "x": a["return_dock"][0], "y": a["return_dock"][1]})
+    if "loading_docks" in pd:
+        for i, pt in enumerate(pd["loading_docks"]["slots"]):
+            stations.append({
+                "id": f"LD-{i+1:02d}", "name": f"装车线 #{i+1}", "kind": "loading_dock",
+                "x": pt[0], "y": pt[1], "dock_node": f"loading:{i}",
+            })
 
     py_mid = (pd["pallet_conveyor_y"][0] + pd["pallet_conveyor_y"][1]) / 2.0
     pitch = float(pd.get("pallet_slot_pitch", 1750))

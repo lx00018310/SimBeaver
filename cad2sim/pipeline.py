@@ -72,7 +72,7 @@ class Cad2SimHub:
         return self.ingest_all()
 
     def signature(self):
-        return model.digest(["geometry-1", model.source_key(self.ws), model.saved_design(self.ws)])
+        return model.digest(["shipping-1", model.source_key(self.ws), model.saved_design(self.ws)])
 
     def current(self):
         build = self.ws.read_ir("build")
@@ -385,7 +385,7 @@ class Cad2SimHub:
             raise ValueError("运行缺少必要审查记录，请重算")
         snapshot = trace.get("snapshot")
         from cad2sim.core.design import process_mode
-        if snapshot and process_mode(snapshot["process"]) == "conveyor":
+        if snapshot and (process_mode(snapshot["process"]) == "conveyor" or snapshot["process"].get("rules", {}).get("loading_fleet")):
             from cad2sim.quality.audit import audit_trace
             audit = audit_trace(trace)
             if audit["summary"]["overall_status"] != "pass":
@@ -404,6 +404,8 @@ class Cad2SimHub:
             profiles=self.ws.list_profiles(),
         )
         trace = {k: v for k, v in trace.items() if k != "snapshot"}
+        if snapshot["process"].get("rules", {}).get("loading_fleet"):
+            trace["delivery_checks"] = audit["checks"]
         if output_plugin_id in ("web-25d", "html-bundle"):
             plot = self.underlay(snapshot["layout"], geometry)
             if geometry["basis"] != "model_only" and (not plot or not any(plot["ink"])):

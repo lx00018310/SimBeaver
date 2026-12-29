@@ -125,6 +125,7 @@ def _vehicle_orders(rows):
         raise ValueError("排车明细表头与整板、零头口径不一致")
     seen, skus, orders = Counter(), {}, []
     vehicle_totals = {}
+    direct, included = {}, {}
     total = full = rest = excluded = 0
     order = None
     for i, row in enumerate(rows, 2):
@@ -142,6 +143,7 @@ def _vehicle_orders(rows):
                 vehicles=seen.total(),
                 vehicle_totals=vehicle_totals,
                 excluded_boxes=excluded,
+                shipping_manifest={"totals": included, "direct": direct, "excluded": total-sum(included.values())},
             )
         if vehicle is not None:
             key = str(vehicle).strip()
@@ -162,7 +164,12 @@ def _vehicle_orders(rows):
         rest += remainder
         if len(row) > 9 and str(row[9]).strip() == "栈板车":
             excluded += remainder
-        elif remainder:
+            continue
+        if qty:
+            included[order] = included.get(order, 0) + qty
+        if pallets:
+            direct.setdefault(order, []).append(dict(sku=str(sku).strip(), size=size, pallets=pallets))
+        if remainder:
             sku = str(sku).strip()
             spec = skus.setdefault(sku, dict(name=name, pallet_boxes=size))
             if spec["pallet_boxes"] != size:

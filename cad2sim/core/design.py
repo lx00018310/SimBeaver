@@ -73,6 +73,7 @@ class Design(BaseModel):
         if set(self.mapping.values()) - set(ROLES):
             raise ValueError("未知图元类型，可选 " + ", ".join(ROLES))
         if set(self.layout) - {
+            "station_bindings",
             "stations",
             "conveyors",
             "zones",

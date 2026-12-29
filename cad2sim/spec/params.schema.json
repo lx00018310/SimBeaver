@@ -44,6 +44,24 @@
         "total_boxes": {"type": "integer", "minimum": 1},
         "target_pick_boxes": {"type": "integer", "minimum": 1},
         "orders": {"type": "array"},
+        "shipping_manifest": {
+          "type": "object",
+          "required": ["totals", "direct", "excluded"],
+          "properties": {
+            "excluded": {"type": "integer", "minimum": 0},
+            "totals": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+            "direct": {"type": "object", "additionalProperties": {
+              "type": "array", "items": {
+                "type": "object", "required": ["sku", "size", "pallets"],
+                "properties": {
+                  "sku": {"type": "string", "minLength": 1},
+                  "size": {"type": "integer", "minimum": 1},
+                  "pallets": {"type": "integer", "minimum": 1}
+                }
+              }
+            }}
+          }
+        },
         "sku_profiles": {"type": "object"}
       }
     },

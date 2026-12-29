@@ -393,7 +393,7 @@
         const [x1, y1] = this.W([z.x_min, z.y_max]);
         const [x2, y2] = this.W([z.x_max, z.y_min]);
         const k = z.kind || '';
-        const fillMap = { asrs: '#fff7eddd', shelf: '#eff6ffdd', dispatch_buffer: '#ecfdf5dd', wip_buffer: '#f5f3ffdd' };
+        const fillMap = { asrs: '#fff7eddd', shelf: '#eff6ffdd', dispatch_buffer: '#ecfdf5dd', wip_buffer: '#f5f3ffdd', loading_docks: '#e0f2fedd' };
         const edge = z.color || '#64748b';
         this.floorMark(ctx, x1, y1, x2 - x1, y2 - y1, fillMap[k] || '#f8fafcdd', edge, 1.1);
         this.drawLabel(ctx, x1 + 6, y1 + 11, 1.0, z.name || z.id, edge, 9.5, 'left');
@@ -412,6 +412,15 @@
               this.prism(ctx, wx - h + 0.7, wy - h + 0.5, rz, sz - 1.4, 1.1, 1.1, COLORS.shelfBeam);
             }
           }
+        } else if (k === 'loading_docks' && z.slots) {
+          const sz = (z.slot_size || 1800) / this.fit.mm, h = sz / 2;
+          const laneLen = 3600 / this.fit.mm;
+          z.slots.forEach((pt, idx) => {
+            const [wx, wy] = this.W(pt);
+            this.floorMark(ctx, wx - h, wy - laneLen * 0.75, sz, laneLen, '#bae6fd99', '#0284c7', 0.8);
+            this.prism(ctx, wx - h * 0.78, wy - laneLen * 0.72, 0, sz * 0.78, laneLen * 0.55, 4.5, ['#38bdf8', '#0284c7', '#0369a1']);
+            if (!this.layout?.line_geometry?.loading_docks || !this.shippingView) this.drawLabel(ctx, wx, wy - laneLen * 0.82, 5.2, 'L' + (idx + 1), '#0369a1', 8.5, 'center');
+          });
         } else if (z.slots) {
           const sz = (z.slot_size || 1400) / this.fit.mm, h = sz / 2;
           const slotFill = k === 'wip_buffer' ? '#ede9fe99' : '#d1fae599';
@@ -614,6 +623,7 @@
     render(layout, frame, tick, plot, check) {
       if (!layout || !frame) return;
       if (this.layout !== layout) {
+        this.shippingView = !!frame.trucks;
         this.prepareInk(plot);
         this.coverage = check;
         this.covered = new Set((check?.covered_edges || []).map(pair=>JSON.stringify(pair)));
@@ -633,6 +643,19 @@
       ctx.drawImage(this.bg, 0, 0, WIDTH, HEIGHT);
       this.hitZones = [];
 
+      if (frame.trucks) {
+        const slots = layout.line_geometry.loading_docks.slots;
+        frame.trucks.forEach((truck,i)=>{
+          const [x,y]=this.W(slots[i]);
+          if (truck && !this.plan) {
+            const width=layout.line_geometry.loading_docks.slot_size/this.fit.mm;
+            this.prism(ctx,x-width*.45,y-width*.7,5,width*.9,width*1.4,6,COLORS.steel);
+            this.prism(ctx,x-width*.45,y+width*.7,5,width*.9,width*.4,7,COLORS.dark);
+            if(truck.ratio>0)this.prism(ctx,x-width*.4,y-width*.65,11,width*.8,width*1.3*truck.ratio,2,COLORS.finished);
+          }
+          this.drawLabel(ctx,x,y, this.plan?0:15,'L'+(i+1)+(truck?' · '+Math.floor(truck.ratio*100)+'%':' 空闲'),'#064c6f',10,'center');
+        });
+      }
       if (this.plan) {
         for (const cell of frame.cells || []) {
           const [x,y] = this.project(...this.W(cell.point));
@@ -666,7 +689,7 @@
             }
           }
         } else if (z.slots) {
-          const pal = z.kind === 'wip_buffer' ? COLORS.finished : COLORS.source;
+          const pal = (z.kind === 'wip_buffer' || z.kind === 'loading_docks') ? COLORS.finished : COLORS.source;
           for (let i = 0; i < z.slots.length; i++) {
             const boxes = Array.isArray(occ) ? occ[i] : i < occ ? 48 : 0;
             if (!boxes) continue;
@@ -843,7 +866,7 @@
       }
       for (const agv of (frame.agvs || [])) {
         const [ax, ay] = this.W([agv.x, agv.y]);
-        drawPill(ax, ay, 22, `${agv.id}·${agv.trip_label || agv.state}`, agv.mission === 'finished' ? '#059669' : '#d97706');
+        drawPill(ax, ay, 22, `${agv.id}·${agv.trip_label || agv.state}`, agv.fleet==='direct'?'#0369a1':agv.fleet==='loading'||agv.mission==='finished'?'#059669':'#d97706');
       }
       ctx.restore();
     }

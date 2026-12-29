@@ -105,7 +105,7 @@ def collect(hub, design):
             warnings.append(f"已停用与当前图纸不匹配的标注 {path.name}")
             continue
         if (
-            design["layout"]
+            set(design["layout"]) - {"station_bindings"}
             or design["mapping"]
             or design["marks"]
             or design["template"]
@@ -139,7 +139,11 @@ def collect(hub, design):
         from cad2sim.core.network import geometry_key
         if geometry_key(cad, bundle["layout"]) != design["route_source"]:
             raise ValueError("图纸或中心线已经变化，必须重新核对拓扑绑定")
-    if design["layout"]:
+    if "station_bindings" in design["layout"]:
+        if not bundle["layout"].get("annotation") or len(design["layout"]) != 1:
+            raise ValueError("设备图块绑定仅适用于已绑定的精细标注")
+        bind_equipment(bundle["layout"], cad, design["layout"]["station_bindings"])
+    elif design["layout"]:
         if not bundle["layout"]:
             raise ValueError("人工标注需要先导入 CAD")
         bundle["layout"] = deep_merge(bundle["layout"], design["layout"])
@@ -166,13 +170,36 @@ def collect(hub, design):
     return dict(**bundle, cad=cad, notes=notes, warnings=warnings, ingested=used)
 
 
+def bind_equipment(layout, cad, bindings):
+    """Align annotated equipment bases to selected blocks, preserving working points."""
+    stations = {s["id"]: s for s in layout["stations"]}
+    blocks = {e["id"]: e for e in cad["entities"] if e["type"] == "INSERT" and not e.get("manual")}
+    used = set()
+    if not isinstance(bindings, dict) or not bindings:
+        raise ValueError("请按设备编号指定图块")
+    for sid, refs in bindings.items():
+        station = stations.get(sid)
+        if not station or station["kind"] not in ("palletizer", "depalletizer"):
+            raise ValueError(f"非拆码垛设备 {sid}")
+        if not isinstance(refs, list) or len(refs) != 1 + len(station.get("racks", [])):
+            raise ValueError(f"{sid} 需要设备及按托位顺序排列的图块")
+        for ref in refs:
+            if not isinstance(ref, str) or ref not in blocks or ref in used:
+                raise ValueError(f"{sid} 图块缺失或重复")
+            used.add(ref)
+        x,y = (round((min(axis) + max(axis)) / 2) for axis in zip(*blocks[refs[0]]["points"], strict=True))
+        station.update(entity=refs[0], x=x, y=y)
+        if station.get('racks'):
+            station['rack_entities'] = refs[1:]
+
+
 def summarize(data):
     layout = data["layout"]
     cad = {k: v for k, v in data["cad"].items() if k != "entities"}
     params = data["params"].copy()
     demand = params.get("demand", {})
     params["demand"] = {
-        k: v for k, v in demand.items() if k not in ("orders", "sku_profiles", "vehicle_totals")
+        k: v for k, v in demand.items() if k not in ("orders", "sku_profiles", "vehicle_totals", "shipping_manifest")
     }
     params["demand"].update(
         order_lines=len(demand.get("orders", [])), skus=len(demand.get("sku_profiles", {}))

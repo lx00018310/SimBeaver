@@ -148,6 +148,7 @@ class AGVFleet:
         self.service_factor = service_factor
         self.fixed_times = dict(fixed_times or {})
         self.on_idle = on_idle
+        self.ports = None
         self.log = [[] for _ in range(capacity)]
         self.units = [
             AGVUnit(
@@ -218,6 +219,17 @@ class AGVFleet:
             deadhead_path, loaded_path, deadhead_s, dock_pick_s, loaded_s, dock_drop_s = self._trip_timings(
                 trip, unit.node, pickup_node, dropoff_node
             )
+            pick_wait = drop_wait = 0
+            if self.ports is not None:
+                if pickup_node == "asrs_out":
+                    pick_wait = max(0, self.ports.get(pickup_node, 0) - (now + deadhead_s))
+                    dock_pick_s += pick_wait
+                    self.ports[pickup_node] = now + deadhead_s + dock_pick_s
+                if dropoff_node.startswith("loading:"):
+                    arrival = now + deadhead_s + dock_pick_s + loaded_s
+                    drop_wait = max(0, self.ports.get(dropoff_node, 0) - arrival)
+                    dock_drop_s += drop_wait
+                    self.ports[dropoff_node] = arrival + dock_drop_s
             total_s = deadhead_s + dock_pick_s + loaded_s + dock_drop_s
             in_shift_s = self.clock.within_shift(total_s)
             self.busy += 1
@@ -242,6 +254,8 @@ class AGVFleet:
                     drop_dock=dock_drop_s,
                     boxes=(carrying or {}).get("boxes", 0),
                     cargo=(carrying or {}).get("id"),
+                    **({"order_id": (carrying or {}).get("order_id"), "sku": (carrying or {}).get("sku"),
+                        "pick_wait": pick_wait, "drop_wait": drop_wait} if self.ports is not None else {}),
                     mission="finished" if trip == "finished_pickup" else trip,
                 )
             )
@@ -290,7 +304,7 @@ class AGVFleet:
 
 @dataclass
 class DispatchEntry:
-    """拆垛调度缓存区（南侧 57 地面托位）中的预拉整托。"""
+    """拆垛调度缓存区（南侧 57 地面托位）中的预拉整托或留存余料托。"""
 
     slot_index: int
     pallet_id: str
@@ -299,6 +313,7 @@ class DispatchEntry:
     layer_boxes: int
     arrived: bool = False
     reserved: bool = False
+    reused: bool = False
 
 
 @dataclass
@@ -390,6 +405,7 @@ class Pallet:
     lifting: int = 0  # boxes counted in `taken` whose layer has not left `cases` yet
     returned_cartons: list = field(default_factory=list)
     dispatch_slot: int | None = None
+    reused_from_dispatch: bool = False
 
     @property
     def unplanned_boxes(self):
@@ -572,6 +588,7 @@ class LineSimulation:
         self.finished_ids = count(1)
         self.started = False
         self.router = DirectedRoadRouter(plant)
+        self.router.home_nodes.extend(config.get("extra_starts", []))
         self.agv_time = {
             trip: config[f"agv_{trip}_seconds"] * self.service_factor(rng)
             for trip in ("supply", "source_return")
@@ -589,9 +606,12 @@ class LineSimulation:
                 "supply": self.agv_time["supply"],
                 "dispatch_transfer": self.agv_time["supply"] * 0.5,
                 "prefetch": self.agv_time["supply"] * 0.7,
+                "return_to_dispatch": self.agv_time["source_return"] * 0.6,
                 "source_return": self.agv_time["source_return"],
                 "empty_return": self.agv_time["source_return"],
                 "finished_pickup": self.agv_time["supply"],
+                "finished_to_wip": self.agv_time["source_return"] * 0.6,
+                "wip_to_loading": self.agv_time["source_return"] * 0.7,
                 "empty_supply": self.agv_time["source_return"],
                 "wip_store": self.agv_time["source_return"],
                 "wip_return": self.agv_time["source_return"],
@@ -646,8 +666,22 @@ class LineSimulation:
         self.peak_dispatch_buffer = 0
         self.dispatch_buffer_hits = 0
         self.wip_slots = {}  # slot_index (0..20) -> WipEntry
+        self.wip_finished_slots = {}  # slot_index (0..20) -> finished pallet staged for loading
+        self.pending_wip_finished = deque()
         self.peak_wip_buffer = 0
         self.wip_moves = 0
+        self.finished_to_wip_moves = 0
+        self.wip_to_loading_moves = 0
+        self.asrs_supply_pallets = 0
+        self.return_to_dispatch_pallets = 0
+        self.dispatch_overflow = 0
+        self.return_to_asrs_pallets = 0
+        self.pending_dispatch_returns = 0
+        self.carton_seq = 0
+        dock_count = len((layout.get("loading_docks") or {}).get("slots") or [])
+        self.loading_dock_pallets = [0] * dock_count
+        self.loading_dock_boxes = [0] * dock_count
+        self.next_loading_dock = 0
         self.wip_check_wake = None
         self.shelf_empty_pallets = min(layout["shelf"]["capacity"], 36)
         self.shelf.append([0, self.shelf_empty_pallets])
@@ -674,6 +708,23 @@ class LineSimulation:
         self.order_started = {}
         self.order_finished = {}
         self.orders_packed_done = 0
+        self.fleets = {"pick": self.agv}
+        self.shipping = None
+        if config.get("loading_fleet"):
+            from cad2sim.kernel.shipping import Shipping
+            ports = {}
+            self.agv.ports = ports
+            offset = self.agv.capacity
+            for name in ("loading", "direct"):
+                fleet = AGVFleet(self.clock, config[name + "_fleet"], self.router,
+                                 config["agv_speed_mps"], config["agv_dock_seconds"], service_factor=agv_factor)
+                fleet.ports = ports
+                for u in fleet.units:
+                    u.agv_id = f"AGV-{offset + 1}"
+                    u.home_node = u.node = self.router.home_nodes[offset % len(self.router.home_nodes)]
+                    offset += 1
+                self.fleets[name] = fleet
+            self.shipping = Shipping(self, orders)
 
     def service_factor(self, rng):
         spread = self.config["service_time_variation"]
@@ -731,7 +782,9 @@ class LineSimulation:
         carrying=None,
     ):
         self.agv_trips[trip] += 1
-        self.agv.request(
+        role = {"direct":"direct", "wip_to_loading":"loading"}.get(trip, "pick")
+        fleet = self.fleets[role] if len(self.fleets)>1 else self.agv
+        fleet.request(
             trip,
             pickup_node,
             dropoff_node,
@@ -802,6 +855,7 @@ class LineSimulation:
         entry = DispatchEntry(slot_index, pallet_id, sku, pallet_boxes, layer_boxes)
         self.dispatch_slots[slot_index] = entry
         self.peak_dispatch_buffer = max(self.peak_dispatch_buffer, len(self.dispatch_slots))
+        self.asrs_supply_pallets += 1
         self.serve_agv(
             "prefetch",
             "asrs_out",
@@ -812,6 +866,27 @@ class LineSimulation:
             carrying={"id": pallet_id, "kind": "raw", "boxes": pallet_boxes, "sku": sku},
         )
 
+    def _all_remaining_unplanned_demand(self, sku):
+        """统计全天所有剩余订单（跨全部批次）对该 SKU 尚未规划的需求箱数。"""
+        rem = 0
+        for assignment in self.slots.values():
+            rem += assignment.unassigned.get(sku, 0)
+        for entry in self.wip_slots.values():
+            rem += entry.assignment.unassigned.get(sku, 0)
+        for order in self.orders:
+            rem += order.demand.get(sku, 0)
+        for _, _, st in self.all_stations():
+            if st.sku == sku:
+                rem -= st.planned_unassigned
+            if st.next_sku == sku:
+                rem -= st.next_planned
+        for lane in self.lanes:
+            rem -= lane.draining.get(sku, 0)
+        for entry in self.dispatch_slots.values():
+            if entry.sku == sku and not entry.reserved:
+                rem -= entry.initial_boxes
+        return max(0, rem)
+
     def dispatch_pallet_arrived(self, entry):
         entry.arrived = True
         self.schedule_dispatch()
@@ -821,7 +896,7 @@ class LineSimulation:
             return
         if not self.orders or (self.batches and self.batch_remaining <= 0):
             return
-        if len(self.wip_slots) >= len(self.layout["wip_buffer"]["slots"]):
+        if len(self.wip_slots) + len(self.wip_finished_slots) >= len(self.layout["wip_buffer"]["slots"]):
             return
         idle_limit = self.config["wip_idle_seconds"]
         now = self.clock.now
@@ -847,7 +922,7 @@ class LineSimulation:
             return
         if not self.orders or (self.batches and self.batch_remaining <= 0):
             return
-        if len(self.wip_slots) >= len(self.layout["wip_buffer"]["slots"]):
+        if len(self.wip_slots) + len(self.wip_finished_slots) >= len(self.layout["wip_buffer"]["slots"]):
             return
         # 若本批待入位订单还未到放单时刻，不腾位
         if self.orders[0].release_second > self.clock.now:
@@ -874,7 +949,12 @@ class LineSimulation:
         candidates.sort(key=lambda item: item[0])
         _, slot, assignment = candidates[0]
         free_wip = next(
-            (idx for idx in range(len(self.layout["wip_buffer"]["slots"])) if idx not in self.wip_slots), None
+            (
+                idx
+                for idx in range(len(self.layout["wip_buffer"]["slots"]))
+                if idx not in self.wip_slots and idx not in self.wip_finished_slots
+            ),
+            None,
         )
         if free_wip is None:
             return
@@ -884,7 +964,7 @@ class LineSimulation:
         assignment.wip_slot = free_wip
         entry = WipEntry(free_wip, assignment, arrived=False, recalling=False)
         self.wip_slots[free_wip] = entry
-        self.peak_wip_buffer = max(self.peak_wip_buffer, len(self.wip_slots))
+        self.peak_wip_buffer = max(self.peak_wip_buffer, len(self.wip_slots) + len(self.wip_finished_slots))
         self.wip_moves += 1
         self.lock_slot(r, rack, "wip_store")
         self.serve_agv(
@@ -915,7 +995,8 @@ class LineSimulation:
             return False
         fed_skus = self.active_skus() | {sku for lane in self.lanes for sku in lane.draining}
         no_new_orders = (
-            (not self.orders)
+            (self.shipping and not self.shipping.free)
+            or (not self.orders)
             or (self.batches and self.batch_remaining <= 0)
             or (self.orders[0].release_second > self.clock.now)
         )
@@ -957,6 +1038,7 @@ class LineSimulation:
 
     def wip_return_picked(self, robot_index, rack, entry, unit, seconds, path):
         self.wip_slots.pop(entry.slot_index, None)
+        self._drain_pending_wip_finished()
 
     def wip_returned(self, robot_index, rack, entry):
         assignment = entry.assignment
@@ -1318,12 +1400,42 @@ class LineSimulation:
         self.dispatch_scheduled = False
         # Four independent preparation windows remain; rolling refill is inside each one.
         if (
-            self.batches
-            and self.batch_remaining == 0
+            not self.orders
             and not self.slots
             and not self.locked_slots
             and not self.wip_slots
+            and not self.wip_finished_slots
+            and not self.pending_wip_finished
             and self.pending_finished_deliveries == 0
+        ):
+            # 全天收尾时，将拆垛调度缓存区中未消耗完的留存余料托盘送回立库以保证物料守恒
+            for idx, entry in list(self.dispatch_slots.items()):
+                if (entry.reused or self.shipping) and entry.arrived and not entry.reserved:
+                    if not entry.reused:
+                        self.source_boxes += entry.initial_boxes
+                    self.dispatch_slots.pop(idx, None)
+                    self.pending_dispatch_returns += 1
+                    self.return_to_asrs_pallets += 1
+                    self.serve_agv(
+                        "source_return",
+                        f"dispatch:{idx}",
+                        "asrs_return",
+                        self.dispatch_reused_returned,
+                        entry.initial_boxes,
+                        priority=0,
+                        carrying={"id": entry.pallet_id, "kind": "raw", "boxes": entry.initial_boxes, "sku": entry.sku},
+                    )
+        if (
+            self.batches
+            and self.batch_remaining == 0
+            and (not self.shipping or not self.shipping.active)
+            and not self.slots
+            and not self.locked_slots
+            and not self.wip_slots
+            and not self.wip_finished_slots
+            and not self.pending_wip_finished
+            and self.pending_finished_deliveries == 0
+            and self.pending_dispatch_returns == 0
         ):
             if any(st.sku is not None for _, _, st in self.all_stations()) or any(
                 lane.draining or lane.in_transit for lane in self.lanes
@@ -1346,10 +1458,13 @@ class LineSimulation:
                 self.batch_start = self.clock.now
                 if self.batch_index < len(self.batches):
                     self.batch_remaining = self.batches[self.batch_index]["orders"]
+                    if self.shipping:
+                        self.shipping.next_batch()
                 else:
                     self.finished_time = self.clock.now
         # 先检查是否需要将长期缺料阻塞的半成品移入 21 位中转缓存区，腾出组装位
-        self.check_wip_offload()
+        if not self.shipping or self.shipping.free:
+            self.check_wip_offload()
         # 若有空闲组装位，优先检查是否应召回中转缓存区中的半成品托
         while True:
             free = [
@@ -1363,6 +1478,8 @@ class LineSimulation:
         admitted = 0
         initial_plan = deque()
         while self.orders and (not self.batches or self.batch_remaining > 0):
+            if self.shipping and not self.shipping.free:
+                break
             free = [
                 (r, rack)
                 for r in range(len(self.robots))
@@ -1403,6 +1520,8 @@ class LineSimulation:
                 index, slot = self.choose_admission(candidates, free)
             order = self.orders[index]
             del self.orders[index]
+            if self.shipping:
+                self.shipping.admit(order.order_id)
             if self.batches:
                 self.batch_remaining -= 1
             if self.slots and (self.order_finished or self.orders_packed_done) and admitted == 0:
@@ -1502,7 +1621,8 @@ class LineSimulation:
             self.pump_lane(side)
         # 调度缓存区预拉与半成品超时唤醒
         self.try_prefetch_dispatch_buffer()
-        self.schedule_wip_check()
+        if not self.shipping or self.shipping.free:
+            self.schedule_wip_check()
         if cleared and not self.slots:
             self.schedule_dispatch()
 
@@ -1651,11 +1771,11 @@ class LineSimulation:
         cases = pallet.cases
         start = pallet.taken - pallet.lifting
         layers_before = math.ceil((start + len(cases)) / pallet.layer_boxes)
-        spare_tail = 0
         while cases and cases[-1] is None:
             cases.pop()
-            spare_tail += 1
-        available = spare_tail + pallet.unplanned_boxes
+        # Removed padding is already included in unplanned_boxes. Counting it twice
+        # allocates more cartons than a reused partial pallet physically carries.
+        available = pallet.unplanned_boxes
         added = max(0, min(quantity, available))
         cases.extend([True] * added)
         pad = max(0, min(-(start + len(cases)) % pallet.layer_boxes, pallet.unplanned_boxes))
@@ -1684,11 +1804,6 @@ class LineSimulation:
                 if added and one_pallet:
                     return planned
         while needed:
-            quantity = min(needed, pallet_boxes)
-            layers = math.ceil(quantity / layer_boxes)
-            pulled = min(layers * layer_boxes, pallet_boxes)
-            # True = useful carton; target is chosen when it can enter the main belt.
-            cases = deque([True] * quantity + [None] * (pulled - quantity))
             dest_node = self.station_in_node(side, station)
             ready_dispatch = [
                 entry
@@ -1699,16 +1814,35 @@ class LineSimulation:
                 entry = min(
                     ready_dispatch,
                     key=lambda e: (
+                        not e.reused,
                         self.router.distance_m(f"dispatch:{e.slot_index}", dest_node),
                         e.slot_index,
                     ),
                 )
+                avail_boxes = entry.initial_boxes
+                quantity = min(needed, avail_boxes)
+                layers = math.ceil(quantity / layer_boxes)
+                pulled = min(layers * layer_boxes, avail_boxes)
+                cases = deque([True] * quantity + [None] * (pulled - quantity))
                 entry.reserved = True
                 pallet_id = entry.pallet_id
                 st.pending.append(
-                    Pallet(pallet_id, sku, pallet_boxes, cases, layer_boxes, dispatch_slot=entry.slot_index)
+                    Pallet(
+                        pallet_id,
+                        sku,
+                        avail_boxes,
+                        cases,
+                        layer_boxes,
+                        dispatch_slot=entry.slot_index,
+                        reused_from_dispatch=entry.reused,
+                    )
                 )
             else:
+                quantity = min(needed, pallet_boxes)
+                layers = math.ceil(quantity / layer_boxes)
+                pulled = min(layers * layer_boxes, pallet_boxes)
+                # True = useful carton; target is chosen when it can enter the main belt.
+                cases = deque([True] * quantity + [None] * (pulled - quantity))
                 pallet_id = f"P{next(self.raw_ids):05}"
                 st.pending.append(Pallet(pallet_id, sku, pallet_boxes, cases, layer_boxes))
             planned += quantity
@@ -1772,9 +1906,12 @@ class LineSimulation:
             self.dispatch_slots.pop(dispatch_slot, None)
             self.dispatch_buffer_hits += 1
             pallet.dispatch_slot = None
+        else:
+            self.asrs_supply_pallets += 1
 
     def source_arrived(self, side, station, pallet):
-        self.source_boxes += pallet.initial_boxes
+        if not pallet.reused_from_dispatch:
+            self.source_boxes += pallet.initial_boxes
         pallet.at_table = True
         self.record_feed(side)
         self.pump_lane(side)
@@ -1888,7 +2025,12 @@ class LineSimulation:
         lane.emitting = False
         pallet.lifting = 0
         for ordinal in range(pallet.taken - boxes + 1, pallet.taken + 1):
-            carton_id = f"{pallet.pallet_id}-C{ordinal:03}"
+            self.carton_seq += 1
+            carton_id = (
+                f"{pallet.pallet_id}-R{self.carton_seq:06}"
+                if pallet.reused_from_dispatch
+                else f"{pallet.pallet_id}-C{ordinal:03}"
+            )
             carton = Carton(carton_id, pallet.sku, pallet.pallet_id, pallet.layer_number)
             assignment = pallet.cases.popleft()
             lane.layer.append((carton, assignment))
@@ -1934,18 +2076,59 @@ class LineSimulation:
             if remaining == 0:
                 self.collect_empty(side, station, pallet)
             else:
-                self.serve_agv(
-                    "source_return",
-                    self.station_out_node(side, station),
-                    "asrs_return",
-                    self.source_returned,
-                    side,
-                    pallet,
-                    remaining,
-                    priority=0,
-                    on_picked=partial(self.source_return_started, side, station, pallet),
-                    carrying={"id": pallet.pallet_id, "kind": "raw", "boxes": remaining, "sku": pallet.sku},
-                )
+                reuse_slot = None
+                if (
+                    self.config.get("return_to_dispatch_if_needed")
+                    and self._all_remaining_unplanned_demand(pallet.sku) > 0
+                ):
+                    reuse_slot = next(
+                        (
+                            idx
+                            for idx in range(len(self.layout["dispatch_buffer"]["slots"]))
+                            if idx not in self.dispatch_slots
+                        ),
+                        None,
+                    )
+                    if reuse_slot is None:
+                        self.dispatch_overflow += 1
+                if reuse_slot is not None:
+                    entry = DispatchEntry(
+                        reuse_slot,
+                        pallet.pallet_id,
+                        pallet.sku,
+                        remaining,
+                        pallet.layer_boxes,
+                        arrived=False,
+                        reserved=False,
+                        reused=True,
+                    )
+                    self.dispatch_slots[reuse_slot] = entry
+                    self.peak_dispatch_buffer = max(self.peak_dispatch_buffer, len(self.dispatch_slots))
+                    self.return_to_dispatch_pallets += 1
+                    self.serve_agv(
+                        "return_to_dispatch",
+                        self.station_out_node(side, station),
+                        f"dispatch:{reuse_slot}",
+                        self.dispatch_pallet_arrived,
+                        entry,
+                        priority=0,
+                        on_picked=partial(self.source_return_started, side, station, pallet),
+                        carrying={"id": pallet.pallet_id, "kind": "raw", "boxes": remaining, "sku": pallet.sku},
+                    )
+                else:
+                    self.return_to_asrs_pallets += 1
+                    self.serve_agv(
+                        "source_return",
+                        self.station_out_node(side, station),
+                        "asrs_return",
+                        self.source_returned,
+                        side,
+                        pallet,
+                        remaining,
+                        priority=0,
+                        on_picked=partial(self.source_return_started, side, station, pallet),
+                        carrying={"id": pallet.pallet_id, "kind": "raw", "boxes": remaining, "sku": pallet.sku},
+                    )
         # The other pick position may keep the depalletizer busy meanwhile.
         self.clock.after(0, self.pump_lane, side)
 
@@ -1984,6 +2167,11 @@ class LineSimulation:
         self.release_source(side, station, pallet)
 
     def source_returned(self, side, pallet, boxes):
+        self.returned_source_boxes += boxes
+        self.schedule_dispatch()
+
+    def dispatch_reused_returned(self, boxes):
+        self.pending_dispatch_returns -= 1
         self.returned_source_boxes += boxes
         self.schedule_dispatch()
 
@@ -2396,7 +2584,7 @@ class LineSimulation:
                 self.schedule_dispatch()
             return
 
-        # 全流程 AGV 成品接料模式：锁定组装位，呼叫 AGV 上道取托送往立库零头接驳点
+        # 全流程 AGV 成品接料模式：锁定组装位，按规则直回立库或经配零盘中转缓存区送往顶部装车线
         self.pending_finished_deliveries += 1
         if last:
             if any(assignment.unassigned.values()):
@@ -2406,6 +2594,13 @@ class LineSimulation:
         else:
             assignment.rack_locked = True
         self.lock_slot(r, rack, "awaiting_agv_pickup")
+        continuing = None if last else assignment
+        if self.config.get("finished_to_wip_then_loading"):
+            self.pending_wip_finished.append(
+                (r, rack, continuing, order_id, finished_id, boxes, loaded, last)
+            )
+            self._drain_pending_wip_finished()
+            return
         self.serve_agv(
             "finished_pickup",
             self.rack_node(r, rack),
@@ -2421,14 +2616,86 @@ class LineSimulation:
                 self.finished_pickup_started,
                 r,
                 rack,
-                None if last else assignment,
+                continuing,
                 last,
                 finished_id,
                 boxes,
                 loaded,
             ),
-            carrying={"id": finished_id, "kind": "finished", "boxes": boxes},
+            carrying={"id": finished_id, "kind": "finished", "boxes": boxes, "order_id": order_id},
         )
+
+    def _drain_pending_wip_finished(self):
+        wip_total = len(self.layout["wip_buffer"]["slots"])
+        while self.pending_wip_finished:
+            free_wip = next(
+                (
+                    idx
+                    for idx in range(wip_total)
+                    if idx not in self.wip_slots and idx not in self.wip_finished_slots
+                ),
+                None,
+            )
+            if free_wip is None:
+                return
+            payload = self.pending_wip_finished.popleft()
+            r, rack, continuing, order_id, finished_id, boxes, loaded, last = payload
+            self.wip_finished_slots[free_wip] = payload
+            self.peak_wip_buffer = max(self.peak_wip_buffer, len(self.wip_slots) + len(self.wip_finished_slots))
+            self.finished_to_wip_moves += 1
+            self.serve_agv(
+                "finished_to_wip",
+                self.rack_node(r, rack),
+                f"wip:{free_wip}",
+                self.finished_wip_arrived,
+                free_wip,
+                payload,
+                priority=1,
+                on_picked=partial(
+                    self.finished_pickup_started,
+                    r,
+                    rack,
+                    continuing,
+                    last,
+                    finished_id,
+                    boxes,
+                    loaded,
+                ),
+                carrying={"id": finished_id, "kind": "finished", "boxes": boxes, "order_id": order_id},
+            )
+
+    def finished_wip_arrived(self, wip_idx, payload):
+        _, _, _, order_id, finished_id, boxes, loaded, last = payload
+        dock_count = len(self.loading_dock_pallets)
+        dock_idx = self.shipping.active[order_id]["lane"] if self.shipping else self.next_loading_dock % dock_count
+        self.next_loading_dock += 1
+        self.wip_to_loading_moves += 1
+        self.serve_agv(
+            "wip_to_loading",
+            f"wip:{wip_idx}",
+            f"loading:{dock_idx}",
+            self.finished_loading_delivered,
+            dock_idx,
+            order_id,
+            finished_id,
+            boxes,
+            loaded,
+            last,
+            priority=1,
+            on_picked=partial(self.finished_wip_picked, wip_idx),
+            carrying={"id": finished_id, "kind": "finished", "boxes": boxes, "order_id": order_id},
+        )
+
+    def finished_wip_picked(self, wip_idx, unit, seconds, path):
+        self.wip_finished_slots.pop(wip_idx, None)
+        self._drain_pending_wip_finished()
+
+    def finished_loading_delivered(self, dock_idx, order_id, finished_id, boxes, loaded, last):
+        if self.shipping:
+            self.shipping.receive(order_id, "pick", boxes)
+        self.loading_dock_pallets[dock_idx] += 1
+        self.loading_dock_boxes[dock_idx] += boxes
+        self.finished_delivered(order_id, finished_id, boxes, loaded, last)
 
     def finished_pickup_started(
         self, robot_index, rack, continuing_assignment, last, finished_id, boxes, loaded, unit, seconds, path
@@ -2595,6 +2862,14 @@ class LineSimulation:
             "dispatch_buffer_hits": self.dispatch_buffer_hits,
             "peak_wip_buffer_pallets": self.peak_wip_buffer,
             "wip_buffer_moves": self.wip_moves,
+            "asrs_supply_pallets": self.asrs_supply_pallets,
+            "return_to_dispatch_pallets": self.return_to_dispatch_pallets,
+            "dispatch_overflow": self.dispatch_overflow,
+            "return_to_asrs_pallets": self.return_to_asrs_pallets,
+            "finished_to_wip_moves": self.finished_to_wip_moves,
+            "wip_to_loading_moves": self.wip_to_loading_moves,
+            "loading_dock_pallets": list(self.loading_dock_pallets),
+            "loading_dock_boxes": list(self.loading_dock_boxes),
             "shelf_empty_pallets": self.shelf_empty_pallets,
             "empty_reused": self.empty_reused,
             "empty_stored": list(map(len, self.empty_stacks)),

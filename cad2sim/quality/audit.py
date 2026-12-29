@@ -217,6 +217,10 @@ def audit_trace(trace):
         check_time_and_resource(events),
         check_replay_consistency(trace.get("frames"), events, target_boxes=expected),
     ]
+    if snapshot["process"].get("rules", {}).get("loading_fleet"):
+        from cad2sim.quality.shipping import shipping_errors
+        checks.append(_result("Q06.shipping", "车队分工、整板清单、中转链、逐车独占装车线与交接量",
+                              trace["dispatch"]["shipping"]["boxes"], shipping_errors(trace)))
     if trace.get("topology", {}).get("mode") == "conveyor":
         checks.extend(_conveyor_checks(snapshot, events, step_errors))
     return {

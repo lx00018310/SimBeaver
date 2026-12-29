@@ -42,6 +42,16 @@
       }
     },
     "strategy": {"type": "string"},
-    "rules": {"type": "object"}
+    "rules": {
+      "type": "object",
+      "properties": {
+        "return_to_dispatch_if_needed": {"type": "boolean"},
+        "finished_to_wip_then_loading": {"type": "boolean"},
+        "loading_fleet": {"type": "integer", "minimum": 1},
+        "direct_fleet": {"type": "integer", "minimum": 1},
+        "extra_starts": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+      },
+      "dependentRequired": {"loading_fleet": ["direct_fleet"], "direct_fleet": ["loading_fleet"]}
+    }
   }
 }

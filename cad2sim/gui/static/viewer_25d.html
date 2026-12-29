@@ -34,6 +34,13 @@ button.primary{background:var(--green);border-color:var(--green);color:#fff}
 button.primary:hover{background:#075f57}
 input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;border:0}
 .scene{overflow:hidden}
+#dockLive:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:6px;padding:8px 14px;background:#eef5f8}
+#dockLive div{padding:6px;background:white;border-radius:6px;font-size:12px;min-width:0}
+#dockLive b{color:#0369a1;margin-right:4px}
+#dockLive progress{display:block;width:100%;height:6px;accent-color:#008778}
+#shipping h3{margin:16px 0 7px}
+#shipping p{line-height:1.8;color:var(--muted);font-size:13px;margin:10px 0}
+#shipping .table-wrap{max-height:360px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
 .stats>div{padding:11px 18px;border-right:1px solid var(--line)}
 .stats>div:last-child{border-right:0}
@@ -95,6 +102,7 @@ td{overflow-wrap:anywhere}
   </div>
   <nav class="anchors">
     <a href="#sec-stage">回放与核图</a>
+    <a href="#shipping" id="shipLink" hidden>出库与装车</a>
     <a href="#sec-kpi">KPI与利用率</a>
     <a href="#sec-audit">审查与核验</a>
     <a href="#sec-routes">路径与容量</a>
@@ -123,6 +131,7 @@ td{overflow-wrap:anywhere}
       </div>
       <div id="info" hidden></div>
     </div>
+    <div id="dockLive" hidden></div>
     <div class="actions">
       <button class="primary" id="play" title="播放或暂停">▶</button>
       <input id="seek" type="range" min="0" value="0" step="any">
@@ -138,6 +147,7 @@ td{overflow-wrap:anywhere}
     </div>
   </section>
 
+  <section class="card pad" id="shipping" hidden><div class="sec-head"><h2>全厂出库与装车</h2><small>按车次锁定装车线 · 栈板车除外</small></div><div id="shippingBody"></div></section>
   <section id="sec-kpi" class="card pad">
     <div class="sec-head">
       <h2>KPI 总览与设备利用率</h2>
@@ -276,7 +286,7 @@ function timeline({trace:q,layout:l,params}) {
   for(const v of q.vehicles) for(const trip of v.trips){
     if(dual){
       const [kind,slot]=trip.loaded.at(-1).split(':')
-      if(['dispatch','wip'].includes(kind)) record(kind+':'+slot,trip.end,trip.boxes)
+      if(['dispatch','wip','loading'].includes(kind)) record(kind+':'+slot,trip.end,trip.boxes)
       const source=trip.loaded[0]
       if(/^(dispatch|wip):/.test(source)) record(source,trip.pickup,0)
       if(trip.mission==='wip_store') {
@@ -311,10 +321,10 @@ function timeline({trace:q,layout:l,params}) {
       frame.cells=[...stations.values()].map(s=>({...s,active:[],paused:s.ops.some(op=>op.pauses.some(([a,b])=>a<=t&&t<b))}))
     }
     if(dual){
-      frame.zones={zone_dispatch:[],zone_wip:[],zone_shelf:at(q.dispatch.shelf,t)?.[1]||0}
+      frame.zones={zone_dispatch:[],zone_wip:[],zone_loading:[],zone_shelf:at(q.dispatch.shelf,t)?.[1]||0}
       for(const [key,events] of buffer){
         const [kind,slot]=key.split(':')
-        frame.zones['zone_'+kind][slot]=at(events,t)?.[1]||0
+        if(frame.zones['zone_'+kind]) frame.zones['zone_'+kind][slot]=at(events,t)?.[1]||0
       }
     }
     frame.agvs=q.vehicles.map((v,index)=>{
@@ -323,8 +333,8 @@ function timeline({trace:q,layout:l,params}) {
       const from=loaded?trip.pickup:trip?.start, to=loaded?trip.end:trip?.pickup
       const path=busy?(loaded?trip.loaded:trip.empty):[trip?trip.loaded.at(-1):v.home]
       const pos=pathPoint(path.map(n=>nodes.get(n)),busy?(t-from)/Math.max(.0001,to-from-(loaded?trip.drop_dock??trip.dock:trip.dock)):0)
-      return {...pos,id:v.id,index,busy,mission:trip?.mission,carrying_board:loaded,cargo:loaded?trip.boxes:0,
-        state:busy?(loaded?'载货':'空驶'):'待命',trip_label:busy?({supply:'供料',finished:'回库',transfer:'搬运',prefetch:'预拉',dispatch_transfer:'缓存短驳',wip_store:'半托暂存',wip_return:'半托召回',source_return:'余料回库',empty_supply:'补空托'})[trip.mission]:'待命'}
+      return {...pos,id:v.id,index,busy,fleet:v.fleet,mission:trip?.mission,carrying_board:loaded,cargo:loaded?trip.boxes:0,
+        state:busy?(loaded?'载货':'空驶'):'待命',trip_label:busy?({direct:'整板直发',supply:'立库直供',finished:'回库',finished_to_wip:'成品入中转',wip_to_loading:'中转装车',return_to_dispatch:'余料回缓存',transfer:'搬运',prefetch:'预拉缓存',dispatch_transfer:'缓存短驳',wip_store:'半托暂存',wip_return:'半托召回',source_return:'余料回库',empty_supply:'补空托'})[trip.mission]:'待命'}
     })
     if(q.topology.mode==='agv') return frame
     const front=new Map()
@@ -426,9 +436,76 @@ function setPlaying(v){
   $('play').textContent=v?'Ⅱ':'▶'
 }
 
+let shipments=[]
+function setupShipping(q){
+  const s=q.dispatch?.shipping
+  if(!s)return
+  $('shipping').hidden=false
+  $('shipLink').hidden=false
+  $('dockLive').hidden=false
+  $('sec-kpi').querySelector('h2').textContent='配零作业与全车队利用率'
+  $('sec-orders').querySelector('h2').firstChild.textContent='配零订单明细 '
+  $('stats').querySelectorAll('small').forEach((el,i)=>el.textContent=['配零交接 / 箱','整板直发 / 箱','整车完成 / 辆','忙碌 AGV'][i])
+  document.querySelector('.legend span:last-child').textContent='中转送装'
+  const names={pick:'配零区',loading:'配零送装',direct:'整板直发'}
+  const trips=q.vehicles.flatMap(v=>v.trips).filter(j=>['direct','wip_to_loading'].includes(j.mission)).sort((a,b)=>a.end-b.end)
+  const n=q.dispatch.loading_dock_boxes.length
+  shipments=Array.from({length:n},(_,i)=>s.trucks.filter(r=>r.lane===i).map(r=>{
+    const jobs=trips.filter(j=>j.order_id===r.order_id)
+    let sum=0
+    return {...r,jobs:jobs.map(j=>[j.end,sum+=j.boxes])}
+  }))
+  const direct=trips.filter(j=>j.mission==='direct')
+  let sum=0
+  shipments.direct=direct.map(j=>[j.end,sum+=j.boxes])
+  shipments.ends=s.trucks.map(r=>r.end).sort((a,b)=>a-b)
+  $('dockLive').innerHTML=shipments.map((_,i)=>'<div><b>L'+(i+1)+'</b><span></span><small></small><progress max="1" value="0"></progress></div>').join('')
+  const grid=items=>'<div class="kpi-grid">'+items.map(([k,v])=>'<div class="kpi-box"><div class="lbl">'+esc(k)+'</div><div class="val">'+esc(v)+'</div></div>').join('')+'</div>'
+  const tbl=(title,cols,rows)=>'<h3>'+title+'</h3><div class="table-wrap">'+table(cols,rows)+'</div>'
+  const rate=x=>Number(x).toFixed(2)
+  const closed=s.trucks.filter(r=>r.end<=q.shift_s).reduce((a,r)=>a+r.target,0)
+  $('shippingBody').innerHTML=grid([
+    ['纳入出货 / 箱',num(s.boxes)],['班内交接 / 箱',num(s.in_shift)],['班内整车装齐 / 箱',num(closed)],['班内整车完成',s.trucks_in_shift+' / '+s.trucks.length],
+    ['末车交接时刻',clock(s.completed_s)],['整板直发 / 箱',num(s.direct_boxes)],['配零 / 箱',num(s.boxes-s.direct_boxes)]])+
+    '<p>原始 '+num(state.params.demand.total_boxes)+' 箱，排除栈板车 '+num(s.excluded)+' 箱。班内交接含未装齐车辆上的 '+num(s.in_shift-closed)+' 箱。按整车分批，订单放行时占线，同车两路货物共用一条装车线，全部交接后换车。北侧装车区为业务扩展。以 AGV 卸货结束计交接，未计额外装车、换车、立库内部取货和道路避碰。</p>'+
+    tbl('专职车队 · 不跨组调车',['范围','台数','全程趟数','班内利用率','全程利用率'],Object.entries(s.fleets).map(([key,f])=>[names[key],f.count,f.trips,rate(100*f.utilization)+'%',rate(100*f.total_utilization)+'%']))+
+    tbl('设备最低平均能力 · 托 / 小时',['作业点','全程托数','按班长','按最紧批次窗口','最紧批次秒 / 托'],[
+      ['立库整板出库',s.outbound_pallets,rate(s.outbound_pph),rate(s.peak_outbound_pph),rate(3600/s.peak_outbound_pph)],
+      ['装车全线',s.loaded_pallets,rate(s.loading_pph),rate(s.peak_loading_pph),rate(3600/s.peak_loading_pph)],
+      ['单线均分', '—',rate(s.loading_pph/n),rate(s.peak_loading_pph/n),rate(3600*n/s.peak_loading_pph)],
+      ['实际分单最忙单线','—','—',rate(s.peak_lane_pph),rate(3600/s.peak_lane_pph)]])+
+    '<p>出库含配零原料 '+s.raw_pallets+' 托和直发 '+s.direct_pallets+' 托。以上为按本次任务量倒推的平均下限，未保证批次达标。</p>'+
+    tbl('装车线负荷 · 全程',['装车线','车次','直发箱','配零箱','总托数','班内占线率'],shipments.map((lines,i)=>[
+      'L'+(i+1),lines.length,num(lines.reduce((a,r)=>a+r.direct,0)),num(lines.reduce((a,r)=>a+r.pick,0)),q.dispatch.loading_dock_pallets[i],
+      rate(100*lines.reduce((a,r)=>a+Math.max(0,Math.min(r.end,q.shift_s)-r.start),0)/q.shift_s)+'%']))+
+    '<p>配零原料直供 '+num(q.dispatch.agv_trips.supply)+' 托，预拉 '+num(q.dispatch.agv_trips.prefetch)+' 托，余料回缓存 '+num(q.dispatch.return_to_dispatch_pallets)+' 次。缓存峰值 '+q.dispatch.peak_dispatch_buffer_pallets+' 托。后续有缺口时优先留存，因满位回库 '+num(q.dispatch.dispatch_overflow)+' 次。中转送装 '+num(q.dispatch.wip_to_loading_moves)+' 托。</p>'+
+    tbl('批次负荷',['批次','车次','出货箱数','立库出库托数','装车托数','目标小时','实际用时'],q.dispatch.batches.map(b=>[b.batch,b.vehicles,num(b.total_boxes),b.outbound_pallets,b.loaded_pallets,b.window_hours,clock(b.elapsed_seconds)]))+
+    tbl('逐车交接 · 含纯整板车辆',['批次','排车号','装车线','直发箱','配零箱','总托数','占线开始','交接完成','占线时长'],s.trucks.map(r=>[r.batch,r.order_id,'L'+(r.lane+1),r.direct,r.pick,r.pallets,clock(r.start),clock(r.end),clock(r.end-r.start)]))
+}
+function updateShipping(f,t){
+  if(!shipments.length)return
+  f.trucks=shipments.map((rows,i)=>{
+    const r=rows[upper(rows,t,r=>r.start)-1]
+    const active=r&&r.end>t
+    const boxes=active?r.jobs[upper(r.jobs,t,j=>j[0])-1]?.[1]||0:0
+    const cell=$('dockLive').children[i]
+    const key=active?r.order_id+'/'+boxes:'空闲'
+    if(cell.dataset.key!==key){
+      cell.dataset.key=key
+      cell.children[1].textContent=active?r.order_id:'空闲'
+      cell.children[2].textContent=active?num(boxes)+' / '+num(r.target)+' 箱':'等待车辆'
+      cell.children[3].value=active?boxes/r.target:0
+    }
+    return active?{id:r.order_id,ratio:boxes/r.target}:null
+  })
+  f.zones.zone_loading=[]
+  return [num(f.delivered),num(shipments.direct[upper(shipments.direct,t,j=>j[0])-1]?.[1]||0),upper(shipments.ends,t,x=>x)+' / '+shipments.ends.length]
+}
+
 function paint(){
   if(!sample)return
   const f=sample(cursor)
+  const shippingStats=updateShipping(f,cursor)
   renderer.render(state.layout,f,cursor,state.underlay,state.geometry_check)
   $('seek').value=cursor
   $('time').textContent=clock(cursor)+' / '+clock(state.trace.replay_s)
@@ -438,6 +515,7 @@ function paint(){
     num(f.remaining),
     f.cells?f.cells.reduce((a,c)=>a+c.active.length,0):f.agvs.filter(v=>v.busy).length+' / '+f.agvs.length
   ]
+  if(shippingStats) values.splice(0,3,...shippingStats)
   $('stats').querySelectorAll('b').forEach((b,i)=>b.textContent=values[i])
 }
 
@@ -460,7 +538,7 @@ function renderAll(data){
   const q=state.trace,k=q.kpis,g=state.geometry_check
   document.title=(state.project?.name||'CAD2Sim')+' · 离线仿真全结果报告'
   $('projectTitle').textContent=state.project?.name||state.layout?.drawing||'CAD2Sim'
-  $('modeLabel').textContent=modeNames[q.topology.mode]||q.topology.mode||'仿真'
+  $('modeLabel').textContent=q.dispatch?.shipping?'专职车队 · 整车装运':modeNames[q.topology.mode]||q.topology.mode||'仿真'
   $('runMeta').textContent=[q.run_id||'离线快照',q.model_revision?'rev '+String(q.model_revision).slice(0,8):'',q.profile||'',q.strategy||''].filter(Boolean).join(' · ')
 
   $('stats').innerHTML=['已完成 / 箱','在途 / 箱','待放行 / 箱',q.topology.mode==='conveyor'?'加工中 / 箱':'忙碌 AGV']
@@ -480,6 +558,7 @@ function renderAll(data){
   $('speed').selectedIndex=q.replay_s<120?0:2
   cursor=0
   sample=timeline(state)
+  setupShipping(q)
   setPlaying(true)
 
   // KPI cards & utilization bars
@@ -491,7 +570,7 @@ function renderAll(data){
     ['班内完成',num(k.delivered_boxes)+' 箱'],
     ['平均产能',num(k.throughput_bph)+' 箱/h'],
     ['完成率',k.completion_pct+'%'],
-    [q.dispatch?.batches?'全部清尾用时':'仿真用时',clock(q.replay_s)],
+    [q.dispatch?.batches?'全部清尾用时':'仿真用时',clock(q.dispatch?.all_orders_finish_seconds??q.replay_s)],
     ['已完成订单',k.completed_orders+' / '+k.total_orders],
     ['守恒核对',k.conservation_ok?'通过':'异常']
   ]
@@ -525,7 +604,7 @@ function renderAll(data){
 
   // Audits, Geometry, Ledger
   const audits=q.audits||[]
-  const bchecks=q.business_checks||[]
+  const bchecks=[...(q.business_checks||[]),...(q.delivery_checks||[]).map(result=>({name:result.check_id==='Q06.shipping'?'整车交接与装车线独占':'快照独立复核',result}))]
   const checkStatus=c=>c?.result?.status??c?.status??'unknown'
   const checkDetail=c=>{
     const r=c?.result||c||{}
@@ -588,7 +667,7 @@ function renderAll(data){
     const v=key.split('.').reduce((o,p)=>o?.[p],state.params)
     return v===undefined?[]:[[label,v]]
   }))
-  $('scopeNote').textContent=scopeText
+  $('scopeNote').textContent=q.dispatch?.shipping?'配零箱数按装车线交接计。整板直发计入全厂装车，未计入配零 KPI。':scopeText
   const warnings=[...(state.warnings||[]),...(state.params.assumptions||[]).filter(a=>a.source==='assumed').map(a=>'假设参数 '+a.key+'='+a.value+'（'+(a.note||'assumed')+'）')]
   $('warnList').innerHTML=warnings.map(w=>'<div class="warn-item">'+esc(w)+'</div>').join('')
   $('sourcesTable').innerHTML=table(

@@ -28,6 +28,11 @@ class Dispatch(BaseModel):
     agv_source_return_seconds: PositiveFloat
     station_bpm: dict[str, PositiveFloat] = {}
     batch: PositiveInt | None = None
+    return_to_dispatch_if_needed: bool = False
+    finished_to_wip_then_loading: bool = False
+    loading_fleet: PositiveInt | None = None
+    direct_fleet: PositiveInt | None = None
+    extra_starts: list[str] = []
 
 
 def partition(rows, totals, rule):
@@ -46,6 +51,7 @@ def partition(rows, totals, rule):
         all(oid in totals and totals[oid] >= qty for oid, qty in volumes.items()), "整车总量与配零订单不匹配"
     )
     count = rule.batch_count
+    shipping = bool(getattr(rule, 'loading_fleet', None))
     ids = list(totals)
     prefix = list(accumulate(totals.values(), initial=0))
     require(len(ids) >= count and (rule.batch or 1) <= count, "批次号、批次数与车次不匹配")
@@ -63,12 +69,13 @@ def partition(rows, totals, rule):
         if rule.batch and rule.batch != i:
             continue
         group = sorted((orders[k] for k in ids[a:b] if k in orders), key=lambda o: o.release_second)
-        require(group, f"批次 {i} 无配零任务，需调整分批")
+        require(group or shipping, f"批次 {i} 无配零任务，需调整分批")
         sequence.extend(group)
         batches.append(
             dict(
                 batch=i,
                 vehicles=b - a,
+                **({"truck_ids": ids[a:b]} if shipping else {}),
                 orders=len(group),
                 total_boxes=prefix[b] - prefix[a],
                 pick_boxes=sum(o.boxes for o in group),
@@ -109,10 +116,14 @@ def prepare(layout, params, rules, topology):
         required.update(["pick0", "pick1"])
     if rule.empty_pallet_mode == "agv_supply":
         required.update(["empty0", "empty1", "shelf_out"])
-    if agv["enable_prefetch"]:
+    if agv["enable_prefetch"] or rule.return_to_dispatch_if_needed:
         required.update(f"dispatch:{i}" for i in range(len(geometry["dispatch_buffer"]["slots"])))
-    if rule.enable_wip_buffer:
+    if rule.enable_wip_buffer or rule.finished_to_wip_then_loading:
         required.update(f"wip:{i}" for i in range(len(geometry["wip_buffer"]["slots"])))
+    if rule.finished_to_wip_then_loading:
+        docks = (geometry.get("loading_docks") or {}).get("slots") or []
+        require(bool(docks), "启用中转装车闭环需要配置装车线工位 loading_docks")
+        required.update(f"loading:{i}" for i in range(len(docks)))
     for i in range(len(robots)):
         required.update(f"rack:{i}:{j}" for j in range(equip["order_slots_per_palletizer"]))
     require(required <= nodes, "双线路网缺少节点 " + ", ".join(sorted(required - nodes)[:8]))
@@ -166,7 +177,24 @@ def prepare(layout, params, rules, topology):
         sku_profiles=profiles,
         target_pick_boxes=demand["target_pick_boxes"],
     )
-    orders, batches = partition(rows, demand.get("vehicle_totals"), rule)
+    totals = demand.get("vehicle_totals")
+    if rule.loading_fleet or rule.direct_fleet:
+        from cad2sim.kernel.shipping import validate_manifest
+
+        require(rule.loading_fleet and rule.direct_fleet and rule.finished_to_wip_then_loading
+                and agv["enable_finished_pickup"] and rule.agv_mode == "layout", "专职车队需要两组车数及路网中转装车模式")
+        require(agv["count"] > rule.loading_fleet + rule.direct_fleet, "配零区至少需要一台 AGV")
+        starts = [n["id"] for n in layout["road_network"]["nodes"] if n.get("home")] + rule.extra_starts
+        require(len(set(starts)) == len(starts) and set(starts) <= nodes and len(starts) >= agv["count"],
+                "专职车队需要足够的不重复起点，请从现有路网指定 extra_starts")
+        manifest = demand.get("shipping_manifest")
+        validate_manifest(manifest, rows, demand["total_boxes"])
+        totals = manifest["totals"]
+        config["shipping_manifest"] = manifest
+        config["agv_count"] -= rule.loading_fleet + rule.direct_fleet
+        coords = {n["id"]: [n["x"], n["y"]] for n in layout["road_network"]["nodes"]}
+        require(all(coords[f"loading:{i}"] == pt for i, pt in enumerate(docks)), "装车线与路网节点位置不一致")
+    orders, batches = partition(rows, totals, rule)
     if rule.batch:
         chosen = {o.order_id for o in orders}
         rows = [r for r in rows if r["order_id"] in chosen]
@@ -247,5 +275,9 @@ def schedule(layout, params, rules, topology, strategy, noise):
                 c["depart"],
             ]
         )
-    vehicles = [dict(id=u.agv_id, home=u.home_node, trips=sim.agv.log[u.index]) for u in sim.agv.units]
+    vehicles = [dict(id=u.agv_id, home=u.home_node, trips=fleet.log[u.index],
+                     **({"fleet": name} if sim.shipping else {}))
+                for name, fleet in sim.fleets.items() for u in fleet.units]
+    if sim.shipping:
+        sim.shipping.report(report, vehicles)
     return rows, moves, list(sim.racks.values()), vehicles, report
