@@ -153,6 +153,8 @@ def extract_events_from_native_trace(
                 emit(float(done_t), box_id, "box", "handover", "handover", order_id=order_id, sku=sku)
 
         for r_idx, rack in enumerate(racks):
+            if rack.get("unfinished"):
+                continue
             pallet_id = f"pallet-{r_idx + 1}"
             order_id = str(rack.get("order", ""))
             children = children_by_rack[r_idx]
@@ -180,6 +182,12 @@ def extract_events_from_native_trace(
             details=dict(rw.get("details", {})),
         )
 
+    for vehicle in trace.get("vehicles", []):
+        for trip in vehicle.get("trips", []):
+            for key, action in (("start", "dispatch"), ("pickup", "pickup"), ("end", "dropoff")):
+                emit(trip[key], vehicle["id"], "agv", trip["mission"], action,
+                     order_id=trip.get("order_id") or "", sku=trip.get("sku") or "",
+                     details={"cargo": trip.get("cargo"), "boxes": trip.get("boxes", 0)})
     events.sort(key=lambda e: e["time_s"])
     return {
         "source": source,
@@ -218,8 +226,12 @@ def extract_events_from_openflow3d(
         ev_raw = str(row.get("event", "")).lower()
 
         # Map OpenFlow3D history verbs to unified actions
-        if "sink" in node_raw.lower() or ev_raw in ("consumed", "depart", "delivered", "leave", "exit"):
-            action = "handover" if "sink" in node_raw.lower() else f"of3d_{ev_raw or 'step'}"
+        if ev_raw == "created":
+            action = "enter_system"
+        elif ev_raw == "consumed":
+            action = "handover"
+        elif ev_raw == "enter" and (node_raw.startswith("belt_") or node_raw.lower().startswith("track")):
+            action = "enter_segment"
         elif ev_raw in ("enter", "arrive", "start", "in", "process_start"):
             action = "station_start"
         elif ev_raw in ("processed", "done", "complete", "finish", "out", "process_end"):
@@ -233,8 +245,8 @@ def extract_events_from_openflow3d(
                 "time_s": round(t_val, 6),
                 "object_id": load_id,
                 "object_type": kind or "box",
-                "order_id": "",
-                "sku": "",
+                "order_id": (id_map or {}).get("order_id", ""),
+                "sku": (id_map or {}).get("sku", ""),
                 "resource_id": node_name,
                 "action": action,
                 "source": "engine-openflow3d",

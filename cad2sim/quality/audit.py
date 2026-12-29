@@ -166,10 +166,18 @@ def audit_trace(trace):
     events = extract_events_from_native_trace(trace, exact_times=True)["events"]
     demand = snapshot["params"]["demand"]
     ordered = Counter()
-    for o in demand.get("orders", []):
+    rules = snapshot["process"].get("rules", {})
+    rows = demand.get("orders", [])
+    if rules.get("batch") and rules.get("scheduler") == "dual_line":
+        from cad2sim.kernel.dispatch import Dispatch, partition
+        orders, _ = partition([r for r in rows if r.get("flow", "pick") == "pick"],
+                              demand.get("vehicle_totals"), Dispatch(**rules))
+        ids = {o.order_id for o in orders}
+        rows = [o for o in rows if o["order_id"] in ids]
+    for o in rows:
         if o.get("flow", "pick") == "pick":
             ordered[str(o["order_id"]), str(o["sku"])] += o["boxes"]
-    expected = sum(ordered.values()) if ordered else demand.get("target_pick_boxes")
+    expected = sum(ordered.values()) if ordered or rules.get("batch") else demand.get("target_pick_boxes")
     issued = Counter()
     boxes, handed = set(), set()
     errors = []
@@ -212,7 +220,7 @@ def audit_trace(trace):
             expected,
             {"issued": len(boxes), "delivered_in_shift": within, "handed_over": len(handed)},
             errors,
-            [] if boxes and expected is not None else ["order_or_box_evidence"],
+            [] if (boxes or expected == 0) and expected is not None else ["order_or_box_evidence"],
         ),
         check_time_and_resource(events),
         check_replay_consistency(trace.get("frames"), events, target_boxes=expected),

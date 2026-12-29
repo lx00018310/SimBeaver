@@ -408,27 +408,31 @@ class Cad2SimHub:
         )
         if self.signature() != key or self.ledger() != ledger:
             raise ValueError("计算中资料已变化，请重新确认")
-        self.ws.write_ir("trace", trace)
-        self.ws.write_ir("result", dict(run_id=run_id, kpis=trace["kpis"], profile=prof, strategy=strat))
-        self.ws.record_run(
-            {
-                "run_id": run_id,
-                "project_id": self.ws.root.name,
-                "model_revision": model_rev,
-                "engine": "cad2sim-native",
-                "engine_version": "2.2.0",
-                "strategy": strat,
-                "profile": prof,
-                "overrides": overrides or {},
-                "seed": int(params.get("seed", 1)),
-                "duration_s": float(trace.get("duration_s", trace.get("kpis", {}).get("makespan_sec", 0.0))),
-                "input_digest": params_key[:16],
-                "status": "ok",
-                "kpis": trace.get("kpis", {}),
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            },
-            trace=dict(trace, snapshot=snapshot),
-        )
+        with self.ws.write_lock():
+            if self.signature() != key or self.ledger() != ledger:
+                raise ValueError("保存前工程已变化，请重新确认")
+            self.ws._record_run(
+                {
+                    "run_id": run_id,
+                    "project_id": self.ws.root.name,
+                    "model_revision": model_rev,
+                    "engine": "cad2sim-native",
+                    "engine_version": "2.2.0",
+                    "strategy": strat,
+                    "profile": prof,
+                    "overrides": overrides or {},
+                    "seed": int(params.get("seed", 1)),
+                    "duration_s": float(trace.get("duration_s", trace.get("kpis", {}).get("makespan_sec", 0.0))),
+                    "input_digest": params_key[:16],
+                    "status": "ok",
+                    "kpis": trace.get("kpis", {}),
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                },
+                trace=dict(trace, snapshot=snapshot),
+            )
+            if not overrides:
+                self.ws.write_ir("trace", trace)
+                self.ws.write_ir("result", dict(run_id=run_id, kpis=trace["kpis"], profile=prof, strategy=strat))
         return trace
 
     def last_run(self):

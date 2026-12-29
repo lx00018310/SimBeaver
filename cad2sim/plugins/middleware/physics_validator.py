@@ -46,6 +46,10 @@ class PhysicsValidatorPlugin(MiddlewarePlugin):
                 else:
                     geometry = check_layout(bundle["layout"], bundle.get("cad"))
                 artifacts["geometry_check"] = geometry
+                from cad2sim.plugins.strategies.policies import check_rule_hook_support
+                supported, reason = check_rule_hook_support(bundle["process"])
+                if not supported:
+                    issue("process.rules", reason)
                 topology = compile_routes(bundle["layout"], bundle["process"], params)
                 artifacts["topology"] = topology
                 check_params(topology["mode"], params)

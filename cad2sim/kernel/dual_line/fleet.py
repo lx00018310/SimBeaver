@@ -5,6 +5,7 @@ from collections import Counter, deque
 from dataclasses import dataclass, field
 import heapq
 from itertools import count
+from bisect import bisect_left, insort
 import math
 from cad2sim.kernel.router import DirectedRoadRouter
 
@@ -94,6 +95,20 @@ class AGVFleet:
         heapq.heappush(self.queue, (priority, next(self.sequence), self.clock.now, task))
         self.dispatch_tasks()
 
+    def _port_wait(self, node, arrival, duration, reserve=False):
+        slots = self.ports.setdefault(node, [])
+        at = arrival
+        i = max(0, bisect_left(slots, (arrival,)) - 1)
+        while i < len(slots):
+            start, end = slots[i]
+            if at + duration <= start:
+                break
+            at = max(at, end)
+            i += 1
+        if reserve and duration:
+            insort(slots, (at, at + duration))
+        return at - arrival
+
     def _trip_timings(self, trip, unit_node, pickup_node, dropoff_node):
         deadhead_path, deadhead_m = self.router.route(unit_node, pickup_node)
         loaded_path, loaded_m = self.router.route(pickup_node, dropoff_node)
@@ -148,9 +163,9 @@ class AGVFleet:
                     est_fin = []
                     for u in idle_units:
                         _, _, d_s, dp_s, l_s, dd_s = self._trip_timings(t_trip, u.node, t_pick, t_drop)
-                        pw = max(0.0, self.ports.get(t_pick, 0.0) - (now + d_s)) if (self.ports is not None and t_pick == "asrs_out") else 0.0
+                        pw = self._port_wait(t_pick, now + d_s, dp_s) if (self.ports is not None and t_pick == "asrs_out") else 0.0
                         arr = now + d_s + dp_s + pw + l_s
-                        dw = max(0.0, self.ports.get(t_drop, 0.0) - arr) if (self.ports is not None and t_drop.startswith("loading:")) else 0.0
+                        dw = self._port_wait(t_drop, arr, dd_s) if (self.ports is not None and t_drop.startswith("loading:")) else 0.0
                         est_fin.append(now + d_s + dp_s + pw + l_s + dd_s + dw)
                     queued_snaps.append(
                         {
@@ -203,14 +218,12 @@ class AGVFleet:
             pick_wait = drop_wait = 0
             if self.ports is not None:
                 if pickup_node == "asrs_out":
-                    pick_wait = max(0, self.ports.get(pickup_node, 0) - (now + deadhead_s))
+                    pick_wait = self._port_wait(pickup_node, now + deadhead_s, dock_pick_s, True)
                     dock_pick_s += pick_wait
-                    self.ports[pickup_node] = now + deadhead_s + dock_pick_s
                 if dropoff_node.startswith("loading:"):
                     arrival = now + deadhead_s + dock_pick_s + loaded_s
-                    drop_wait = max(0, self.ports.get(dropoff_node, 0) - arrival)
+                    drop_wait = self._port_wait(dropoff_node, arrival, dock_drop_s, True)
                     dock_drop_s += drop_wait
-                    self.ports[dropoff_node] = arrival + dock_drop_s
             total_s = deadhead_s + dock_pick_s + loaded_s + dock_drop_s
             in_shift_s = self.clock.within_shift(total_s)
             self.busy += 1
@@ -221,7 +234,7 @@ class AGVFleet:
             unit.busy_in_shift += in_shift_s
             unit.deadhead_seconds += deadhead_s
             unit.loaded_seconds += loaded_s
-            unit.dock_seconds += dock_pick_s + dock_drop_s
+            unit.dock_seconds += dock_pick_s + dock_drop_s - pick_wait - drop_wait
             unit.trips[trip] += 1
             unit.dropoff_node = dropoff_node
             self.log[unit.index].append(

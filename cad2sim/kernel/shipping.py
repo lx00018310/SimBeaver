@@ -296,7 +296,8 @@ class Shipping:
             trucks = [r for r in self.history if r["batch"] == b["batch"]]
             b["loaded_pallets"] = sum(r["pallets"] for r in trucks)
             b["outbound_pallets"] = sum(
-                b["start_seconds"] < round(j["pickup"], 6) <= b["finish_seconds"]
+                (b["start_seconds"] < round(j["pickup"], 6) <= b["finish_seconds"]
+                 or b["start_seconds"] == j["pickup"] == 0)
                 for j in out
             )
         lane_count = len(sim.loading_dock_boxes)

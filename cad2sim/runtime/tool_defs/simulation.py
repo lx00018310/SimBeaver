@@ -43,6 +43,9 @@ class SimulationHandlersMixin:
             return error_response("needs_input", "请先确认当前版本再编译仿真场景", "unconfirmed_model")
         eid = args.get("engine_id", "engine-native")
         prof = args.get("profile") or hub.ws.load_manifest().get("active_profile", "baseline")
+        checked = hub.verify(prof)
+        if not checked["ok"]:
+            return error_response("needs_input", checked["error"], "model_not_verified", data=checked)
         bundle = {
             "project": {"id": hub.ws.root.name, "name": hub.ws.load_manifest().get("name", hub.ws.root.name)},
             "layout": hub.ws.read_ir("layout"),
@@ -103,9 +106,12 @@ class SimulationHandlersMixin:
         eng = self.registry.get(eid)
         compiled, geometry = self._compile_checked(hub, eid, bundle)
         if eid == "engine-native":
-            res = eng.simulate(compiled, {"strategy": self.registry.get(strat), "profile_name": prof})
-            trace = res["trace"]
-            trace["geometry_check"].update(geometry)
+            trace, _ = hub.evaluate_bundle(
+                layout=bundle["layout"], process=bundle["process"], params=params,
+                geometry_check=geometry, ledger=ledger, strategy_id=strat, profile_name=prof,
+                overrides=overrides, build_key=signature)
+            if hub.signature() != signature or hub.ledger() != ledger:
+                return error_response("conflict", "试算期间工程已变化", "stale_model")
             ev_bundle = extract_events_from_native_trace(trace)
             model_rev = model.saved_design(hub.ws).get("revision") or "reviewed"
             run_id = "trial-" + model.digest([model_rev, params, strat, prof])[:10]
@@ -130,12 +136,19 @@ class SimulationHandlersMixin:
             return error_response("conflict", "计算中资料已变化", "stale_model")
         model_rev = model.saved_design(hub.ws).get("revision") or "reviewed"
         geometry.update(check_openflow(bundle["layout"], compiled["scenario"], bundle["process"]))
-        snapshot = dict(layout=bundle["layout"], process=bundle["process"], geometry_check=hub.geometry_check(bundle["layout"]))
+        snapshot = dict(layout=bundle["layout"], process=bundle["process"], params=params, geometry_check=hub.geometry_check(bundle["layout"]))
         prefix = "trial-of3d-" if trial else "run-of3d-"
         run_id = prefix + model.digest([model_rev, compiled["scenario"], seed, ledger, prof, strat, overrides])[:10]
         ev_bundle = extract_events_from_openflow3d(res, id_map=compiled.get("id_map"), run_id=run_id)
         if not ev_bundle["events"]:
             return error_response("failed", "运行没有返回可核查事件", "missing_history")
+        target = compiled["scenario"]["nodes"][0]["limit"]
+        delivered = sum(e["action"] == "handover" for e in ev_bundle["events"])
+        duration = res["duration_s"]
+        kpis = dict(res.get("kpis", {}), target_boxes=target, delivered_boxes=delivered,
+                    total_orders=1, completed_orders=int(delivered == target),
+                    throughput_bph=round(3600 * delivered / duration, 2) if duration else 0,
+                    agv_utilization=0, palletizer_utilization=0, depalletizer_utilization=0)
         if not trial:
             from cad2sim.quality.checks import audit_requirements
             checks = audit_requirements(ledger["requirements"], ev_bundle["events"])
@@ -153,10 +166,13 @@ class SimulationHandlersMixin:
                     "duration_s": float(res.get("duration_s", 0.0)),
                     "input_digest": model.digest(compiled["scenario"])[:16],
                     "status": "ok",
-                    "kpis": res.get("kpis", {}),
+                    "kpis": kpis,
                     "created_at": datetime.now(timezone.utc).isoformat(),
                 },
                 trace={
+                    "version": "2.0", "profile": prof, "strategy": strat, "duration_s": duration,
+                    "model_revision": model_rev, "build_key": signature, "ledger_key": model.digest(ledger),
+                    "conveyor_capacities": {}, "frames": [], "seed": seed,
                     "run_id": run_id,
                     "engine": eid,
                     "scenario": compiled["scenario"],
@@ -167,7 +183,7 @@ class SimulationHandlersMixin:
                     "id_map": compiled["id_map"],
                     "openflow3d_result": res,
                     "events": ev_bundle["events"],
-                    "kpis": res.get("kpis", {}),
+                    "kpis": kpis,
                 },
             )
         return ok_response(
@@ -178,7 +194,7 @@ class SimulationHandlersMixin:
                 "geometry_check": geometry,
                 "engine_id": eid,
                 "status": res.get("status"),
-                "kpis": res.get("kpis", {}),
+                "kpis": kpis,
                 "conservation": res.get("conservation"),
                 "openflow_check": res.get("openflow_check"),
                 "event_count": ev_bundle["event_count"],

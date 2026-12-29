@@ -18,7 +18,7 @@ def render_verification_deck_html(
     conveyor_count: int,
     edge_count: int,
     svg: str,
-    pitch: float,
+    pitch: float | None,
     rows_cap_html: str,
     rows_asm_html: str,
     cad_count: int,
@@ -66,7 +66,7 @@ def render_verification_deck_html(
             "id": "sec-conv",
             "title": "输送段容量",
             "eyebrow": "02 · 输送线几何换算",
-            "heading": f"CAD 输送段实测长度与箱容量（节距 <span class='em-primary'>{pitch:g}</span> m）",
+            "heading": f"CAD 输送段实测长度与箱容量（节距 <span class='em-primary'>{format(pitch, 'g') if pitch else '待核'}</span> m）",
             "question": "核对各输送段长度与最大在途箱容量是否与现场图纸一致。",
             "body_html": (
                 f"<details class='drawer' open><summary>输送段长度与容量明细（共 {conveyor_count} 段）</summary>"
@@ -107,7 +107,6 @@ class VerificationGatePlugin(MiddlewarePlugin):
     )
 
     def before_simulate(self, bundle: dict[str, Any]) -> dict[str, Any]:
-        self.render(bundle)
         return {
             "ok": True,
             "issues": [],
@@ -119,8 +118,8 @@ class VerificationGatePlugin(MiddlewarePlugin):
         layout = bundle.get("layout") or {}
         params = bundle.get("params") or {}
         process = bundle.get("process") or {}
-        pitch = float(params.get("physical", {}).get("item_pitch_m", 0.4))
-        caps = compute_conveyor_capacities(layout, pitch) if layout else {}
+        pitch = params.get("physical", {}).get("item_pitch_m")
+        caps = compute_conveyor_capacities(layout, float(pitch)) if layout and pitch else {}
         assumptions = params.get("assumptions", [])
         svg = _render_layout_svg(layout)
 

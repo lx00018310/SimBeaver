@@ -58,7 +58,8 @@ MCP_TOOLS = [
         "Simulate a confirmed project. Strategies include fifo-default, palletizing-priority and continuous (dual line only).",
         OPTIONS,
     ),
-    tool("compare_profiles", "Calculate KPI comparison for confirmed scenarios"),
+    tool("compare_profiles", "Calculate KPI comparison for confirmed scenarios",
+         dict(profile_names={"type": "array", "minItems": 1, "items": STR}, strategy=STR)),
     tool(
         "diff_cad",
         "Compare two registered CAD sources by their manifest paths",
@@ -139,7 +140,7 @@ def legacy_call(hub, name, args):
     if name == "verify_project":
         return hub.verify(args.get("profile"))
     if name == "compare_profiles":
-        return compare_profiles(hub.ws, hub.registry)
+        return compare_profiles(hub.ws, hub.registry, args.get("profile_names"), args.get("strategy"))
     if name == "diff_cad":
         paths = {
             s["path"]: (hub.ws.root / s["path"]).resolve()

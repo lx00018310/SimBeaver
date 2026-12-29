@@ -77,6 +77,9 @@ class ProjectHandlersMixin:
     def _handle_list_runs(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         hub = self._resolve_hub(args, ctx)
         runs = hub.ws.list_runs()
+        exchange = [{"run_id": p.name.removesuffix(".exchange.json"), "engine": "exchange"}
+                    for p in sorted(hub.ws.runs_dir.glob("exchange-*.exchange.json"))]
+        runs = runs + exchange
         return ok_response(f"共 {len(runs)} 条运行记录", {"runs": runs})
 
     def _handle_read_document(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:

@@ -40,7 +40,7 @@ class NativeEnginePlugin(EnginePlugin):
                 "conveyor_operations": True,
                 "tail_pallet_closure": True,
                 "dual_line_scheduler": True,
-                "rework_loop_and_reject_exit": True,
+                "rework_loop_and_reject_exit": False,
                 "shared_single_lane_mutex": False,
                 "vehicle_passing_avoidance": False,
                 "offline_3d_html": False,
@@ -65,13 +65,15 @@ class NativeEnginePlugin(EnginePlugin):
         if rules.get("shared_mutex_segments"):
             semantic_diffs.append("原生连续输送与旧基准路网未建模共享通道会车冲突，需由独立检查器核查")
 
+        entities = ((layout.get("conveyors") or layout.get("belts") or [])
+                    + layout.get("stations", []) + layout.get("road_network", {}).get("nodes", []))
         return {
             "engine_id": self.manifest.id,
             "engine_version": self.manifest.version,
             "bundle": bundle,
             "id_map": {
-                "cad2sim_to_engine": {b["id"]: b["id"] for b in (layout.get("conveyors") or layout.get("belts") or [])},
-                "engine_to_cad2sim": {b["id"]: b["id"] for b in (layout.get("conveyors") or layout.get("belts") or [])},
+                "cad2sim_to_engine": {b["id"]: b["id"] for b in entities},
+                "engine_to_cad2sim": {b["id"]: b["id"] for b in entities},
             },
             "compile_losses": compile_losses,
             "semantic_diffs": semantic_diffs,

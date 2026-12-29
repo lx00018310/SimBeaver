@@ -126,6 +126,9 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
                 "OpenFlow3D 适配器不支持 dual_line 双线调度工艺，禁止静默降级或删除规则；请使用 engine-native。"
             )
 
+        from cad2sim.core.design import process_mode
+        if process.get("stages") and process_mode(process) != "conveyor":
+            raise PluginError("当前适配器仅支持连续输送，不能省略其他工艺")
         if process.get("mode") not in (None, "auto", "conveyor") or rules.get("mode") not in (None, "auto", "conveyor"):
             raise PluginError("当前适配器只支持串联输送")
         unit_m = float(layout.get("unit_m", 0.001))
@@ -214,6 +217,8 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
             for op_i, op in enumerate(ops_by_seg.get(seg_id, [])):
                 op_key = op.get("id") or op["name"]
                 st_id = f"st_{idx + 1}_{op_i + 1}"
+                if op_key in cad2sim_to_of3d:
+                    raise PluginError("工序编号重复，请提供独立工序 ID")
                 cad2sim_to_of3d[op_key] = st_id
                 of3d_to_cad2sim[st_id] = op["name"]
                 chain_items.append(("station", st_id, (op, by_id[seg_id]["end"])))
@@ -265,8 +270,12 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
             "阻塞语义：OpenFlow3D 采用段内物理占位与下游阻塞；原生内核采用入口整路径预留，两者绝对完工秒数可能存在差异",
         ]
         compile_losses: list[str] = []
-        if any(o.get("release_s", 0) or o.get("release_time_s", 0) for o in orders):
+        if any(o.get("release_minute", 0) or o.get("release_s", 0) or o.get("release_time_s", 0) for o in orders):
             compile_losses.append("当前适配器不支持逐单定时放行")
+        if pitch_m < load_length_m:
+            compile_losses.append("中心距小于箱长，无法按原箱距编译")
+        if any(len(v) > 1 for v in ops_by_seg.values()):
+            compile_losses.append("同一输送段存在多个重合工位，请先明确工位坐标")
         if len(orders) > 1:
             compile_losses.append("当前适配器无法保留多订单身份与分配")
         if rules.get("require_tail_pallet_closure"):
@@ -279,6 +288,10 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
             "engine_version": read_openflow3d_package_info().get("version") or "1.0.0",
             "scenario": scenario,
             "id_map": {
+                "order_id": orders[0].get("order_id", "") if len(orders) == 1 else "",
+                "sku": orders[0].get("sku", "") if len(orders) == 1 else "",
+                "cad2sim_to_engine": cad2sim_to_of3d,
+                "engine_to_cad2sim": of3d_to_cad2sim,
                 "cad2sim_to_of3d": cad2sim_to_of3d,
                 "of3d_to_cad2sim": of3d_to_cad2sim,
             },
@@ -327,7 +340,10 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
                     "exit_code": proc.returncode,
                     "error": proc.stderr.strip() or "OpenFlow3D runner produced empty output",
                 }
-            res = json.loads(proc.stdout)
+            try:
+                res = json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                raise PluginError(f"OpenFlow3D 返回非 JSON 数据：{proc.stderr.strip() or proc.stdout[:200]}") from exc
             res["exit_code"] = proc.returncode
             if proc.stderr.strip():
                 res["stderr"] = proc.stderr.strip()

@@ -7,6 +7,7 @@ or scheduled break holds the box upstream at the source.
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, insort
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt
@@ -98,8 +99,8 @@ def compile_operations(belts, params, rules):
     return routes
 
 
-def schedule_paths(rows, routes, physical, unit, shift):
-    speed = physical["conveyor_speed_mps"]
+def schedule_paths(rows, routes, physical, unit, shift, factor=1.0):
+    speed = physical["conveyor_speed_mps"] * factor
     headway = physical["item_pitch_m"] / speed
     lookup, default = {}, None
     resources = {}
@@ -112,7 +113,7 @@ def schedule_paths(rows, routes, physical, unit, shift):
         reservations = []
         steps = []
         for j, key in enumerate(r["segments"]):
-            lane = resources.setdefault((key, 0), [0])
+            lane = resources.setdefault((key, 0), [[]])
             reservations.append((lane, offset, headway, []))
             a, b = r["points"][j : j + 2]
             t = math.dist(a, b) * unit / speed
@@ -120,41 +121,52 @@ def schedule_paths(rows, routes, physical, unit, shift):
             offset += t
             ops = [op for op in r["operations"] if op["after"] == key]
             for k, op in enumerate(ops, 1):
-                slots = resources.setdefault((key, k), [0] * op["parallel"])
-                reservations.append((slots, offset, op["seconds"], op["pauses"]))
-                steps.append([offset, offset + op["seconds"], b, b, op["name"]])
-                offset += op["seconds"]
+                slots = resources.setdefault((key, k), [[] for _ in range(op["parallel"])])
+                seconds = op["seconds"] / factor
+                reservations.append((slots, offset, seconds, op["pauses"]))
+                steps.append([offset, offset + seconds, b, b, op["name"]])
+                offset += seconds
         r.update(steps=steps, travel=offset)
         plans.append(reservations)
 
     moves = []
-    last = 0
+    def available(intervals, at, span):
+        i = max(0, bisect_left(intervals, (at,)) - 1)
+        while i < len(intervals):
+            a, b = intervals[i]
+            if at + span <= a + 1e-9:
+                break
+            at = max(at, b)
+            i += 1
+        return at
+
+    next_entry = {}
     for line, row in enumerate(rows):
         ri = lookup.get(row["sku"], default)
-        earliest = row.get("release_minute", 0) * 60 + headway
+        entry = routes[ri]["segments"][0]
+        start = max(next_entry.get(entry, 0), row.get("release_minute", 0) * 60 + headway)
         for _ in range(row["boxes"]):
-            start = max(last, earliest)
-            holds = []
-            for slots, offset, span, pauses in plans[ri]:
-                slot = min(range(len(slots)), key=slots.__getitem__)
-                start = max(start, slots[slot] - offset)
-                holds.append((slots, slot, offset, span, pauses))
-            # Each postponement crosses at least one more break boundary.
-            while True:
+            while start <= shift:
+                holds = []
                 prior = start
-                for _, _, offset, span, pauses in holds:
+                for slots, offset, span, pauses in plans[ri]:
+                    at = start + offset
+                    slot_time, idx = min((available(slot, at, span), i) for i, slot in enumerate(slots))
+                    start = max(start, slot_time - offset)
                     for a, b in pauses:
                         if start < b - offset and start > a - offset - span:
                             start = b - offset
-                if start == prior:
+                    holds.append((slots[idx], offset, span))
+                if start <= prior + 1e-9:
                     break
             if start > shift:
-                return moves
-            for slots, slot, offset, span, _ in holds:
-                slots[slot] = start + offset + span
+                break
+            for slot, offset, span in holds:
+                insort(slot, (start + offset, start + offset + span))
             finish = start + routes[ri]["travel"]
             moves.append([start, finish, finish, ri, line, 0, 0, finish])
-            last = start
+            start += headway
+            next_entry[entry] = start
     return moves
 
 
@@ -167,7 +179,7 @@ def validate_rework_spec(spec: dict) -> dict:
         missing.append("return_to（返工回流目标工位或路线）")
     if not spec.get("reject_exit"):
         missing.append("reject_exit（超过返工上限后的异常出口）")
-    if spec.get("max_rework") is None or int(spec.get("max_rework", -1)) < 0:
+    if type(spec.get("max_rework")) is not int or spec["max_rework"] < 0:
         missing.append("max_rework（非负整数返工上限）")
     if not spec.get("fail_rule") and spec.get("fail_sequence") is None:
         missing.append("fail_rule / fail_sequence（失败判定条件或确定性失败序列）")
@@ -278,5 +290,5 @@ def simulate_rework_loop(
         "total_reworks": total_reworks,
         "reject_exit": reject_exit,
         "max_rework": max_rework,
-        "events": events,
+        "events": sorted(events, key=lambda e: e["time_s"]),
     }

@@ -41,16 +41,16 @@ def _capture_snapshot(*, wip_slots: int, batch_count: int, seed: int) -> dict:
         }
 
 
-# Frozen baseline captured before dual_line.py package refactoring (commit f9e5d3b / a4ed6b7)
+# P1-23: earlier arrivals can use free port intervals. Queue time is excluded from docking.
 FROZEN_BASELINE = {
     "case_main": {
-        "duration_s": 693.7451077777987,
+        "duration_s": 665.0112525745365,
         "kpi_count": 14,
-        "kpis_hash": "10c03f0c02ebf8bf05ef67bde7de9cf1356dfdd8fae4c17b6716eda10d2b8128",
-        "dispatch_hash": "7a6a47905c14b7a9b2301e01a2d51f6f2e201338d134b1121cfb677292781f05",
-        "movements_hash": "5e7c48965c14dfe2b8a48369343c5039e158e18974f748ead30050c5daf2165d",
-        "vehicles_hash": "dd60f4113100cd00f9744145324d414b5ba08da5be9df8031efc57bea8bb74d8",
-        "item_traces_hash": "21c01f5d77adf0b75ee2b0bb99aed60cd523ded4deaa9828c931ae17b6be303c",
+        "kpis_hash": "23295dbf5bfdb8689c95b510c3568e24f0f278124b7e3d559d6e6875726c8c73",
+        "dispatch_hash": "835bfe9c84786f18a2eca96fb87f237b546ff2bd0e6b855befd8fe9f014a3e1e",
+        "movements_hash": "07b33eaf206653d9039b25a19089c284fe577de29bb6fb24503d252fe9065c3e",
+        "vehicles_hash": "10727e2b955cff5875bd75b4d812b240891e058b27fe650ea4704026298f2f1d",
+        "item_traces_hash": "f83be447136784ae0b715365f6465d256a61455d8e032b08bc1a4a46b4321ec8",
         "hook_stats_hash": "8b3993c5b340a5b42aa0852787bab79f98aa8d3aa251b9d704e69745d40694d4",
         "conveyor_capacities_hash": "ed15ea929c7939d1286198e03aee1fcecb55909befc0f1e611d9e7b53c2b8f15",
         "movement_count": 120,
@@ -60,9 +60,9 @@ FROZEN_BASELINE = {
         "duration_s": 685.5949943000794,
         "kpi_count": 14,
         "kpis_hash": "2c65c0bbf11f70d1b4802d9a4e69dd637da607e944dc8bd099e8f33d96a1a92a",
-        "dispatch_hash": "339bd012f34d62333a23098ffcff31b2b78dafdc6ea1c71e3467b02ca5518483",
+        "dispatch_hash": "893c3489b30e6a9075e0ded3c3996c1d9b934c78741ff680a31d89d4688f5981",
         "movements_hash": "3fd417b2899121571ada3a14b99421c712da6a9851b75c8c0720464817758a7d",
-        "vehicles_hash": "3fe680fca1ea2bb82b400f5b5d9de63c6e57fc2159c00ba8beddd929a98b4c9c",
+        "vehicles_hash": "fca5e174afe007f7083ba75148e2fd13d626c1ddcd835377a5023c666e42fdb5",
         "item_traces_hash": "b1b0a93f4b787ce59e440fd06d6b1c97995f2f0d505d523c7289cdaeb95390f6",
         "hook_stats_hash": "d843a933ec035269a9c968591edd2e666038084467ae09f6d9518eede0471383",
         "conveyor_capacities_hash": "ed15ea929c7939d1286198e03aee1fcecb55909befc0f1e611d9e7b53c2b8f15",
@@ -114,6 +114,21 @@ class TestDualLineRefactorParity(unittest.TestCase):
         s2 = _capture_snapshot(wip_slots=2, batch_count=2, seed=1)
         self.assertEqual(s1, s2, "Simulation must be 100% deterministic across repeated runs")
         self.assertEqual(s1, FROZEN_BASELINE["case_main"])
+
+    def test_direct_only_batch_keeps_shipping_timeline(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "p"
+            build_synthetic_dual_line_shipping_project(root, batch_count=8, confirm=True)
+            hub = Cad2SimHub(root)
+            process = hub.ws.read_ir("process")
+            process["rules"]["batch"] = 1
+            trace, _ = hub.evaluate_bundle(
+                layout=hub.ws.read_ir("layout"), process=process, params=hub.ws.resolve_params("baseline"),
+                geometry_check=None, ledger=hub.ledger(), strategy_id=hub.ws.load_manifest()["strategy"],
+            )
+            self.assertEqual(trace["kpis"]["target_boxes"], 0)
+            self.assertEqual(trace["dispatch"]["shipping"]["direct_boxes"], 80)
+            self.assertEqual(trace["duration_s"], trace["dispatch"]["shipping"]["completed_s"])
 
     def test_tight_wip_slot_parity(self):
         s = _capture_snapshot(wip_slots=1, batch_count=1, seed=7)

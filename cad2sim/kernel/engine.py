@@ -175,8 +175,7 @@ def _schedule_line(rows, topology, params, fleet, caps, factor, strategy, shift)
         if load is None or now >= shift:
             return
         release, batch = load
-        drop = fleet.book(max(now, release), topology["origin"], docks[d][slot], len(batch), "supply")["end"]
-        heappush(pending, (drop, d, slot, batch, 0))
+        heappush(pending, (max(now, release), d, slot, batch, -1))
 
     for slot in range(max(map(len, slots.values()))):
         for d in feed:
@@ -189,25 +188,37 @@ def _schedule_line(rows, topology, params, fleet, caps, factor, strategy, shift)
     occupied = set()
     pallet_moves = defaultdict(list)
 
-    def close(order):
-        pal, rack, qty, end = assignments.pop(order)
-        occupied.remove((pal, rack))
+    pickups = []
+    def finish_pickup(pal, rack, qty, end, order, batch_moves):
         delivered = cleared = end
         if params["agv"].get("enable_finished_pickup", True):
             pickup = fleet.book(end, docks[pal][rack], topology["destination"], qty, "finished")
-            cleared = pickup["pickup"]
-            delivered = pickup["end"]
-        for movement in pallet_moves.pop(order):
+            cleared, delivered = pickup["pickup"], pickup["end"]
+        for movement in batch_moves:
             movement[7] = delivered
         free_rack[pal, rack] = cleared + swap
         racks.append(dict(pal=pal, rack=rack, boxes=qty, end=cleared, order=order))
 
+    def close(order):
+        pal, rack, qty, end = assignments.pop(order)
+        occupied.remove((pal, rack))
+        free_rack[pal, rack] = float("inf")
+        heappush(pickups, (end, pal, rack, qty, order, pallet_moves.pop(order)))
+
     movements = []
     racks = []
-    while pending:
+    while pending or pickups:
+        if pickups and (not pending or pickups[0][0] <= pending[0][0]):
+            end, pal, rack, qty, order, batch_moves = heappop(pickups)
+            finish_pickup(pal, rack, qty, end, order, batch_moves)
+            continue
         time, d, slot, batch, index = heappop(pending)
         if time > shift:
-            break
+            continue
+        if index < 0:
+            drop = fleet.book(time, topology["origin"], docks[d][slot], len(batch), "supply")["end"]
+            heappush(pending, (drop, d, slot, batch, 0))
+            continue
         line = batch[index]
         row = rows[line]
         order = row["order_id"]
@@ -244,6 +255,10 @@ def _schedule_line(rows, topology, params, fleet, caps, factor, strategy, shift)
             close(prior)
             heappush(pending, (time, d, slot, batch, index))
             continue
+        if all(c[0] == float("inf") for c in candidates):
+            heappush(pending, (pickups[0][0], d, slot, batch, index))
+            continue
+        candidates = [c for c in candidates if c[0] != float("inf")]
         if order not in assignments and len(candidates) > 1:
             from cad2sim.plugins.strategies.policies import StrategyViolationError
 
@@ -296,6 +311,8 @@ def _schedule_line(rows, topology, params, fleet, caps, factor, strategy, shift)
             heappush(pending, (release, d, slot, batch, index + 1))
         else:
             replenish(d, slot, release)
+    for order, (pal, rack, qty, end) in assignments.items():
+        racks.append(dict(pal=pal, rack=rack, boxes=qty, end=max(shift, end), order=order, unfinished=True))
     return movements, racks, depal_s, pal_s
 
 
@@ -367,7 +384,7 @@ def run_simulation(
     elif mode == "conveyor":
         from cad2sim.kernel.operations import schedule_paths
 
-        moves = schedule_paths(rows, topology["routes"], phy, layout["unit_m"], shift)
+        moves = schedule_paths(rows, topology["routes"], phy, layout["unit_m"], shift, factor)
     else:
         for release, batch in _loads(rows, phy, params["demand"]):
             trip = fleet.book(release, topology["origin"], topology["destination"], len(batch), "transfer")
@@ -381,7 +398,10 @@ def run_simulation(
     moves.sort(key=lambda m: m[0])
     released = [m[0] for m in moves]
     done = sorted(m[7] for m in moves if m[7] is not None)
-    duration = done[-1] if len(done) == target and done[-1] <= shift else shift
+    last_delivery = done[-1] if done else 0
+    if dispatch.get("shipping"):
+        last_delivery = max(last_delivery, dispatch["shipping"]["completed_s"])
+    duration = min(last_delivery, shift) if len(done) == target and last_delivery else shift
     delivered = bisect_right(done, duration)
     if not dual:
         vehicles = fleet.vehicles if fleet else []
@@ -442,7 +462,7 @@ def run_simulation(
         )
 
     def utilization(busy, n):
-        return min(1, round(busy / (duration * n), 5)) if n and duration else 0
+        return round(busy / (duration * n), 5) if n and duration else 0
 
     busy = sum(max(0, min(trip["end"], duration) - trip["start"]) for v in vehicles for trip in v["trips"])
     counts = lambda k: sum(s["kind"] == k for s in layout["stations"])
@@ -466,7 +486,7 @@ def run_simulation(
         in_transit_boxes=admitted - delivered,
         completed_orders=len(completed),
         total_orders=len(tracker),
-        completion_pct=round(100 * delivered / target, 2),
+        completion_pct=round(100 * delivered / target, 2) if target else None,
         throughput_bph=round(3600 * delivered / duration, 1),
         bottleneck=max(util, key=util.get) if max(util.values()) else mode,
         conservation_ok=sum(it["delivered"] for it in tracker.values()) == delivered,
@@ -479,7 +499,7 @@ def run_simulation(
         seed=seed,
         shift_s=shift,
         duration_s=duration,
-        replay_s=max(duration, done[-1], dispatch["all_orders_finish_seconds"]) if dual else duration,
+        replay_s=max(duration, last_delivery, dispatch["all_orders_finish_seconds"]) if dual else duration,
         dispatch=dispatch,
         hook_stats=dispatch.get("hook_stats") if dual else (non_dual_rec.summary() if non_dual_rec else {}),
         kpis=kpis,

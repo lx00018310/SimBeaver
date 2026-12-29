@@ -72,7 +72,14 @@ function runOne(scenario, seed, durationOverride) {
   const built = buildScenario(sim, scenario);
   const monitor = new FlowMonitor(sim);
   const stateRec = recordStates(sim);
-  sim.run(dur);
+  const source = scenario.nodes.find(n => n.id === 'src_in' && n.type === 'source');
+  const delivered = built.kpis.find(k => k.name === '已交接箱数');
+  if (source?.limit && delivered && scenario.nodes.filter(n => n.type === 'source').length === 1) {
+    while (sim.time + dt / 2 < dur && delivered.value(sim) < source.limit) sim.step();
+    sim.run(0);
+  } else {
+    sim.run(dur);
+  }
 
   const kpis = Object.fromEntries(built.kpis.map((k) => [k.name, k.value(sim)]));
   const cons = conservation(sim);

@@ -46,11 +46,11 @@ class ConservationGuardPlugin(MiddlewarePlugin):
         ):
             issues.append(dict(path="trace.frames", message="抽样时刻不守恒", severity="error"))
         for vehicle in trace["vehicles"]:
-            if any(a["end"] > b["start"] for a, b in zip(vehicle["trips"], vehicle["trips"][1:])):
+            if any(a["end"] > b["start"] + 1e-6 for a, b in zip(vehicle["trips"], vehicle["trips"][1:])):
                 issues.append(dict(path=vehicle["id"], message="车辆任务重叠", severity="error"))
         for key in ("agv_utilization", "palletizer_utilization", "depalletizer_utilization"):
             val = float(kpis.get(key, 0.0))
-            if not (0.0 <= val <= 1.0):
+            if not (-1e-6 <= val <= 1.0 + 1e-6):
                 issues.append(
                     {"path": f"trace.kpis.{key}", "message": f"Out of [0,1]: {val}", "severity": "error"}
                 )

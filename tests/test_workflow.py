@@ -193,13 +193,16 @@ class Workflow(unittest.TestCase):
 
     def test_exports_follow_effective_parameters(self):
         self.h.confirm(self.belt()["revision"])
-        self.h.simulate(overrides={"physical": {"conveyor_speed_mps": 2}})
-        html = Path(self.h.deliver("html-bundle")["html_path"]).read_text(encoding="utf8")
+        trial = self.h.simulate(overrides={"physical": {"conveyor_speed_mps": 2}})
+        self.assertIsNone(self.h.last_run())
+        with self.assertRaisesRegex(ValueError, "run_id"):
+            self.h.deliver("html-bundle")
+        html = Path(self.h.deliver("html-bundle", run_id=trial["run_id"])["html_path"]).read_text(encoding="utf8")
         self.assertIn('"conveyor_speed_mps":2', html)
         self.assertNotIn("<!--__DATA_BOOTSTRAP__-->", html)
         self.assertNotIn("/api/", html)
         with self.assertRaisesRegex(ValueError, "html-bundle"):
-            self.h.deliver("project")
+            self.h.deliver("project", run_id=trial["run_id"])
 
     def test_mcp_stdio(self):
         self.belt()

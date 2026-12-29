@@ -21,9 +21,8 @@ def compare_profiles(
     layout = ws.read_ir("layout")
     process = ws.read_ir("process")
     manifest = ws.load_manifest()
-    strat_id = strategy_id or manifest.get("strategy", "palletizing-priority")
-    strategy = registry.get(strat_id)
-    names = profile_names or ws.list_profiles() or ["baseline"]
+    strat_id = strategy_id or manifest.get("strategy", "fifo-default")
+    names = profile_names or list(dict.fromkeys(["baseline", *ws.list_profiles()]))
 
     rows: list[dict[str, Any]] = []
     for name in names:
@@ -31,7 +30,9 @@ def compare_profiles(
         if not result["ok"]:
             raise ValueError(result["error"])
         params = ws.resolve_params(name)
-        trace = run_simulation(layout, process, params, strategy, profile_name=name, max_frames=40)
+        trace, _ = hub.evaluate_bundle(layout=layout, process=process, params=params,
+                                       geometry_check=hub.geometry_check(layout), ledger=hub.ledger(),
+                                       strategy_id=strat_id, profile_name=name)
         k = trace["kpis"]
         rows.append({
             "profile": name,

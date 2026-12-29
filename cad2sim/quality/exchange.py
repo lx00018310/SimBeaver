@@ -3,6 +3,7 @@
 import itertools
 from collections import defaultdict
 from math import isclose
+from cad2sim.kernel.exchange import EPS
 
 
 def audit_exchange(c, trace):
@@ -37,6 +38,7 @@ def audit_exchange(c, trace):
     seconds = defaultdict(float)
     groups = defaultdict(list)
     depletion = 0 if level == 0 else None
+    at_dock = False
     for i, e in enumerate(events):
         a = e["action"]
         dt = e["end"] - e["start"]
@@ -48,6 +50,10 @@ def audit_exchange(c, trace):
         )
         if a in ("dock", "undock") and e["end"] < end and e["to_pct"] > 0:
             check(near(dt, c["dock_s"]), "dock_duration", i)
+        if c["dock_s"] > 0 and a != "depleted":
+            check(at_dock == (a in ("charge", "taper", "full", "undock")), "dock_state", i)
+            if a in ("dock", "undock"):
+                at_dock = a == "dock"
         if a == "charge":
             check(e["to_pct"] <= c["taper_pct"] + 1e-6, "charge_knee", i)
         if a == "taper":
@@ -136,14 +142,17 @@ def audit_exchange(c, trace):
             "line_count",
             key,
         )
+        line_blocked = 0
         for n, j in enumerate(group):
             check(j["slot"] == 1 + n % 2 and near(j["ready"], due), "production_clock", j["id"])
             free = 0 if not n else group[n - 1]["refill"] or end
-            if free > due + 1e-7:
+            if free > due + EPS:
                 blocked += free - due
+                line_blocked += free - due
                 stop_count += 1
             due = max(due, free) + line["period_s"]
-        check(due > end - 1e-7, "missing_production", key)
+        check(near(line_blocked, k["lines"][key]["blocked_s"]), "line_blocked", key)
+        check(due > end - EPS, "missing_production", key)
     check(
         near(blocked, k["blocked_line_s"]) and len(trace["stops"]) == k["stops"] == stop_count,
         "blocking",
@@ -159,6 +168,10 @@ def audit_exchange(c, trace):
         "count_balance",
         len(jobs),
     )
+    waits = [j["start"] - j["ready"] for j in jobs if j["start"] is not None]
+    for field, value in (("max_wait_s", max(waits, default=None)),
+                         ("mean_wait_s", sum(waits)/len(waits) if waits else None)):
+        check(k[field] == value or (k[field] is not None and value is not None and near(k[field], value)), field, value)
     return {
         "status": "fail" if errors else "pass",
         "violations": len(errors),

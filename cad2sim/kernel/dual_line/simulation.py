@@ -413,6 +413,8 @@ class LineSimulation(AdmissionMixin, SupplyFeedMixin, TransportMixin, WipHandove
     def run(self):
         self.start()
         self.clock.run()
+        if self.batches and self.finished_time is not None and self.batch_index == len(self.batches):
+            self.clock.now = self.finished_time
         if (
             self.shipping
             and self.shipping.delayed

@@ -318,7 +318,7 @@ class WipHandoverMixin:
         ):
             # 全天收尾时，将拆垛调度缓存区中未消耗完的留存余料托盘送回立库以保证物料守恒
             for idx, entry in list(self.dispatch_slots.items()):
-                if (entry.reused or self.shipping) and entry.arrived and not entry.reserved:
+                if entry.arrived and not entry.reserved:
                     if not entry.reused:
                         self.source_boxes += entry.initial_boxes
                     self.dispatch_slots.pop(idx, None)
