@@ -40,6 +40,16 @@ def resolve_dual_line_roles(
     for br in branches:
         mid = br.get("main")
         pid = br.get("to_station")
+        if not mid and br.get("start"):
+            import math
+            from cad2sim.kernel.topology import projection
+            near = [m["id"] for m in mains if m.get("start") and m.get("end") and m["start"] != m["end"]
+                    and math.dist(projection(br["start"], m), br["start"]) < 0.1]
+            if len(near) == 1:
+                mid = near[0]
+        if not pid and pals and br.get("end") and all("x" in p and "y" in p for p in pals):
+            import math
+            pid = min(pals, key=lambda p: math.dist([p["x"], p["y"]], br["end"]))["id"]
         if mid in main_ids and pid in pal_ids:
             fed_pairs.add((mid, pid))
 

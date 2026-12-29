@@ -237,7 +237,7 @@ def normalize_patch_value(target_path: str, value: Any, unit: str | None = None)
         "length": {"mm", "毫米", "cm", "厘米", "m", "米"},
         "time": {"ms", "毫秒", "s", "sec", "second", "seconds", "秒", "min", "minute", "minutes",
                  "分钟", "分", "h", "hr", "hour", "hours", "小时"},
-        "ratio": {"%", "pct", "percent", "百分比"},
+        "ratio": {"ratio", "%", "pct", "percent", "百分比"},
     }
     kind = next((k for k, suffixes in (
         ("speed", ("_mps",)), ("length", ("_m",)), ("time", ("_hours", "_s", "_seconds")),
@@ -282,6 +282,11 @@ def normalize_patch_value(target_path: str, value: Any, unit: str | None = None)
         if u in ("h", "hr", "hour", "hours", "小时"):
             return float(value) * 3600.0
 
+    if u == "ratio":
+        if not 0 <= float(value) <= 1:
+            raise ValueError("比例必须在 0 到 1 之间")
+        return float(value) * (100 if path.endswith("_pct") else 1)
+
     # Percentage vs ratio
     if u in ("%", "pct", "percent", "百分比"):
         if path.endswith("_pct"):
@@ -300,7 +305,10 @@ def _detect_present_roles(layout: dict[str, Any], cad: dict[str, Any] | None = N
         present.add("conveyor")
     if layout.get("roads") or layout.get("road_network") or layout.get("nodes_mm") or layout.get("links"):
         present.add("agv_road")
-    if layout.get("loading_bays") or layout.get("loading_lines"):
+    detail = layout.get("line_geometry") or {}
+    if detail.get("wip_buffer", {}).get("slots"):
+        present.add("wip_buffer")
+    if layout.get("loading_bays") or layout.get("loading_lines") or detail.get("loading_docks", {}).get("slots"):
         present.add("loading_bay")
 
     stations = layout.get("stations") or []

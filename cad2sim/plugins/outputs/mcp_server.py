@@ -28,7 +28,7 @@ MCP_TOOLS = [
     tool(
         "register_source",
         "Register a file already placed in this project's sources folder by the user. Pass filename only.",
-        dict(filename=STR),
+        dict(filename=STR, role={"enum": ["primary", "diff_base", "reference"]}),
         ["filename"],
     ),
     tool(
@@ -123,9 +123,10 @@ def legacy_call(hub, name, args):
         path = (ws.sources_dir / args["filename"]).resolve()
         if path.parent != ws.sources_dir or path.name != args["filename"] or not ws.manifest_path.is_file():
             raise ValueError("请先在已初始化项目的 sources 放入文件")
-        return ProjectManager(ws.root.parent).upload_source(ws.root.name, path.name, path.read_bytes())
+        return ProjectManager(ws.root.parent).upload_source(ws.root.name, path.name, path.read_bytes(), role=args.get("role", "primary"))
     if name == "inspect_entities":
-        cad = hub.ws.read_ir("cad") or {}
+        from cad2sim.core.model import inspection_cad
+        cad = inspection_cad(hub.ws)
         rows = [
             e
             for e in cad.get("entities", [])

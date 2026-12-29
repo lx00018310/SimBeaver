@@ -187,7 +187,7 @@ def check_rework_limit(
     scope: str = "run:rework",
 ) -> dict[str, Any]:
     """Q04.rework_limit: Verify rework retries never exceed max_rework and overflow exits to reject_exit."""
-    if not events:
+    if not events or not any(e.get("action") in ("check_failed", "check_passed", "rework", "rework_return", "reject_exit") for e in events):
         return _make_check(
             check_id="Q04.rework_limit",
             group="Q04",
@@ -208,11 +208,11 @@ def check_rework_limit(
     for ev in events:
         oid = str(ev.get("object_id", ""))
         act = str(ev.get("action", ""))
-        if act == "rework_return":
+        if act in ("rework", "rework_return"):
             rework_counts[oid] = rework_counts.get(oid, 0) + 1
         elif act == "check_failed":
             fail_counts[oid] = fail_counts.get(oid, 0) + 1
-        elif act in ("reject_exit", "handover"):
+        elif act in ("reject_exit", "handover", "exit"):
             exits[oid] = str(ev.get("resource_id", ""))
 
     violations: list[dict[str, Any]] = []
@@ -357,6 +357,8 @@ def _diff_nodes_and_fields(before: dict[str, Any], after: dict[str, Any]) -> lis
     if isinstance(before.get("nodes"), list) and isinstance(after.get("nodes"), list):
         b_nodes = {n["id"]: n for n in before["nodes"] if isinstance(n, dict) and "id" in n}
         a_nodes = {n["id"]: n for n in after["nodes"] if isinstance(n, dict) and "id" in n}
+        if len(b_nodes) != len(before["nodes"]) or len(a_nodes) != len(after["nodes"]):
+            raise ValueError("节点编号缺失或重复")
         for nid in sorted(set(b_nodes) - set(a_nodes)):
             diffs.append({"path": f"nodes.{nid}", "op": "remove", "before": b_nodes[nid], "after": None})
         for nid in sorted(set(a_nodes) - set(b_nodes)):
@@ -364,9 +366,10 @@ def _diff_nodes_and_fields(before: dict[str, Any], after: dict[str, Any]) -> lis
         for nid in sorted(set(b_nodes) & set(a_nodes)):
             bn, an = b_nodes[nid], a_nodes[nid]
             for k in sorted(set(bn) | set(an)):
-                if bn.get(k) != an.get(k):
+                if k not in bn or k not in an or bn[k] != an[k]:
                     diffs.append({"path": f"nodes.{nid}.{k}", "op": "set", "before": bn.get(k), "after": an.get(k)})
-        return diffs
+        before = {k: v for k, v in before.items() if k != "nodes"}
+        after = {k: v for k, v in after.items() if k != "nodes"}
 
     # Generic recursive dict diff
     def walk(b: Any, a: Any, prefix: str) -> None:
@@ -773,11 +776,18 @@ def check_time_and_resource(
     if events:
         prev_t = -1.0
         for ev in events:
-            t = float(ev.get("time_s", 0.0))
+            import math
+            t = ev.get("time_s")
+            if type(t) not in (float, int) or not math.isfinite(t) or t < 0:
+                violations.append({"reason": "invalid_timestamp", "event_id": ev.get("event_id")})
+                continue
             if t < prev_t - 1e-6:
                 violations.append({"reason": "non_monotonic_timestamp", "event_id": ev.get("event_id"), "time_s": t, "prev_time_s": prev_t})
             prev_t = max(prev_t, t)
     if mutex_reservations:
+        for start, end, actor in mutex_reservations:
+            if not 0 <= start < end:
+                violations.append({"reason": "invalid_mutex_interval", "actor": actor})
         ordered = sorted(mutex_reservations, key=lambda x: (x[0], x[1]))
         for i in range(len(ordered) - 1):
             s1, e1, a1 = ordered[i]
@@ -957,6 +967,7 @@ def run_checks(spec: dict[str, Any]) -> dict[str, Any]:
                 rc.get("frames"),
                 rc.get("events", spec.get("events")),
                 sample_times=rc.get("sample_times"),
+                target_boxes=rc.get("target_boxes"),
             )
         )
     if "capability_coverage" in spec:

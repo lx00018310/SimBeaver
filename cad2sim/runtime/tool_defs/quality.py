@@ -12,6 +12,18 @@ class QualityHandlersMixin:
         from cad2sim.quality.events import extract_events_from_native_trace, extract_events_from_openflow3d
 
         trace = hub.ws.load_run_trace(run_id) if run_id else hub.last_run()
+        if not run_id:
+            from cad2sim.core import model
+            for record in reversed(hub.ws.list_runs()):
+                if record.get("overrides"):
+                    continue
+                if trace and record["run_id"] == trace["run_id"]:
+                    break
+                if record["engine"] == "engine-openflow3d":
+                    saved = hub.ws.load_run_trace(record["run_id"])
+                    if saved and saved.get("build_key") == hub.signature() and saved.get("ledger_key") == model.digest(hub.ledger()):
+                        trace = saved
+                        break
         if trace is None:
             return run_id, [], None
         rid = trace.get("run_id") or run_id
@@ -37,9 +49,14 @@ class QualityHandlersMixin:
             action=args.get("action"),
             t_min=args.get("t_min"),
             t_max=args.get("t_max"),
-            limit=int(args.get("limit", 500)),
+            limit=args.get("limit", 500) + 1,
+            offset=args.get("offset", 0),
         )
-        return ok_response(f"返回 {len(filtered)} 条事件", {"run_id": rid, "events": filtered}, run_id=rid)
+        limit = args.get("limit", 500)
+        more = len(filtered) > limit
+        data = dict(run_id=rid, events=filtered[:limit], truncated=more,
+                    next_offset=args.get("offset", 0) + limit if more else None)
+        return ok_response(f"返回 {len(data['events'])} 条事件", data, run_id=rid)
 
     def _handle_trace_load(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.quality.events import trace_load
@@ -49,6 +66,8 @@ class QualityHandlersMixin:
         if trace is None:
             return error_response("failed", "未找到可用运行轨迹，请先执行仿真或提供有效 run_id", "missing_run")
         info = trace_load(events, args["object_id"])
+        if not info["found"]:
+            return error_response("failed", "运行中没有该物件", "unknown_object", data=info)
         return ok_response(f"物件 {args['object_id']} 共 {info['event_count']} 条事件", info, run_id=rid)
 
     def _handle_list_checks(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
@@ -87,7 +106,8 @@ class QualityHandlersMixin:
                            for k in ("delivered_pallets", "stranded_cases")):
                         raise ValueError("提交交接统计与运行证据不一致")
             if "replay_consistency" in spec and trace is not None:
-                spec["replay_consistency"] = dict(spec["replay_consistency"], frames=trace.get("frames"))
+                spec["replay_consistency"] = dict(spec["replay_consistency"], frames=trace.get("frames"),
+                                                  target_boxes=trace.get("kpis", {}).get("target_boxes"))
         elif rid:
             return error_response("failed", "指定运行需要工程上下文", "missing_project")
         if "events" in args and args.get("order_id"):
@@ -230,6 +250,7 @@ def register(catalog) -> None:
                     "t_min": {"type": "number"},
                     "t_max": {"type": "number"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 5000},
+                    "offset": {"type": "integer", "minimum": 0},
                 },
                 "additionalProperties": False,
             },

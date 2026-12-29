@@ -73,6 +73,7 @@ class Fleet:
         vehicle["trips"].append(
             dict(
                 start=depart,
+                request=request,
                 pickup=pickup,
                 end=drop,
                 empty=empty,

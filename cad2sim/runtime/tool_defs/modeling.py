@@ -48,10 +48,20 @@ class ModelingHandlersMixin:
     def _handle_validate_rework_rule(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.kernel.operations import validate_rework_spec
 
-        res = validate_rework_spec(args["spec"])
+        supplied = args["spec"]
+        spec = dict(supplied.get("rules", {}).get("rework_spec") or supplied.get("rework_spec") or supplied)
+        params = supplied.get("params", {}).get("rework", {})
+        spec.setdefault("max_rework", spec.get("max_retries", params.get("max_rework_cycles")))
+        if "defect_rate" in params:
+            rate = params["defect_rate"]
+            if type(rate) not in (int, float) or not 0 <= rate <= 1:
+                raise ValueError("不良率应在 0 到 1 之间")
+            spec.setdefault("fail_rule", {"defect_rate": rate})
+        res = validate_rework_spec(spec)
+        res["native_execution"] = False
         if not res["ready"]:
             return error_response("needs_input", res["reason"], "incomplete_rework_rule", data=res)
-        return ok_response("返工规则完整可执行", res)
+        return ok_response("返工规则字段齐全，原生主流程尚不执行返工", res)
 
     def _handle_resolve_roles(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.core.roles import resolve_dual_line_roles
@@ -246,7 +256,7 @@ def register(catalog) -> None:
             "input_schema": {
                 "type": "object",
                 "required": ["spec"],
-                "properties": {"spec": {"type": "object"}},
+                "properties": {"project_id": {"type": "string"}, "spec": {"type": "object"}},
                 "additionalProperties": False,
             },
             "output_schema": {"type": "object"},

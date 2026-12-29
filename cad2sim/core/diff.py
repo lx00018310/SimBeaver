@@ -29,6 +29,12 @@ def diff_layouts(
     old_unit = float(old_layout.get("unit_m", 0.001))
     new_unit = float(new_layout.get("unit_m", 0.001))
 
+    if min(old_unit, new_unit) <= 0:
+        raise ValueError("布局单位必须为正数")
+
+    def same(a, b):
+        return _pts_close([v * old_unit for v in a], [v * new_unit for v in b], tol=0.0001)
+
     # Stations diff
     old_st = {s["id"]: s for s in old_layout.get("stations", [])}
     new_st = {s["id"]: s for s in new_layout.get("stations", [])}
@@ -36,8 +42,8 @@ def diff_layouts(
     stations_removed = [old_st[k] for k in sorted(old_st.keys() - new_st.keys())]
     stations_moved = []
     for k in sorted(old_st.keys() & new_st.keys()):
-        dx = (new_st[k]["x"] - old_st[k]["x"]) * new_unit
-        dy = (new_st[k]["y"] - old_st[k]["y"]) * new_unit
+        dx = new_st[k]["x"] * new_unit - old_st[k]["x"] * old_unit
+        dy = new_st[k]["y"] * new_unit - old_st[k]["y"] * old_unit
         dist = round(math.hypot(dx, dy), 3)
         if dist > 0.01 or old_st[k].get("slots") != new_st[k].get("slots"):
             stations_moved.append(
@@ -65,9 +71,9 @@ def diff_layouts(
         new_len = compute_conveyor_length_m(nc, new_unit)
         len_changed = abs(new_len - old_len) > 0.01
 
-        is_reversed = _pts_close(oc.get("start"), nc.get("end")) and _pts_close(oc.get("end"), nc.get("start"))
-        start_moved = not _pts_close(oc.get("start"), nc.get("start"))
-        end_moved = not _pts_close(oc.get("end"), nc.get("end"))
+        is_reversed = same(oc.get("start"), nc.get("end")) and same(oc.get("end"), nc.get("start"))
+        start_moved = not same(oc.get("start"), nc.get("start"))
+        end_moved = not same(oc.get("end"), nc.get("end"))
         port_changed = (
             oc.get("from_station") != nc.get("from_station")
             or oc.get("to_station") != nc.get("to_station")
@@ -118,7 +124,12 @@ def diff_layouts(
     new_zn = {z["id"]: z for z in new_layout.get("zones", [])}
     zones_changed = []
     for k in sorted(old_zn.keys() & new_zn.keys()):
-        if old_zn[k].get("capacity") != new_zn[k].get("capacity") or old_zn[k].get("polygon") != new_zn[k].get("polygon"):
+        a, b = old_zn[k], new_zn[k]
+        if (a.get("capacity") != b.get("capacity") or a.get("kind") != b.get("kind")
+                or any(abs(a.get(key, 0) * old_unit - b.get(key, 0) * new_unit) > 0.0001
+                       for key in ("x_min", "x_max", "y_min", "y_max"))
+                or len(a.get("polygon", [])) != len(b.get("polygon", []))
+                or any(not same(x, y) for x, y in zip(a.get("polygon", []), b.get("polygon", [])))):
             zones_changed.append(
                 {
                     "id": k,
@@ -128,9 +139,19 @@ def diff_layouts(
                 }
             )
 
+    for key in sorted(old_zn.keys() ^ new_zn.keys()):
+        zones_changed.append(dict(id=key, change_type="added" if key in new_zn else "removed"))
+
+    def nodes(layout, scale):
+        return {n["id"]: (round(n["x"] * scale, 6), round(n["y"] * scale, 6),
+                          bool(n.get("home")), bool(n.get("leaf")))
+                for n in layout.get("road_network", {}).get("nodes", [])}
+    a_nodes, b_nodes = nodes(old_layout, old_unit), nodes(new_layout, new_unit)
+    changed_nodes = sorted(n for n in a_nodes.keys() | b_nodes.keys() if a_nodes.get(n) != b_nodes.get(n))
+
     # Road network diff
-    old_edges = {(e["from"], e["to"]) for e in old_layout.get("road_network", {}).get("edges", [])}
-    new_edges = {(e["from"], e["to"]) for e in new_layout.get("road_network", {}).get("edges", [])}
+    old_edges = {(e["from"], e["to"], bool(e.get("bidirectional"))) for e in old_layout.get("road_network", {}).get("edges", [])}
+    new_edges = {(e["from"], e["to"], bool(e.get("bidirectional"))) for e in new_layout.get("road_network", {}).get("edges", [])}
 
     return {
         "old_drawing": old_layout.get("drawing", "v1"),
@@ -144,6 +165,7 @@ def diff_layouts(
             "conveyors_changed": len(conveyors_changed),
             "conveyors_reversed": len(conveyors_reversed),
             "zones_changed": len(zones_changed),
+            "road_nodes_changed": len(changed_nodes),
             "road_edges_added": len(new_edges - old_edges),
             "road_edges_removed": len(old_edges - new_edges),
         },
@@ -159,5 +181,8 @@ def diff_layouts(
             "reversed": conveyors_reversed,
         },
         "zones_changed": zones_changed,
+        "road_nodes_changed": changed_nodes,
+        "road_edges_added": sorted(new_edges - old_edges),
+        "road_edges_removed": sorted(old_edges - new_edges),
         "invalidated_bindings": invalidated_bindings,
     }

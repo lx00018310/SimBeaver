@@ -35,7 +35,7 @@ def normalize_cad_text(raw: str | None) -> str:
     # 3. Protect escaped braces/backslashes before stripping MTEXT control codes
     text = text.replace("\\\\", "\x00BS\x00").replace("\\{", "\x00LB\x00").replace("\\}", "\x00RB\x00")
     # 4. Paragraph breaks and non-breaking spaces
-    text = text.replace("\\P", "\n").replace("\\p", "\n").replace("\\~", " ")
+    text = text.replace("\\P", "\n").replace("\\~", " ")
     # 5. Stacked fractions \S1^2; -> 1/2
     text = _MTEXT_STACK_RE.sub(lambda m: f"{m.group(1)}/{m.group(2)}", text)
     # 6. Strip parameterized MTEXT codes (\fSimSun; \H2.5x; \C1; etc.) and toggles (\L \O)
@@ -140,7 +140,11 @@ def _dxf_block_local_size(doc, insert_entity, bbox_mod):
     return [round(w, 3), round(h, 3)]
 
 
-def _dxf(path, underlay=False):
+def _flatten_tolerance(code, override):
+    return 0.1 / (override or {1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 7: 1e6}.get(code, 1))
+
+
+def _dxf(path, underlay=False, unit_mm=None):
     import ezdxf
     from ezdxf import bbox
 
@@ -169,7 +173,7 @@ def _dxf(path, underlay=False):
         if k == "LINE":
             pts = [d.start, d.end]
         elif k in ("LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "SPLINE", "ELLIPSE"):
-            pts = list(ezdxf.path.make_path(e).flattening(0.1))
+            pts = list(ezdxf.path.make_path(e).flattening(_flatten_tolerance(doc.units, unit_mm)))
         elif k == "INSERT":
             attrib_texts = [normalize_cad_text(a.dxf.text) for a in e.attribs]
             attrib_texts = [t for t in attrib_texts if t]
@@ -234,16 +238,16 @@ def _dxf(path, underlay=False):
     return {"unit": doc.units, "entities": entities}
 
 
-def read_cad(path, *, underlay=False):
+def read_cad(path, *, underlay=False, unit_mm=None):
     if path.suffix.lower() == ".dxf":
-        return _dxf(path, underlay)
+        return _dxf(path, underlay, unit_mm)
     root = Path(os.getenv("CAD2SIM_NODE_ROOT", Path(__file__).resolve().parents[3]))
     if not (root / "node_modules/@mlightcad/libredwg-web").is_dir():
         raise ValueError("DWG 需要 Node.js 20+，请在 CAD2Sim 目录运行 npm.cmd ci")
     with tempfile.TemporaryDirectory() as temp:
         target = Path(temp) / "evidence.json"
         proc = subprocess.run(
-            ["node", Path(__file__).with_name("dwg.mjs"), path.resolve(), root, target, "underlay" if underlay else "entities"],
+            ["node", Path(__file__).with_name("dwg.mjs"), path.resolve(), root, target, "underlay" if underlay else "entities", str(unit_mm or 0)],
             capture_output=True,
             timeout=120,
             check=False,
@@ -263,7 +267,7 @@ def read_cad(path, *, underlay=False):
                     knots=spline["knots"] or None,
                     weights=spline["weights"] or None,
                 )
-                entity["points"] = [[p.x, p.y] for p in curve.flattening(0.1)]
+                entity["points"] = [[p.x, p.y] for p in curve.flattening(_flatten_tolerance(data.get("unit"), unit_mm))]
         if diagnostic:
             data["diagnostic"] = diagnostic
         return data
@@ -367,6 +371,8 @@ def build_road_network(segments, snap_mm=5.0):
             for m in members:
                 orig = unique_pts[m]
                 dist = math.dist(orig, rep)
+                if dist > snap_mm + 1e-6:
+                    raise ValueError("链式吸附造成节点超出指定容差，请核对路网端点")
                 if dist > 1e-9:
                     snaps.append(
                         {
@@ -688,6 +694,8 @@ def compile_cad(path, data, design):
                 points = list(reversed(points))
                 e["reversed"] = True
             for i, (a, b) in enumerate(zip(points, points[1:])):
+                if a == b:
+                    continue
                 if role in ("lane", "two_way"):
                     lanes.append((a, b, role == "two_way"))
                 else:
@@ -728,10 +736,19 @@ def compile_cad(path, data, design):
         for rack in sorted(racks):
             nearest = min(robots, key=lambda s: math.dist([s["x"], s["y"]], rack))
             nearest.setdefault("racks", []).append(rack)
-    labels = [e["text"].split("|")[0] for e in entities if e.get("text", "").endswith(("|main", "|branch"))]
-    if len(labels) == len(conveyors):
-        for c, label in zip(conveyors, labels):
-            c["id"] = label
+    names = {}
+    for e in entities:
+        if not e.get("text", "").endswith(("|main", "|branch")) or not e.get("points"):
+            continue
+        label, kind = e["text"].split("|")[0], e["text"].split("|")[-1]
+        hits = [c for c in conveyors if c["kind"] == kind and
+                _point_to_segment_projection(e["points"][0], c["start"], c["end"])[0] <= 0.1]
+        if len(hits) == 1 and label:
+            names.setdefault(hits[0]["id"], []).append(label)
+    renamed = [names[c["id"]][0] if len(names.get(c["id"], [])) == 1 else c["id"] for c in conveyors]
+    if len(set(renamed)) == len(renamed):
+        for c, name in zip(conveyors, renamed):
+            c["id"] = name
     if len(entities) == len(marks) and marks:
         raise ValueError("原图无可用几何，不能仅凭标注运行")
     if set(mapping) - matches:
@@ -797,4 +814,4 @@ class CadDxfPlugin(InputPlugin):
         design = context.get("design", {})
         if "unit_m" in context:
             design = dict(design, unit_mm=context["unit_m"] * 1000)
-        return compile_cad(source_path, read_cad(source_path), design)
+        return compile_cad(source_path, read_cad(source_path, unit_mm=design.get("unit_mm")), design)

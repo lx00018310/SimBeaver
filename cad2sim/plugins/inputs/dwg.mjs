@@ -36,7 +36,8 @@ export function polylinePoints(e, sagittaTol = 0.1) {
         n = Math.max(n, Math.ceil(Math.abs(angle) / stepAngle))
       }
     }
-    n = Math.min(256, Math.max(4, n))
+    n = Math.max(4, n)
+    if (n > 100000) throw new Error("曲线细分超过上限，请检查单位和半径")
     for (let j = 1; j < n; j++) {
       const c = Math.cos((angle * j) / n)
       const s = Math.sin((angle * j) / n)
@@ -78,16 +79,32 @@ export function extractLeader(e) {
   return null
 }
 
-export function points(e) {
+function unitTolerance(db, override) {
+  return 0.1 / (override || ({1:25.4,2:304.8,4:1,5:10,6:1000,7:1e6})[db.header?.INSUNITS] || 1)
+}
+
+export function points(e, tolerance=0.1) {
+  const sign = e.extrusionDirection?.z < 0 ? -1 : 1
   switch (e.type) {
     case 'LINE': return [xy(e.startPoint), xy(e.endPoint)]
-    case 'POLYLINE': case 'LWPOLYLINE': return polylinePoints(e)
-    case 'ARC': case 'CIRCLE': return Array.from({ length: 33 }, (_, i) => {
-      const a = e.type === 'ARC' ? e.startAngle : 0
-      const b = e.type === 'ARC' ? e.endAngle : 2 * Math.PI
-      const t = a + (b - a + (b < a ? 2 * Math.PI : 0)) * i / 32
-      return [e.center.x + e.radius * Math.cos(t), e.center.y + e.radius * Math.sin(t)]
-    })
+    case 'POLYLINE': case 'LWPOLYLINE':
+      return polylinePoints(e, tolerance).map(([x,y]) => [sign*x,y])
+    case 'ARC': case 'CIRCLE': case 'ELLIPSE': {
+      const ellipse = e.type === 'ELLIPSE'
+      const axis = ellipse ? e.majorAxisEndPoint : {x:e.radius, y:0}
+      const radius = Math.hypot(axis.x, axis.y)
+      const a = e.type === 'CIRCLE' ? 0 : e.startAngle
+      const b = e.type === 'CIRCLE' ? 2*Math.PI : e.endAngle
+      const span = b-a + (b<=a ? 2*Math.PI : 0)
+      const step = radius > tolerance ? 2*Math.acos(1-tolerance/radius) : Math.PI
+      const n = Math.max(32, Math.ceil(span/step))
+      if (n > 100000) throw new Error("曲线细分超过上限，请检查单位和半径")
+      return Array.from({length:n+1}, (_,i) => {
+        const t = a + span*i/n, c = Math.cos(t), s = Math.sin(t)
+        const ratio = ellipse ? e.axisRatio*sign : 1
+        return [(ellipse ? 1 : sign)*(e.center.x+axis.x*c-axis.y*ratio*s), e.center.y+axis.y*c+axis.x*ratio*s]
+      })
+    }
     case 'ATTRIB': return e.text?.startPoint ? [xy(e.text.startPoint)] : (e.insertionPoint ? [xy(e.insertionPoint)] : [])
     case 'DIMENSION': return e.textPoint ? [xy(e.textPoint)] : []
     case 'POINT': return e.position ? [xy(e.position)] : []
@@ -113,7 +130,7 @@ function makeBlockProject(e, b, parentTransform = pt => pt) {
   return ([lx, ly]) => {
     const dx = (lx - base.x) * sx
     const dy = (ly - base.y) * sy
-    return parentTransform([p.x + dx * c - dy * s, p.y + dx * s + dy * c])
+    return parentTransform([(e.extrusionDirection?.z < 0 ? -1 : 1)*(p.x + dx * c - dy * s), p.y + dx * s + dy * c])
   }
 }
 
@@ -155,7 +172,7 @@ export function blockBox(e, blocks, cache = new Map(), depth = 0) {
   return local.corners.map(([rx, ry]) => {
     const dx = rx * sx
     const dy = ry * sy
-    return [p.x + dx * c - dy * s, p.y + dx * s + dy * c]
+    return [(e.extrusionDirection?.z < 0 ? -1 : 1)*(p.x + dx * c - dy * s), p.y + dx * s + dy * c]
   })
 }
 
@@ -195,7 +212,8 @@ export function extractBlockTexts(e, blocks, parentTransform = pt => pt, depth =
   return { attributes, nested_texts }
 }
 
-export function convertDatabase(db) {
+export function convertDatabase(db, override) {
+  const tolerance = unitTolerance(db, override)
   const blocks = new Map((db.tables?.BLOCK_RECORD?.entries || []).map(b => [b.name, b]))
   const cache = new Map()
   const entities = []
@@ -233,7 +251,7 @@ export function convertDatabase(db) {
       spline: e.type === 'SPLINE' && e.controlPoints?.length
         ? { control: e.controlPoints.map(xy), degree: e.degree, knots: e.knots, weights: e.weights }
         : undefined,
-      points: isInsert ? blockBox(e, blocks, cache) : (isLeader ? (leaderInfo?.points || []) : points(e)),
+      points: isInsert ? blockBox(e, blocks, cache) : (isLeader ? (leaderInfo?.points || []) : points(e, tolerance)),
       closed: e.type.endsWith('POLYLINE') && !!(e.flag & (e.type === 'LWPOLYLINE' ? 513 : 1)),
       insert: isInsert && e.insertionPoint ? xy(e.insertionPoint) : undefined,
     }
@@ -254,8 +272,8 @@ if (isMain) {
   const blocks = new Map(db.tables.BLOCK_RECORD.entries.map(b => [b.name, b]))
   if (process.argv[5] === 'underlay') {
     const { expandDrawing } = await import('./underlay.mjs')
-    fs.writeFileSync(process.argv[4], JSON.stringify(expandDrawing(db, blocks, points)))
+    fs.writeFileSync(process.argv[4], JSON.stringify(expandDrawing(db, blocks, e => points(e, unitTolerance(db, Number(process.argv[6]))))))
   } else {
-    fs.writeFileSync(process.argv[4], JSON.stringify(convertDatabase(db)))
+    fs.writeFileSync(process.argv[4], JSON.stringify(convertDatabase(db, Number(process.argv[6]))))
   }
 }

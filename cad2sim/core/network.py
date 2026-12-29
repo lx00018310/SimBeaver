@@ -210,16 +210,20 @@ def plan_network(layout, cad, *, decisions=None, bindings=None, independent_line
     }
 
 
-def plan_routes(hub, args):
-    design, data = current_inputs(hub)
-    result = plan_network(data["layout"], data["cad"], **args)
-    demand = data["params"].get("demand", {})
+def check_sku_routes(result, demand):
     needed = {o["sku"] for o in demand.get("orders", []) if o.get("flow", "pick") == "pick"}
     if result["ready"] and needed and all(path["skus"] for path in result["paths"]):
         missing = needed - {s for path in result["paths"] for s in path["skus"]}
         if missing:
             result.update(ready=False, paths=[])
             result["issues"].append({"code": "missing_sku_routes", "skus": sorted(missing)})
+
+
+def plan_routes(hub, args):
+    design, data = current_inputs(hub)
+    result = plan_network(data["layout"], data["cad"], **args)
+    demand = data["params"].get("demand", {})
+    check_sku_routes(result, demand)
     if result["ready"]:
         if design["mode"] not in ("", "conveyor"):
             raise ValueError("中心线路由仅用于连续输送，不能覆盖其他工艺")

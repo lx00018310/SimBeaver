@@ -180,6 +180,8 @@ def compile_process(hub, args):
     pending_reqs: list[dict[str, Any]] = []
     with hub.ws.write_lock():
         draft = hub.ws.read_ir("draft") or {}
+        if draft.get("source") != model.source_key(hub.ws):
+            draft = {}
         base = draft.get("revision") or model.saved_design(hub.ws).get("revision")
         if "base_revision" in args and args["base_revision"] != base:
             raise ValueError("草稿已变更，请重新读取 get_context")
@@ -196,7 +198,7 @@ def compile_process(hub, args):
             rows = changes.list_requirements(hub.ws)
             keep = [r for r in rows if not (
                 r.get("scope", "").startswith("template:") and r["req_id"].startswith("tplq-")
-                and r["status"] == "pending_confirmation"
+                and r["status"] in ("pending_confirmation", "excluded") and r.get("template_generated", True)
             )]
             kept_ids = {r["req_id"] for r in keep}
             previous = {r["req_id"]: r for r in rows}
@@ -409,7 +411,8 @@ def _compile(hub, args, design, data, pending_reqs: list[dict[str, Any]] | None 
                 req_entry = {
                     "req_id": f"tplq-{qid}",
                     "original_text": q["prompt_zh"],
-                    "status": "pending_confirmation",
+                    "status": "pending_confirmation" if q.get("blocking") else "excluded",
+                    "template_generated": True,
                     "scope": f"template:{composed['template_id']}",
                     "target_field": tpath,
                     "expected": q.get("default_value"),
@@ -436,13 +439,19 @@ def _compile(hub, args, design, data, pending_reqs: list[dict[str, Any]] | None 
                 if capacity != params["wip"]["slots"]:
                     issues.append(f"中转位数量与已标注布局的 {capacity} 个托位不符")
         if "shift_cutoff" in composed["mixins"]:
-            for key, supported in (("cutoff_mode", "drain_all_orders"), ("count_in_transit_at_cutoff", False)):
+            cutoff = "drain_all_orders" if rules.get("scheduler") == "dual_line" else "hard_cutoff"
+            for key, supported in (("cutoff_mode", cutoff), ("count_in_transit_at_cutoff", False)):
                 if rules.get(key) == supported:
                     rules.pop(key)
                 else:
-                    issues.append(f"当前引擎不支持 {key}={rules.get(key)}")
+                    issues.append(f"当前引擎不支持 {key}={rules.pop(key, None)}")
             if params.get("warmup_s", 0) != 0:
                 issues.append("当前引擎不支持扣除预热时间")
+        if composed["mode"] != "conveyor" and not rules.get("operations"):
+            rules.pop("operations", None)
+        for mixin in composed["mixins"]:
+            if mixin in {"amr_charging", "tail_pallet_policy", "rework_loop"}:
+                issues.append(f"{mixin} 仅记录模板参数，当前原生仿真不执行该规则")
         if composed["mode"] == "exchange":
             issues.append("换盘场景需使用 simulate_exchange 核实线路、车辆与充电参数")
         if issues:
@@ -471,6 +480,8 @@ def _compile(hub, args, design, data, pending_reqs: list[dict[str, Any]] | None 
             routes = plan_network(
                 data["layout"], data["cad"], bindings=bindings, decisions=decisions, independent_lines=independent
             )
+            from cad2sim.core.network import check_sku_routes
+            check_sku_routes(routes, model.deep_merge(data["params"], params).get("demand", {}))
             evidence = {
                 "kind": "network",
                 "clause": "输送路径",
@@ -525,6 +536,9 @@ def _compile(hub, args, design, data, pending_reqs: list[dict[str, Any]] | None 
                 "defaultable_questions": defaultable_questions,
                 "layout_diagnostics": layout_diagnostics,
                 "audit_bindings": audit_bindings,
+                "execution_limits": issues,
+                "recorded_only": [a["key"] for a in staged_params.get("assumptions", [])
+                                  if a["key"].startswith("template.")],
             }
         )
     return out

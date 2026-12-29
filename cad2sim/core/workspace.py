@@ -134,6 +134,24 @@ class ProjectWorkspace:
             except OSError:
                 pass
 
+    @contextlib.contextmanager
+    def revision_write(self):
+        with self.write_lock():
+            files = (self.manifest_path, self.root / "design.json", self.history_dir / "revisions_index.json")
+            cached = [*self.ir_dir.glob("*.json"), *self.revisions_dir.glob("*.json")]
+            saved = {p: p.read_bytes() for p in [*files, *cached] if p.is_file()}
+            try:
+                yield
+            except BaseException:
+                for p in [*files, *self.ir_dir.glob("*.json"), *self.revisions_dir.glob("*.json")]:
+                    if p not in saved:
+                        p.unlink(missing_ok=True)
+                    elif not p.exists() or p.read_bytes() != saved[p]:
+                        with tempfile.NamedTemporaryFile(dir=p.parent, delete=False) as tmp:
+                            tmp.write(saved[p])
+                        os.replace(tmp.name, p)
+                raise
+
     def load_manifest(self) -> dict[str, Any]:
         if not self.manifest_path.exists():
             return {
@@ -181,7 +199,7 @@ class ProjectWorkspace:
 
     def invalidate(self) -> None:
         """Clear rebuildable IR cache only. Never deletes confirmed revision history or runs."""
-        for kind in ("layout", "process", "params", "trace", "build", "draft", "cad", "result"):
+        for kind in ("layout", "process", "params", "trace", "build", "draft", "draft_cad", "cad", "result"):
             (self.ir_dir / f"{kind}.json").unlink(missing_ok=True)
 
     def read_ir(self, kind: str) -> dict[str, Any] | None:

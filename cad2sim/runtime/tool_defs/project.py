@@ -125,7 +125,7 @@ def register(catalog) -> None:
         scope="project", side_effect="write_draft", output_schema={"type": "object"},
         input_schema={"type": "object", "required": ["filename", "content_b64"],
             "additionalProperties": False, "properties": {
-                "role": {"enum": ["primary", "reference"]},
+                "role": {"enum": ["primary", "reference", "diff_base"]},
                 **{k: {"type": "string"} for k in ("project_id", "filename", "content_b64")}}}),
         catalog._import_source)
     catalog.register(

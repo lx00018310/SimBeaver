@@ -120,6 +120,12 @@ def restore(root, target, sha):
         git(dest, "lfs", "fsck")
         if not (dest / "cad2sim.yml").is_file() or git(dest, "status", "--porcelain"):
             raise ValueError("工程恢复不完整")
+        from cad2sim.pipeline import Cad2SimHub
+        from cad2sim.core import model
+
+        restored = Cad2SimHub(dest)
+        if model.reviewed(restored.ws):
+            restored.ingest_all()
         dest.rename(target)
     return {"project_id": target.name, "head": sha}
 

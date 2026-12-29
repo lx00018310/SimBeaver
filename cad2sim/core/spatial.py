@@ -63,10 +63,14 @@ def query_region(
         for s in layout.get("stations", [])
         if in_box([s["x"], s["y"]]) and (not layer_set or s.get("layer") in layer_set)
     ]
+    from cad2sim.quality.checks import _segment_hit
+    zones = [z for z in layout.get("zones", [])
+             if z["x_min"] <= xmax and z["x_max"] >= xmin and z["y_min"] <= ymax and z["y_max"] >= ymin
+             and (not layer_set or z.get("layer") in layer_set)]
     conveyors = [
         c
         for c in layout.get("conveyors", [])
-        if (in_box(c["start"]) or in_box(c["end"])) and (not layer_set or c.get("layer") in layer_set)
+        if _segment_hit(c["start"], c["end"], (xmin, ymin, xmax, ymax), 0) is not None and (not layer_set or c.get("layer") in layer_set)
     ]
     road_nodes = [
         n
@@ -79,10 +83,12 @@ def query_region(
         "stations": stations,
         "conveyors": conveyors,
         "road_nodes": road_nodes,
+        "zones": zones,
         "counts": {
             "stations": len(stations),
             "conveyors": len(conveyors),
             "road_nodes": len(road_nodes),
+            "zones": len(zones),
         },
     }
 
@@ -103,18 +109,21 @@ def detect_equipment_candidates(
         eid = str(ent.get("id") or f"ent-{idx + 1}")
         if eid in excluded:
             continue
-        bname = str(ent.get("block") or ent.get("kind") or "unknown")
-        w = round(float(ent.get("width", 0.0)), 1)
-        h = round(float(ent.get("height", 0.0)), 1)
+        bname = str(ent.get("block") or ent.get("name") or ent.get("kind") or "unknown")
+        points = ent.get("points") or [[ent.get("x", 0), ent.get("y", 0)]]
+        xs, ys = zip(*points)
+        dims = ent.get("local_size") or [ent.get("width", max(xs)-min(xs)), ent.get("height", max(ys)-min(ys))]
+        w, h = (round(float(v), 1) for v in dims)
         sig = f"{bname}|{w}x{h}"
         by_sig[sig].append(
             {
                 "id": eid,
                 "block": bname,
-                "x": ent.get("x", 0.0),
-                "y": ent.get("y", 0.0),
+                "x": ent.get("x", (max(xs)+min(xs))/2),
+                "y": ent.get("y", (max(ys)+min(ys))/2),
                 "rotation": ent.get("rotation"),
-                "nearby_text": ent.get("text", ""),
+                "nearby_text": " ".join(dict.fromkeys(filter(None, [ent.get("text"), *ent.get("attributes", []),
+                                       *(n.get("text") for n in ent.get("nested_texts", []))]))),
                 "layer": ent.get("layer", ""),
             }
         )
@@ -168,7 +177,7 @@ def _seg_intersect(a1: list[float], a2: list[float], b1: list[float], b2: list[f
     return None
 
 
-def analyze_connections(layout: dict[str, Any], *, tol: float = 1.0) -> dict[str, Any]:
+def analyze_connections(layout: dict[str, Any], *, tol: float = 0.0) -> dict[str, Any]:
     """Analyze directed conveyor connectivity: breakpoints, crossings, branches, and reversed pairs."""
     conveyors = layout.get("conveyors", [])
     crossings: list[dict[str, Any]] = []
@@ -244,7 +253,8 @@ def inspect_drawing(cad, *, layers=None, bbox=None, excluded_ids=None, repeat_co
         if e.get("name") and e.get("type") == "INSERT":
             blocks.append(dict(id=e.get("id") or f"ent-{i+1}", block=e["name"],
                                width=r-l, height=t-b, x=(l+r)/2, y=(b+t)/2, layer=e.get("layer"),
-                               rotation=e.get("rotation"), text=e.get("text", "")))
+                               rotation=e.get("rotation"), text=e.get("text", ""), local_size=e.get("local_size"),
+                               attributes=e.get("attributes", []), nested_texts=e.get("nested_texts", [])))
     if not shapes:
         raise ValueError("指定图层或区域没有图元")
     result = detect_equipment_candidates(blocks, excluded_ids=excluded_ids)

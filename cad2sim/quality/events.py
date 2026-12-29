@@ -146,6 +146,11 @@ def extract_events_from_native_trace(
             box_id = f"box-{idx + 1}"
             pal_id = routes[ri].get("pal", "palletizer") if 0 <= ri < len(routes) else "palletizer"
 
+            if mode == "agv":
+                emit(entry_t, box_id, "box", "origin", "enter_system", order_id=order_id, sku=sku)
+                if done_t is not None:
+                    emit(float(done_t), box_id, "box", "destination", "handover", order_id=order_id, sku=sku)
+                continue
             emit(entry_t, box_id, "box", "depalletizer", "enter_system", order_id=order_id, sku=sku)
             emit(pick_t, box_id, "box", pal_id, "station_start", order_id=order_id, sku=sku)
             emit(pack_t, box_id, "box", pal_id, "station_end", order_id=order_id, sku=sku, parent_id=parent_by_box.get(idx))
@@ -184,6 +189,15 @@ def extract_events_from_native_trace(
 
     for vehicle in trace.get("vehicles", []):
         for trip in vehicle.get("trips", []):
+            for end, dock, wait, index in (("pickup", "dock", "pick_wait", 0), ("end", "drop_dock", "drop_wait", -1)):
+                delay = trip.get(wait, 0)
+                if delay > 0:
+                    arrival = trip[end] - trip[dock]
+                    emit(arrival, vehicle["id"], "agv", trip["loaded"][index], "port_wait",
+                         order_id=trip.get("order_id") or "", details={"duration_s": delay, "until_s": arrival + delay})
+            if trip.get("request", trip["start"]) < trip["start"]:
+                emit(trip["request"], vehicle["id"], "agv", trip["mission"], "vehicle_wait",
+                     details={"until_s": trip["start"], "duration_s": trip["start"] - trip["request"]})
             for key, action in (("start", "dispatch"), ("pickup", "pickup"), ("end", "dropoff")):
                 emit(trip[key], vehicle["id"], "agv", trip["mission"], action,
                      order_id=trip.get("order_id") or "", sku=trip.get("sku") or "",
@@ -279,8 +293,11 @@ def get_events(
     t_min: float | None = None,
     t_max: float | None = None,
     limit: int = 500,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
     """Filter normalized events read-only."""
+    if offset < 0 or limit < 1 or (t_min is not None and t_max is not None and t_min > t_max):
+        raise ValueError("分页或时间范围无效")
     out: list[dict[str, Any]] = []
     for ev in events:
         if object_id and ev.get("object_id") != object_id:
@@ -296,6 +313,9 @@ def get_events(
             continue
         if t_max is not None and t > t_max:
             continue
+        if offset:
+            offset -= 1
+            continue
         out.append(ev)
         if len(out) >= limit:
             break
@@ -306,8 +326,9 @@ def trace_load(events: list[dict[str, Any]], object_id: str) -> dict[str, Any]:
     """Return ordered lifecycle timeline and parent/child relations for one load."""
     matched = [ev for ev in events if ev.get("object_id") == object_id]
     matched.sort(key=lambda e: (e["time_s"], e["event_id"]))
-    parents = [ev["object_id"] for ev in events if object_id in (ev.get("children_ids") or [])]
-    children: list[str] = []
+    parents = list(dict.fromkeys([ev["object_id"] for ev in events if object_id in (ev.get("children_ids") or [])]
+                                 + [ev["parent_id"] for ev in matched if ev.get("parent_id")]))
+    children = list(dict.fromkeys(ev["object_id"] for ev in events if ev.get("parent_id") == object_id))
     for ev in matched:
         for ch in ev.get("children_ids") or []:
             if ch not in children:
@@ -326,6 +347,8 @@ def trace_load(events: list[dict[str, Any]], object_id: str) -> dict[str, Any]:
 
 
 _EVIDENCE_WAIT_ACTIONS = {
+    "port_wait": "port_occupied",
+    "vehicle_wait": "vehicle_unavailable",
     "blocked": "downstream_blocked",
     "starved": "upstream_starved",
     "fault": "equipment_fault",
@@ -347,9 +370,14 @@ def explain_wait(
         for ev in events
         if ev.get("object_id") == target_id or ev.get("resource_id") == target_id
     ]
+    if window_s < 0:
+        raise ValueError("时间窗口不能为负数")
     if t_s is not None:
-        related = [ev for ev in related if abs(float(ev.get("time_s", 0.0)) - t_s) <= window_s]
-    related.sort(key=lambda e: (e["time_s"], e["event_id"]))
+        def distance(ev):
+            return max(0, ev["time_s"] - t_s, t_s - (ev.get("details") or {}).get("until_s", ev["time_s"]))
+        related = sorted((ev for ev in related if distance(ev) <= window_s), key=distance)
+    else:
+        related.sort(key=lambda e: (e["time_s"], e["event_id"]))
 
     evidenced_causes: list[dict[str, Any]] = []
     for ev in related:

@@ -48,7 +48,8 @@ def register_workflows(catalog):
         if trace is None:
             raise ValueError("未找到该工程的运行")
         if trace.get("engine") == "engine-openflow3d":
-            raise ValueError("此审查需要原生封存模型，3D 轨迹请使用 run_checks 指定规则")
+            from cad2sim.runtime.tools import error_response
+            return error_response("unsupported", "此审查需要原生封存模型，3D 轨迹请使用 run_checks 指定规则", "unsupported_engine")
         report = audit_trace(trace)
         return ok_response(
             "运行独立审查 " + report["summary"]["overall_status"],
@@ -144,7 +145,7 @@ def register_workflows(catalog):
 
     def labels(hub, args):
         draft = hub.ws.read_ir("draft") or {}
-        cad = hub.ws.read_ir("cad") or {}
+        cad = model.inspection_cad(hub.ws)
         if not cad.get("unit_mm") or (
             draft.get("source") != model.source_key(hub.ws) and not hub.current()
         ):
@@ -158,17 +159,15 @@ def register_workflows(catalog):
             raise ValueError("查询词不能为空")
         matches = []
         for entity in cad["entities"]:
-            text = entity.get("text", "")
-            if not entity.get("points") or not any(term in compact(text) for term in terms):
+            if not entity.get("points"):
                 continue
-            matches.append(
-                {
-                    "id": entity["id"],
-                    "layer": entity["layer"],
-                    "label": text,
-                    "anchor_mm": entity["points"][0],
-                }
-            )
+            anchor = entity.get("insert") or entity["points"][0]
+            entries = [(n["text"], n.get("point", anchor)) for n in entity.get("nested_texts", [])]
+            nested = {text for text, _ in entries}
+            entries.extend((t, anchor) for t in [entity.get("text", ""), *entity.get("attributes", [])] if t not in nested)
+            for text, point in entries:
+                if any(term in compact(text) for term in terms):
+                    matches.append(dict(id=entity["id"], layer=entity["layer"], label=text, anchor_mm=point))
         return ok_response(
             "文字锚点只供核图，不能直接用作停靠坐标", {"drawing": cad["sha256"], "matches": matches}
         )

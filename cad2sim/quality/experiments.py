@@ -481,7 +481,8 @@ def diagnose_trace(trace: dict[str, Any], *, snapshot: dict[str, Any] | None = N
 
     # 6. Time-slice drilldown (hourly buckets, capped at 72 slices)
     slice_s = 3600.0 if system_clear_s > 600.0 else max(10.0, system_clear_s / 6.0 if system_clear_s > 0 else 60.0)
-    n_slices = min(72, max(1, int(math.ceil(system_clear_s / slice_s)))) if system_clear_s > 0 else 1
+    slice_s = max(slice_s, system_clear_s / 72)
+    n_slices = max(1, int(math.ceil(system_clear_s / slice_s)))
     time_slices: list[dict[str, Any]] = []
     direct_done_ts = [
         (float(j["end"]), int(j.get("boxes", 0)))
@@ -656,6 +657,14 @@ def diagnose_trace(trace: dict[str, Any], *, snapshot: dict[str, Any] | None = N
             missing_reason=None if "return_to_dispatch_pallets" in dispatch else "非双线余料缓存模式",
         ),
     }
+
+    if not shipping:
+        for key in ("last_truck_complete_s", "trucks_completed_in_shift", "in_shift_complete_truck_boxes",
+                    "in_shift_partial_truck_boxes"):
+            metrics[key].update(value=None, evidence_coverage="not_applicable", missing_reason="没有装车任务")
+    if len(done_times) < pick_target_boxes:
+        metrics["system_clear_s"].update(value=None, evidence_coverage="unverified", missing_reason="订单未全部交接")
+        capacity_analysis["realized_full_clear_pick_bph"] = None
 
     # 8. Build falsifiable diagnostic findings (observation -> evidence -> candidate cause -> controlled experiment)
     findings: list[dict[str, Any]] = []

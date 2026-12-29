@@ -23,7 +23,8 @@ class Cad2SimHub:
             self.registry.load_external_manifest(self.ws.root / "plugins.yml", allow_external=True)
 
     def propose(self, patch=None, use_ai=False):
-        return model.stage(self, patch or {}, use_ai)
+        with self.ws.write_lock():
+            return model.stage(self, patch or {}, use_ai)
 
     def confirm(self, revision):
         draft = self.ws.read_ir("draft")
@@ -58,19 +59,22 @@ class Cad2SimHub:
             drawing=draft["summary"]["cad"].get("sha256"),
             content_key=model.digest([draft["source"], draft["design"], revision]),
         )
-        with self.ws.write_lock():
+        with self.ws.revision_write():
             if (model.saved_design(self.ws) != confirmed or self.ws.read_ir("draft") != draft
                     or model.source_key(self.ws) != draft["source"]):
                 raise ValueError("确认版本已过期")
             if "profile_key" in draft["summary"] and draft["summary"]["profile_key"] != model.profile_key(self.ws):
                 raise ValueError("工况已更新，请重新编译并核对参数")
+            from cad2sim.core.changes import ensure_resolved
+            ensure_resolved(self.ws)
             self.ws.write_json(self.ws.root / "design.json", new_conf)
             self.ws.save_revision_snapshot(
                 revision,
-                dict(new_conf, summary="Confirmed design draft"),
+                dict(new_conf, summary="Confirmed design draft",
+                     strategy=self.ws.load_manifest().get("strategy", "fifo-default"),
+                     strategy_params=self.ws.load_manifest().get("strategy_params", {})),
             )
-            self.ws.invalidate()
-        return self.ingest_all()
+            return self.ingest_all()
 
     def signature(self):
         return model.digest(["shipping-1", model.source_key(self.ws), model.saved_design(self.ws)])
@@ -461,8 +465,10 @@ class Cad2SimHub:
         return None
 
     def compute_cad_diff(self, old_dxf, new_dxf, item_pitch_m=0.4):
+        draft = self.ws.read_ir("draft") or {}
+        design = draft["design"] if draft.get("source") == model.source_key(self.ws) else model.current_design(self.ws)
         a, b = [
-            self.registry.safe_call("cad-dxf", "ingest", Path(path))["layout"] for path in (old_dxf, new_dxf)
+            self.registry.safe_call("cad-dxf", "ingest", Path(path), {"design": design})["layout"] for path in (old_dxf, new_dxf)
         ]
         return diff_layouts(a, b, item_pitch_m=item_pitch_m)
 

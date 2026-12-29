@@ -224,6 +224,24 @@ def audit_trace(trace):
         check_time_and_resource(events),
         check_replay_consistency(trace.get("frames"), events, target_boxes=expected),
     ]
+    if mode != "conveyor":
+        conflicts = []
+        for v in trace.get("vehicles", []):
+            free = 0.0
+            for trip in v["trips"]:
+                if not (free - 1e-6 <= trip["start"] <= trip["pickup"] <= trip["end"]):
+                    conflicts.append(dict(object_id=v["id"], time_s=trip["start"], reason="vehicle_overlap_or_time"))
+                free = trip["end"]
+        busy_until = {}
+        for row in sorted(trace["movements"], key=lambda m: m[1]):
+            if not (0 <= row[0] <= row[1] + 1e-6 and row[1] <= row[2] and (row[7] is None or row[2] <= row[7]+1e-6)):
+                conflicts.append(dict(time_s=row[0], reason="invalid_box_time"))
+            if row[3] >= 0:
+                pal = trace["topology"]["routes"][row[3]]["pal"]
+                if row[1] + 1e-6 < busy_until.get(pal, 0):
+                    conflicts.append(dict(resource_id=pal, time_s=row[1], reason="palletizer_overlap"))
+                busy_until[pal] = row[2]
+        checks.append(_result("Q05.station_capacity", "车辆和码垛机占用时序", len(trace["movements"]), conflicts))
     if snapshot["process"].get("rules", {}).get("loading_fleet"):
         from cad2sim.quality.shipping import shipping_errors
         checks.append(_result("Q06.shipping", "车队分工、整板清单、中转链、逐车独占装车线与交接量",

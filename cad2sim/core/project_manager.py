@@ -151,6 +151,11 @@ class ProjectManager:
             import os
             from tempfile import NamedTemporaryFile
             manifest = hub.ws.load_manifest()
+            if role == "diff_base" and any(
+                entry["path"] == f"sources/{safe_name}" and entry.get("role") != role
+                for entry in manifest.get("sources", [])
+            ):
+                raise ValueError("对比资料不得覆盖现有主资料，请使用不同文件名")
             # Preserve prior original snapshot when uploading duplicate filename
             if target.exists() and target.read_bytes() != content:
                 import hashlib
@@ -183,6 +188,9 @@ class ProjectManager:
                         s["role"] = "diff_base"
                 hub.ws.save_manifest(manifest)
 
+            if role == "diff_base":
+                entry = hub.ws.register_source(f"sources/{safe_name}", plug, role=role)
+                return {"ok": True, "file": safe_name, "size": len(content), "entry": entry}
             hub.ws.invalidate()
             manifest = hub.ws.load_manifest()
             manifest.pop("reviewed_source", None)

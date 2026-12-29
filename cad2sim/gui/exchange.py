@@ -66,7 +66,7 @@ def routes(layout, scenario):
 def geometry(hub, layout, scenario):
     ws = hub.ws
     g = routes(layout, scenario)
-    cad = ws.read_ir("cad") or {}
+    cad = model.inspection_cad(ws)
     draft = ws.read_ir("draft") or {}
     if (
         not cad.get("unit_mm")
@@ -91,7 +91,7 @@ def drawing_paths(ws, layout, factor, *, exchange=True):
     )
     if not path:
         raise ValueError("缺少对应的 CAD 原件")
-    data = read_cad(path, underlay=True)
+    data = read_cad(path, underlay=True, unit_mm=factor)
     if source_hash(path) != layout["drawing"]:
         raise ValueError("读取期间图纸发生变化")
     layers = sorted(layout.get("elevations", []), key=lambda group: group["height_mm"])

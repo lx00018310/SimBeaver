@@ -37,6 +37,8 @@ def source_key(ws, *, legacy=False):
 
     manifest = ws.load_manifest()
     manifest.pop("reviewed_source", None)
+    if not legacy and "sources" in manifest:
+        manifest["sources"] = [e for e in manifest["sources"] if e.get("role") != "diff_base"]
     if not legacy:
         manifest.pop("name", None)
     return digest([manifest, [(e["path"], source_hash(p)) for e, p in sources(ws)]])
@@ -90,10 +92,18 @@ def collect(hub, design):
         patch = hub.registry.safe_call(pid, "ingest", path, {"workspace": str(ws.root), "design": design})
         if "cad" in patch:
             cad = patch["cad"]
+        if patch.get("document", {}).get("format") == "pptx":
+            doc = patch["document"]
+            for slide in doc["slides"]:
+                text = [*slide["texts"], *(" | ".join(row) for table in slide["tables"] for row in table)]
+                notes.append(f"{path.name} 第{slide['slide_number']}页 " + "\n".join(text))
+            warnings.extend(f"{path.name} {q['message']}" for q in doc["open_questions"])
         if "notes" in patch:
             notes.append(patch["notes"])
         if patch.get("layout") and bundle["layout"]:
             raise ValueError("存在多个主布局，请只保留一份主图或模型。标注需绑定图纸摘要")
+        if patch.get("params", {}).get("demand", {}).get("orders") and bundle["params"].get("demand", {}).get("orders"):
+            raise ValueError("多份资料同时提供订单，请明确主订单表并将其他表设为参考")
         for key in bundle:
             if patch.get(key):
                 bundle[key] = deep_merge(bundle[key], patch[key])
@@ -314,7 +324,12 @@ def stage(hub, patch, use_ai=False, *, intent=None):
         raise ValueError("更换单位前请移除现有毫米标注")
     if use_ai:
         raise ValueError("CAD2Sim 已移除内置模型客户端，请由外部 AI Agent 直接调用工具")
-    design = Design(**dict(base, **patch)).checked()
+    merged = dict(base, **patch)
+    if intent is None:
+        for section in ("rules", "params"):
+            if patch.get(section):
+                merged[section] = deep_merge(base.get(section, {}), patch[section])
+    design = Design(**merged).checked()
     data = collect(hub, design)
     profile = ws.load_manifest().get("active_profile", "baseline")
     if profile in ws.list_profiles():
@@ -378,6 +393,14 @@ def stage(hub, patch, use_ai=False, *, intent=None):
         ready=not problems and not answers,
         topology=check["artifacts"].get("topology"),
     )
+    ws.write_ir("draft_cad", {"revision": token, "cad": data["cad"]})
     ws.write_ir("draft", draft)
-    ws.write_ir("cad", data["cad"])
     return draft
+
+
+def inspection_cad(ws):
+    draft = ws.read_ir("draft") or {}
+    preview = ws.read_ir("draft_cad") or {}
+    if draft and draft.get("source") == source_key(ws) and preview.get("revision") == draft["revision"]:
+        return preview["cad"]
+    return ws.read_ir("cad") or {}

@@ -434,16 +434,21 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
                 matches = [x for x in items_list if x.get("id") == obj_id]
                 if len(matches) != 1:
                     return _conflict_resp(cur_rev, req_id, "target_not_found", "目标不存在或不唯一", target)
+                if kind == "conveyor" and new_design.get("route_source") and field in {"start", "end", "points", "from", "to"}:
+                    return _conflict_resp(cur_rev, req_id, "bound_route", "请通过路径规划更新已绑定的端点", target)
                 cur_item = matches[0]
                 if op == "move" and kind == "station":
                     scale = layout["unit_m"] * 1000
-                    before = [cur_item["x"] * scale, cur_item["y"] * scale]
+                    pos = item.get("position_mm", [])
+                    if len(pos) not in (2, 3):
+                        return _conflict_resp(cur_rev, req_id, "invalid_position", "请提供二维或三维毫米坐标", target)
+                    axes = "xyz"[:len(pos)]
+                    before = [cur_item.get(axis, 0) * scale for axis in axes]
                     if item.get("old", before) != before:
                         return _conflict_resp(cur_rev, req_id, "old_value_mismatch", "位置已变化", target)
-                    pos = item["position_mm"]
-                    cur_item["x"], cur_item["y"] = (v / scale for v in pos)
+                    cur_item.update({axis: v / scale for axis, v in zip(axes, pos)})
                     diff_items.append({"op": "move", "target": target, "before": before, "after": pos})
-                elif op == "set" and field in cur_item and field not in {"id", "x", "y", "length_m"}:
+                elif op == "set" and field in cur_item and field not in {"id", "x", "y", "z", "length_m"}:
                     before = cur_item.get(field)
                     if "old" in item and before != item["old"]:
                         return _conflict_resp(cur_rev, req_id, "old_value_mismatch", f"{change_key} 旧值不符", change_key)
@@ -599,11 +604,12 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
             draft_id,
         )
 
-    with ws.write_lock():
+    with ws.revision_write():
         if (_current_revision(ws) != cur_rev or cur_source != model.source_key(ws)
                 or ws.read_json(draft_path) != draft
                 or not _valid(draft, draft_id, ws.root.name, cur_rev, cur_source, model.profile_key(ws))):
             return _conflict_resp(cur_rev, draft.get("request_id"), "stale_draft", "草稿、来源或基线已变化", draft_id)
+        ensure_resolved(ws)
         prev_conf = model.saved_design(ws)
         prev_manifest = ws.load_manifest()
         prev_strategy = prev_manifest.get("strategy", "fifo-default")
@@ -656,9 +662,7 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
                 "summary": f"Confirmed change draft {draft_id} ({len(draft['diff'])} edits)",
             },
         )
-        ws.invalidate()
-
-    ingest_res = hub.ingest_all()
+        ingest_res = hub.ingest_all()
     return {
         "status": "ok",
         "summary": f"已确认新版本 {new_rev}（父版本 {cur_rev}）",
@@ -691,7 +695,7 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
 
     cur_rev = _current_revision(ws)
     cur_source = model.source_key(ws)
-    with ws.write_lock():
+    with ws.revision_write():
         if request_id:
             for item in ws.list_revisions():
                 if item.get("request_id") != request_id:
@@ -725,6 +729,8 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 m_sim = ws.load_manifest()
                 m_sim.pop("reviewed_source", None)
                 m_sim.pop("name", None)
+                if "sources" in m_sim:
+                    m_sim["sources"] = [e for e in m_sim["sources"] if e.get("role") != "diff_base"]
                 m_sim["strategy"] = cand_s
                 _set_strategy_params(m_sim, snap.get("strategy_params"))
                 if model.digest([m_sim, src_hashes]) == snap.get("source"):
@@ -766,9 +772,7 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 "summary": f"Restored from {target_revision}",
             },
         )
-        ws.invalidate()
-
-    ingest_res = hub.ingest_all()
+        ingest_res = hub.ingest_all()
     return {
         "status": "ok",
         "summary": f"已撤回至历史版本 {target_revision}，生成可追溯新版本 {new_rev}",
@@ -794,6 +798,13 @@ def list_requirements(ws) -> list[dict[str, Any]]:
     return ws.read_json(ws.history_dir / "requirements.json", [])
 
 
+def ensure_resolved(ws):
+    if list_questions(ws, only_open=True) or any(
+        r["status"] in ("pending_confirmation", "unsupported") for r in list_requirements(ws)
+    ):
+        raise ValueError("请先处理待确认问题或未支持的需求")
+
+
 def upsert_requirement(ws, entry: dict[str, Any]) -> dict[str, Any]:
     status = entry.get("status", "pending_confirmation")
     if status not in VALID_REQ_STATES:
@@ -801,6 +812,15 @@ def upsert_requirement(ws, entry: dict[str, Any]) -> dict[str, Any]:
     if status == "implemented" and (not entry.get("check_method") or not entry.get("target_field")
                                     or entry.get("expected") is None):
         raise ValueError("已实现的要求需要目标字段、期望值和检查方法")
+    if status == "implemented":
+        expected = entry["expected"]
+        method = entry["check_method"]
+        sequence = (method == "Q04.required_sequence" and isinstance(expected, list) and expected
+                    and all(isinstance(s, str) and s.strip() for s in expected))
+        closure = (method == "Q06.order_tail_closure" and isinstance(expected, dict) and expected.get("order_id")
+                   and all(type(expected.get(k)) is int and expected[k] > 0 for k in ("order_boxes", "boxes_per_pallet")))
+        if not (sequence or closure):
+            raise ValueError("检查方法或验收值不支持执行，请核对工序顺序或订单闭合条件")
     if status == "excluded" and not entry.get("reason"):
         raise ValueError("排除需求必须记录用户决定")
     req_id = entry.get("req_id") or ("req-" + model.digest([entry.get("original_text", ""), _now_iso()])[:8])
@@ -837,6 +857,8 @@ def add_question(ws, *, question_id: str | None = None, target_id: str, prompt: 
         items = ws.read_json(ws.history_dir / "questions.json", [])
         existing = next((q for q in items if q.get("question_id") == qid), None)
         if existing:
+            if (existing["target_id"], existing["prompt"], existing["consequence"]) != (target_id, prompt, consequence):
+                raise ValueError("问题编号已存在且内容不一致")
             return existing
         rec = {
             "question_id": qid,

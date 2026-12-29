@@ -189,14 +189,25 @@ def check_layout(layout, cad=None):
                 covered_belts.append(c["id"])
             elif _covered(a, b, centerlines):
                 covered_belts.append(c["id"])
+        from cad2sim.plugins.inputs.cad_dxf import _point_to_segment_projection
+        snap = (cad.get("topology_diagnostics") or {}).get("snap_mm", 0)
+
+        def road_covered(a, b, lines):
+            if _covered(a, b, lines):
+                return True
+            return snap > 0 and any(
+                all(_point_to_segment_projection(p, u, v)[0] <= snap + 1e-6 for p in (a, b))
+                for u, v in lines
+            )
+
         for a, b in edges:
             if not all(_inside(p, limits) for p in (nodes[a], nodes[b])):
                 raise ValueError(f"路段 {a} → {b} 超出原图范围")
             if (a, b) in aliases:
                 continue
-            if _covered(nodes[a], nodes[b], centerlines):
+            if road_covered(nodes[a], nodes[b], centerlines):
                 covered_edges.append([a, b])
-            elif not layout.get("annotation") and not _covered(
+            elif not layout.get("annotation") and not road_covered(
                 nodes[a], nodes[b], manual_roads
             ):
                 raise ValueError(f"路段 {a} → {b} 没有连续原图依据")

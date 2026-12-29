@@ -30,34 +30,8 @@ export function expandDrawing(db, blocks, points) {
     if (e.type === 'SPLINE' && e.controlPoints?.length > e.degree) {
       row.spline = {control:e.controlPoints.map(p=>transform([p.x,p.y])), degree:e.degree,
         knots:e.knots, weights:e.weights}
-    } else if (e.type === 'ELLIPSE') {
-      const a=e.majorAxisEndPoint, b=e.axisRatio*sign
-      let angle=e.endAngle-e.startAngle
-      if (angle<=0) angle+=2*Math.PI
-      ps=Array.from({length:65},(_,i)=>{
-        const t=e.startAngle+angle*i/64, c=Math.cos(t), s=Math.sin(t)
-        return [e.center.x+a.x*c-a.y*b*s,e.center.y+a.y*c+a.x*b*s]
-      })
-    } else if (['LWPOLYLINE','POLYLINE'].includes(e.type)) {
-      ps=[]
-      const vs=e.vertices || []
-      const closed=!!(e.flag & (e.type==='LWPOLYLINE'?513:1))
-      for (let i=0;i<vs.length;i++) {
-        const {x,y,bulge:b}=vs[i]
-        ps.push([sign*x,y])
-        if (!b || (!closed && i===vs.length-1)) continue
-        const end=vs[(i+1)%vs.length], dx=end.x-x, dy=end.y-y
-        const h=(1-b*b)/(4*b), u=dx/2-dy*h, v=dy/2+dx*h
-        const angle=4*Math.atan(b), n=Math.ceil(Math.abs(angle)*16)
-        for (let j=1;j<n;j++) {
-          const c=Math.cos(angle*j/n), s=Math.sin(angle*j/n)
-          ps.push([sign*(x+u-u*c+v*s),y+v-u*s-v*c])
-        }
-      }
-      if (closed && ps.length) ps.push(ps[0])
-    } else if (['LINE','ARC','CIRCLE'].includes(e.type)) {
+    } else if (['LINE','ARC','CIRCLE','ELLIPSE','POLYLINE','LWPOLYLINE'].includes(e.type)) {
       ps=points(e)
-      if (e.type!=='LINE' && sign<0) ps=ps.map(([x,y])=>[-x,y])
     } else return skip(e.type)
     if (ps) row.points=ps.map(transform)
     if (row.spline || row.points.length>1) entities.push(row)

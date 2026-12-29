@@ -15,7 +15,8 @@ class CadHandlersMixin:
         draft = hub.ws.read_ir("draft") or {}
         if not hub.current() and draft.get("source") != model.source_key(hub.ws):
             raise ValueError("请先解析当前图纸")
-        result = inspect_drawing(hub.ws.read_ir("cad"), **{k:v for k,v in args.items() if k != "project_id"})
+        from cad2sim.core.model import inspection_cad
+        result = inspect_drawing(inspection_cad(hub.ws), **{k:v for k,v in args.items() if k != "project_id"})
         return ok_response("候选角色待核图", result)
 
     def _resolve_layout_arg(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
@@ -24,6 +25,11 @@ class CadHandlersMixin:
         hub = self._resolve_hub(args, ctx)
         layout = hub.ws.read_ir("layout")
         if layout is None:
+            from cad2sim.core import model
+            draft = hub.ws.read_ir("draft") or {}
+            if draft.get("source") == model.source_key(hub.ws):
+                layout = model.collect(hub, draft["design"])["layout"]
+        if not layout:
             raise ValueError("缺少已确认布局，请提供 layout 或先确认设计")
         return layout
 
