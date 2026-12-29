@@ -9,6 +9,7 @@ from cad2sim.core.validator import validate_document
 from scripts.check_contracts import (
     run_contract_checks,
     sample_edit_station_time_change,
+    sample_experiment,
     sample_plugin_manifest,
     sample_query_conveyors_tool,
     sample_recipe,
@@ -19,8 +20,28 @@ class TestA1Contracts(unittest.TestCase):
     def test_a1_all_schemas_and_standards_clean(self) -> None:
         report = run_contract_checks()
         self.assertTrue(report["ok"], f"Contract check failed: {report['errors']}")
-        self.assertEqual(len(report["schemas"]), 12)
+        self.assertEqual(len(report["schemas"]), 13)
         self.assertIn("exchange", report["schemas"])
+        self.assertIn("experiment", report["schemas"])
+
+    def test_a1_experiment_contract_positive_and_negative(self) -> None:
+        good = sample_experiment()
+        self.assertEqual(validate_document("experiment", good), [])
+
+        # Missing objectives rejected
+        bad_obj = copy.deepcopy(good)
+        bad_obj["objectives"] = []
+        self.assertTrue(validate_document("experiment", bad_obj))
+
+        # Invalid experiment_id (traversal) rejected
+        bad_id = copy.deepcopy(good)
+        bad_id["experiment_id"] = "../evil"
+        self.assertTrue(validate_document("experiment", bad_id))
+
+        # Unbounded max_candidates rejected
+        bad_budget = copy.deepcopy(good)
+        bad_budget["budget"]["max_candidates"] = 99999
+        self.assertTrue(validate_document("experiment", bad_budget))
 
     def test_a1_query_conveyors_tool_positive_and_negative(self) -> None:
         good = sample_query_conveyors_tool()

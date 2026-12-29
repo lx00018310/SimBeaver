@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:cad2sim:spec:experiment.schema.json",
+  "title": "CAD2Sim Frozen Experiment, Candidate, Diagnosis, and Optimization Contracts",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "experiment_id",
+    "project_id",
+    "base_revision",
+    "snapshot_digest",
+    "workload_digest",
+    "scenarios",
+    "seeds",
+    "baseline",
+    "goal_constraints",
+    "objectives",
+    "allowed_changes",
+    "budget",
+    "searcher_id",
+    "searcher_version"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "string", "const": "1.0.0"},
+    "experiment_id": {"type": "string", "pattern": "^exp-[a-z0-9][a-z0-9._-]{2,63}$"},
+    "project_id": {"type": "string", "minLength": 1},
+    "name": {"type": "string"},
+    "base_revision": {"type": "string", "minLength": 1},
+    "source_key": {"type": "string", "minLength": 8},
+    "snapshot_digest": {"type": "string", "minLength": 16},
+    "workload_digest": {"type": "string", "minLength": 16},
+    "scenarios": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/ScenarioRef"}
+    },
+    "seeds": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "integer"},
+      "uniqueItems": true
+    },
+    "verification_seeds": {
+      "type": "array",
+      "items": {"type": "integer"},
+      "uniqueItems": true
+    },
+    "baseline": {
+      "type": "object",
+      "required": ["strategy", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "strategy": {"type": "string", "minLength": 1},
+        "profile": {"type": "string", "minLength": 1},
+        "strategy_params": {"type": "object"},
+        "rule_overrides": {"type": "object"},
+        "run_id": {"type": ["string", "null"]}
+      }
+    },
+    "goal_constraints": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/GoalConstraint"}
+    },
+    "objectives": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/ObjectiveSpec"}
+    },
+    "allowed_changes": {
+      "type": "object",
+      "required": ["layer_a_strategy", "layer_b_resources"],
+      "additionalProperties": false,
+      "properties": {
+        "layer_a_strategy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "strategies": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "hooks": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "rule_fields": {"type": "array", "items": {"type": "string", "minLength": 1}},
+            "allow_batch_rebalance": {"type": "boolean"}
+          }
+        },
+        "layer_b_resources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "fields": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/ResourceFieldBound"}
+            },
+            "constraints": {"type": "array", "items": {"type": "object"}},
+            "cost_model": {"type": ["object", "null"]},
+            "energy_model": {"type": ["object", "null"]}
+          }
+        }
+      }
+    },
+    "budget": {"$ref": "#/$defs/BudgetSpec"},
+    "searcher_id": {"type": "string", "minLength": 1},
+    "searcher_version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "created_at": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "ScenarioRef": {
+      "type": "object",
+      "required": ["scenario_id", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "scenario_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
+        "profile": {"type": "string", "minLength": 1},
+        "service_noise": {"type": "number", "minimum": 0, "maximum": 0.5},
+        "weight": {"type": "number", "exclusiveMinimum": 0},
+        "description": {"type": "string"}
+      }
+    },
+    "GoalConstraint": {
+      "type": "object",
+      "required": ["metric_id", "op", "value", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "metric_id": {"type": "string", "minLength": 1},
+        "op": {"type": "string", "enum": ["<=", "<", ">=", ">", "=="]},
+        "value": {"type": ["number", "boolean"]},
+        "unit": {"type": "string", "minLength": 1},
+        "hard": {"type": "boolean"},
+        "description": {"type": "string"}
+      }
+    },
+    "ObjectiveSpec": {
+      "type": "object",
+      "required": ["metric_id", "direction", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "metric_id": {"type": "string", "minLength": 1},
+        "direction": {"type": "string", "enum": ["min", "max"]},
+        "unit": {"type": "string", "minLength": 1},
+        "tolerance": {"type": "number", "minimum": 0},
+        "priority": {"type": "integer", "minimum": 1}
+      }
+    },
+    "ResourceFieldBound": {
+      "type": "object",
+      "required": ["field", "value_type", "min", "max", "step", "unit"],
+      "additionalProperties": false,
+      "properties": {
+        "field": {"type": "string", "minLength": 1},
+        "value_type": {"type": "string", "enum": ["integer", "number"]},
+        "min": {"type": "number"},
+        "max": {"type": "number"},
+        "step": {"type": "number", "exclusiveMinimum": 0},
+        "unit": {"type": "string", "minLength": 1},
+        "allowed_values": {"type": "array", "items": {"type": "number"}},
+        "requires_layout_confirm": {"type": "boolean"},
+        "unit_cost": {"type": ["number", "null"]},
+        "note": {"type": "string"}
+      }
+    },
+    "BudgetSpec": {
+      "type": "object",
+      "required": ["max_candidates", "max_solves", "max_wall_seconds", "per_attempt_timeout_s", "max_workers"],
+      "additionalProperties": false,
+      "properties": {
+        "max_candidates": {"type": "integer", "minimum": 1, "maximum": 500},
+        "max_solves": {"type": "integer", "minimum": 1, "maximum": 2000},
+        "max_wall_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "per_attempt_timeout_s": {"type": "number", "exclusiveMinimum": 0},
+        "max_workers": {"type": "integer", "minimum": 1, "maximum": 16},
+        "max_storage_mb": {"type": "number", "exclusiveMinimum": 0},
+        "reserve_verification_solves": {"type": "integer", "minimum": 0},
+        "patience_rounds": {"type": "integer", "minimum": 1},
+        "min_improvement": {"type": "number", "minimum": 0},
+        "stop_on_first_feasible": {"type": "boolean"}
+      }
+    },
+    "Snapshot": {
+      "type": "object",
+      "required": [
+        "snapshot_digest",
+        "source_key",
+        "confirmed_revision",
+        "layout_digest",
+        "process_digest",
+        "params_digest",
+        "effective_params",
+        "param_provenance",
+        "tool_version",
+        "engine_version",
+        "input_refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "snapshot_digest": {"type": "string", "minLength": 16},
+        "source_key": {"type": "string", "minLength": 8},
+        "confirmed_revision": {"type": "string", "minLength": 1},
+        "layout_digest": {"type": "string", "minLength": 16},
+        "process_digest": {"type": "string", "minLength": 16},
+        "params_digest": {"type": "string", "minLength": 16},
+        "effective_params": {"type": "object"},
+        "param_provenance": {"type": "object"},
+        "tool_version": {"type": "string", "minLength": 1},
+        "engine_version": {"type": "string", "minLength": 1},
+        "dependencies": {"type": "object"},
+        "input_refs": {"type": "array", "items": {"type": "object"}},
+        "layout": {"type": "object"},
+        "process": {"type": "object"},
+        "profiles": {"type": "object"},
+        "ledger": {"type": "object"},
+        "geometry_check": {"type": ["object", "null"]},
+        "warnings": {"type": "array"}
+      }
+    },
+    "StrategySpec": {
+      "type": "object",
+      "required": [
+        "strategy_id",
+        "version",
+        "code_digest",
+        "supported_hooks",
+        "supported_engines",
+        "parameters",
+        "dependency_digest",
+        "execution_policy"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "strategy_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+        "code_digest": {"type": "string", "minLength": 16},
+        "supported_hooks": {"type": "array", "items": {"type": "string"}},
+        "supported_engines": {"type": "array", "items": {"type": "string"}},
+        "parameters": {"type": "object"},
+        "dependency_digest": {"type": "string", "minLength": 8},
+        "execution_policy": {"type": "string", "enum": ["builtin", "declarative_dsl", "approved_local_sandbox"]},
+        "deterministic": {"type": "boolean"},
+        "failure_behavior": {"type": "string"}
+      }
+    },
+    "CandidateSpec": {
+      "type": "object",
+      "required": [
+        "candidate_id",
+        "canonical_config_digest",
+        "layer",
+        "round",
+        "strategy",
+        "scenarios",
+        "seeds"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {"type": "string", "pattern": "^cand-[a-z0-9_-]{3,48}$"},
+        "canonical_config_digest": {"type": "string", "minLength": 16},
+        "proposal_ids": {"type": "array", "items": {"type": "string"}},
+        "parent_candidate_id": {"type": ["string", "null"]},
+        "round": {"type": "integer", "minimum": 0},
+        "layer": {"type": "string", "enum": ["baseline", "A_strategy", "B_resource"]},
+        "scenarios": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "seeds": {"type": "array", "items": {"type": "integer"}, "minItems": 1},
+        "strategy": {"type": "string", "minLength": 1},
+        "strategy_version": {"type": "string"},
+        "strategy_digest": {"type": "string"},
+        "strategy_params": {"type": "object"},
+        "rule_overrides": {"type": "object"},
+        "resource_overrides": {"type": "object"},
+        "hypothesis": {"type": "string"},
+        "rationale": {"type": "string"},
+        "changed_fields": {"type": "array", "items": {"type": "string"}},
+        "unchanged_summary": {"type": "object"},
+        "status": {
+          "type": "string",
+          "enum": ["proposed", "queued", "running", "completed", "failed", "unsupported", "skipped", "invalid"]
+        },
+        "rejection_reason": {"type": ["string", "null"]}
+      }
+    },
+    "AttemptRecord": {
+      "type": "object",
+      "required": ["attempt_id", "candidate_id", "scenario_id", "seed", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "attempt_id": {"type": "string", "minLength": 3},
+        "candidate_id": {"type": "string", "minLength": 3},
+        "scenario_id": {"type": "string", "minLength": 1},
+        "seed": {"type": "integer"},
+        "run_id": {"type": ["string", "null"]},
+        "status": {
+          "type": "string",
+          "enum": ["pending", "running", "ok", "failed", "timeout", "cancelled", "skipped", "unsupported"]
+        },
+        "wall_seconds": {"type": "number", "minimum": 0},
+        "internal_solves": {"type": "integer", "minimum": 0},
+        "trace_digest": {"type": ["string", "null"]},
+        "audit_ref": {"type": ["string", "null"]},
+        "physically_valid": {"type": ["string", "null"]},
+        "business_feasible": {"type": ["string", "null"]},
+        "evidence_sufficient": {"type": ["string", "null"]},
+        "metrics": {"type": "object"},
+        "hook_stats": {"type": "object"},
+        "error": {"type": ["string", "null"]},
+        "retry_of": {"type": ["string", "null"]},
+        "started_at": {"type": ["string", "null"]},
+        "finished_at": {"type": ["string", "null"]}
+      }
+    },
+    "MetricValue": {
+      "type": "object",
+      "required": ["metric_id", "value", "unit", "direction", "time_window", "source_ref", "evidence_coverage"],
+      "additionalProperties": false,
+      "properties": {
+        "metric_id": {"type": "string", "minLength": 1},
+        "value": {"type": ["number", "boolean", "null"]},
+        "unit": {"type": "string", "minLength": 1},
+        "direction": {"type": "string", "enum": ["min", "max", "info"]},
+        "time_window": {"type": "string", "minLength": 1},
+        "denominator": {"type": ["string", "number", "null"]},
+        "source_ref": {"type": "string", "minLength": 1},
+        "evidence_coverage": {"type": "string", "enum": ["full", "partial", "unverified", "not_applicable"]},
+        "missing_reason": {"type": ["string", "null"]}
+      }
+    },
+    "SearchCheckpoint": {
+      "type": "object",
+      "required": ["round", "proposals", "pending", "finished", "budget_used", "seed_state", "stop_reason", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "round": {"type": "integer", "minimum": 0},
+        "proposals": {"type": "array", "items": {"type": "object"}},
+        "parent_refs": {"type": "object"},
+        "pending": {"type": "array", "items": {"type": "string"}},
+        "finished": {"type": "array", "items": {"type": "string"}},
+        "budget_used": {"type": "object"},
+        "seed_state": {"type": "object"},
+        "stop_reason": {"type": ["string", "null"]},
+        "version": {"type": "integer", "minimum": 1},
+        "updated_at": {"type": "string"}
+      }
+    }
+  }
+}

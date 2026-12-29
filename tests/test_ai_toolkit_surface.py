@@ -71,15 +71,23 @@ EXPECTED_64_TOOLS = {
     "run_simulation",
     "compare_profiles",
     "simulate_exchange",
-    # 9. 独立质量审查、事件追踪与根因分析 (8)
+    # 9. 独立质量审查、事件追踪与根因分析 (9)
     "verify_project",
     "run_checks",
     "audit_run",
     "audit_exchange",
+    "diagnose_run",
     "get_events",
     "trace_load",
     "explain_wait",
     "inspect_issue",
+    # 10. 冻结实验管理与多方案自动寻优 (6)
+    "create_experiment",
+    "propose_candidates",
+    "run_experiment",
+    "experiment_status",
+    "pause_experiment",
+    "resume_experiment",
     # 10. 结果交付与可复用能力/配方 (12)
     "deliver_run",
     "export_project",

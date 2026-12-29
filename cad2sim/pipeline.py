@@ -276,6 +276,100 @@ class Cad2SimHub:
             "diagnostic": diagnostic,
         }
 
+    def evaluate_bundle(
+        self,
+        *,
+        layout: dict,
+        process: dict,
+        params: dict,
+        geometry_check: dict | None,
+        ledger: dict,
+        strategy_id: str,
+        profile_name: str = "baseline",
+        service_noise: float = 0.0,
+        strategy_obj=None,
+        strategy_params: dict | None = None,
+        run_id: str | None = None,
+        model_revision: str = "reviewed",
+        overrides: dict | None = None,
+        build_key: str | None = None,
+        warnings: list | None = None,
+        write_verification_html: bool = False,
+        cache_dir: Path | None = None,
+    ):
+        """Pure, side-effect-free simulation + middleware + requirement audit path shared by normal runs and experiments."""
+        if self.registry.plugin_status("engine-native")["status"] != "ready":
+            raise ValueError("原生引擎不可用")
+        missing = [
+            pid
+            for pid in ("physics-validator", "conservation-guard", "verification-gate")
+            if self.registry.plugin_status(pid)["status"] != "ready"
+        ]
+        if missing:
+            raise ValueError("必要审查不可用 " + ", ".join(missing))
+
+        strategy = strategy_obj if strategy_obj is not None else self.registry.get(strategy_id, settings=strategy_params)
+        pre_bundle = dict(
+            layout=layout,
+            process=process,
+            params=params,
+            geometry_check=geometry_check,
+        )
+        if write_verification_html:
+            pre_bundle["out_dir"] = str(self.ws.out_dir)
+            pre_bundle["cache_dir"] = str(cache_dir or self.ws.cache_dir)
+        for mw in self.registry.by_kind("middleware"):
+            res = self.registry.safe_call(mw.manifest.id, "before_simulate", pre_bundle)
+            if not res["ok"]:
+                errs = [i["message"] for i in res.get("issues", []) if i.get("severity") == "error"]
+                raise ValueError(" · ".join(errs) or f"{mw.manifest.id} 校验失败")
+
+        bundle = dict(layout=layout, process=process, params=params)
+        trace = run_simulation(
+            **bundle,
+            strategy=strategy,
+            profile_name=profile_name,
+            service_noise=service_noise,
+        )
+        if geometry_check:
+            trace["geometry_check"].update(geometry_check)
+
+        audits = []
+        for mw in self.registry.by_kind("middleware"):
+            result = self.registry.safe_call(mw.manifest.id, "after_simulate", bundle, trace)
+            if not result["ok"]:
+                raise ValueError(f"{mw.manifest.id} 审计失败 {result.get('issues')}")
+            audits.append(dict(plugin=mw.manifest.id, **result))
+
+        if ledger.get("requirements"):
+            from cad2sim.quality.checks import audit_requirements
+            from cad2sim.quality.events import extract_events_from_native_trace
+
+            trace["business_checks"] = audit_requirements(
+                ledger["requirements"],
+                extract_events_from_native_trace(trace)["events"],
+            )
+
+        params_key = model.digest(params)
+        eff_run_id = run_id or ("run-" + model.digest([build_key or "", params_key, strategy_id, profile_name, ledger])[:12])
+        trace.update(
+            run_id=eff_run_id,
+            model_revision=model_revision,
+            audits=audits,
+            ledger_key=model.digest(ledger),
+            overrides=overrides or {},
+            params_key=params_key,
+            build_key=build_key,
+        )
+        snapshot = dict(
+            bundle,
+            ledger=ledger,
+            warnings=list(warnings or []),
+            geometry_check=geometry_check,
+        )
+        trace["snapshot_key"] = model.digest(snapshot)
+        return trace, snapshot
+
     def simulate(self, profile_name=None, strategy_id=None, overrides=None):
         from datetime import datetime, timezone
 
@@ -290,38 +384,29 @@ class Cad2SimHub:
             raise ValueError(check["error"])
         key = self.signature()
         params = deep_merge(self.ws.resolve_params(prof), overrides or {})
-        bundle = dict(layout=self.ws.read_ir("layout"), process=self.ws.read_ir("process"), params=params)
-        geometry = self.geometry_check(bundle["layout"])
-        trace = run_simulation(**bundle, strategy=self.registry.get(strat), profile_name=prof)
-        trace["geometry_check"].update(geometry)
-        audits = []
-        for mw in self.registry.by_kind("middleware"):
-            result = self.registry.safe_call(mw.manifest.id, "after_simulate", bundle, trace)
-            if not result["ok"]:
-                raise ValueError(f"{mw.manifest.id} 审计失败 {result.get('issues')}")
-            audits.append(dict(plugin=mw.manifest.id, **result))
-        if ledger["requirements"]:
-            from cad2sim.quality.checks import audit_requirements
-            from cad2sim.quality.events import extract_events_from_native_trace
-            trace["business_checks"] = audit_requirements(ledger["requirements"],
-                                                          extract_events_from_native_trace(trace)["events"])
-        params_key = model.digest(params)
+        layout = self.ws.read_ir("layout")
+        process = self.ws.read_ir("process")
+        geometry = self.geometry_check(layout)
         model_rev = model.saved_design(self.ws).get("revision") or "reviewed"
+        params_key = model.digest(params)
         run_id = "run-" + model.digest([key, params_key, strat, prof, ledger])[:12]
-        trace.update(
+        trace, snapshot = self.evaluate_bundle(
+            layout=layout,
+            process=process,
+            params=params,
+            geometry_check=geometry,
+            ledger=ledger,
+            strategy_id=strat,
+            profile_name=prof,
             run_id=run_id,
             model_revision=model_rev,
-            audits=audits,
-            ledger_key=model.digest(ledger),
             overrides=overrides or {},
-            params_key=params_key,
             build_key=key,
+            warnings=self.ws.read_ir("build").get("warnings", []),
+            write_verification_html=False,
         )
         if self.signature() != key or self.ledger() != ledger:
             raise ValueError("计算中资料已变化，请重新确认")
-        snapshot = dict(bundle, ledger=ledger, warnings=self.ws.read_ir("build").get("warnings", []),
-                        geometry_check=geometry)
-        trace["snapshot_key"] = model.digest(snapshot)
         self.ws.write_ir("trace", trace)
         self.ws.write_ir("result", dict(run_id=run_id, kpis=trace["kpis"], profile=prof, strategy=strat))
         self.ws.record_run(

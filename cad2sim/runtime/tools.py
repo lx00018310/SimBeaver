@@ -13,6 +13,7 @@ from typing import Any, Callable
 import jsonschema
 
 from cad2sim.core import changes, model
+from cad2sim.core.experiments import ExperimentError
 from cad2sim.core.validator import validate_document
 from cad2sim.core.workspace import DeliveryConflictError
 from cad2sim.runtime.contracts import CAD2SIM_API_VERSION, PluginError
@@ -279,16 +280,30 @@ TOOL_CATEGORIES: tuple[dict[str, Any], ...] = (
     {
         "id": "quality_and_root_cause",
         "title_zh": "独立质量审查、事件追踪与根因分析",
-        "guidance_zh": "引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 get_events / trace_load / explain_wait / inspect_issue。",
+        "guidance_zh": "引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。",
         "tools": (
             "verify_project",
             "run_checks",
             "audit_run",
             "audit_exchange",
+            "diagnose_run",
             "get_events",
             "trace_load",
             "explain_wait",
             "inspect_issue",
+        ),
+    },
+    {
+        "id": "experiments_and_optimization",
+        "title_zh": "冻结实验管理与多方案自动寻优",
+        "guidance_zh": "冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。",
+        "tools": (
+            "create_experiment",
+            "propose_candidates",
+            "run_experiment",
+            "experiment_status",
+            "pause_experiment",
+            "resume_experiment",
         ),
     },
     {
@@ -573,6 +588,8 @@ class ToolCatalog:
             return result
         except DeliveryConflictError as exc:
             return error_response("conflict", str(exc), "delivery_conflict", target=exc.filename, data=exc.to_dict())
+        except ExperimentError as exc:
+            return error_response(exc.status, str(exc), exc.code, target=resolved, data=exc.data)
         except (ValueError, KeyError, OSError, PluginError, jsonschema.ValidationError) as exc:
             return error_response("failed", str(exc), "tool_error", target=resolved)
 
@@ -1444,6 +1461,191 @@ class ToolCatalog:
 
         self.register(
             {
+                "tool_id": "diagnose_run",
+                "version": "1.0.0",
+                "provider": "cad2sim.quality",
+                "kind": "check",
+                "title_zh": "独立仿真诊断与瓶颈证据分析",
+                "description_zh": "只读重算指定 run_id 的事件、运输链、装车线占线与实际作业、并行等待并集、产能必要下限与可证伪假设，不触发新运行。",
+                "scope": "run",
+                "side_effect": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "run_id": {"type": "string", "minLength": 1},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_diagnose_run,
+        )
+
+        self.register(
+            {
+                "tool_id": "create_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "创建冻结对照实验",
+                "description_zh": "冻结当前已确认工程版本、工况、需求台账与输入快照，创建隔离的私有实验台账，不修改正式设计或主交付物。",
+                "scope": "revision",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string"},
+                        "name": {"type": "string"},
+                        "base_revision": {"type": "string"},
+                        "scenarios": {"type": "array", "items": {"type": "object"}},
+                        "seeds": {"type": "array", "items": {"type": "integer"}},
+                        "verification_seeds": {"type": "array", "items": {"type": "integer"}},
+                        "baseline_strategy": {"type": "string"},
+                        "baseline_profile": {"type": "string"},
+                        "goal_constraints": {"type": "array", "items": {"type": "object"}},
+                        "objectives": {"type": "array", "items": {"type": "object"}},
+                        "allowed_changes": {"type": "object"},
+                        "budget": {"type": "object"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_create_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "propose_candidates",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "提案并校验实验候选方案",
+                "description_zh": "按固定资源层（A）与获准资源层（B）校验候选方案、按规范配置去重并记录拒绝理由，不执行仿真且不修改确认设计。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id", "proposals"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "expected_version": {"type": "integer", "minimum": 1},
+                        "request_id": {"type": "string", "minLength": 1},
+                        "proposals": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_propose_candidates,
+        )
+
+        self.register(
+            {
+                "tool_id": "run_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "在预算内隔离执行实验候选",
+                "description_zh": "以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。",
+                "scope": "project",
+                "side_effect": "simulate",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "candidate_ids": {"type": "array", "items": {"type": "string"}},
+                        "max_workers": {"type": "integer", "minimum": 1, "maximum": 16},
+                        "max_wall_seconds": {"type": "number", "exclusiveMinimum": 0},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_run_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "experiment_status",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "查询实验状态与剩余预算",
+                "description_zh": "只读查询实验排队、完成、失败、跳过计数、剩余预算、过期状态及候选列表。",
+                "scope": "project",
+                "side_effect": "read_only",
+                "input_schema": {
+                    "type": "object",
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_experiment_status,
+        )
+
+        self.register(
+            {
+                "tool_id": "pause_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "暂停实验执行",
+                "description_zh": "在任务边界标记实验为暂停状态，保留已提交的原子尝试记录与检查点。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "expected_version": {"type": "integer", "minimum": 1},
+                        "reason": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_pause_experiment,
+        )
+
+        self.register(
+            {
+                "tool_id": "resume_experiment",
+                "version": "1.0.0",
+                "provider": "cad2sim.core",
+                "kind": "standard",
+                "title_zh": "核验快照并恢复实验",
+                "description_zh": "恢复前校验冻结快照与已完成尝试摘要，自动隔离损坏产物并仅重排未完成项。",
+                "scope": "project",
+                "side_effect": "write_draft",
+                "input_schema": {
+                    "type": "object",
+                    "required": ["experiment_id"],
+                    "properties": {
+                        "project_id": {"type": "string"},
+                        "experiment_id": {"type": "string", "minLength": 1},
+                        "expected_version": {"type": "integer", "minimum": 1},
+                    },
+                    "additionalProperties": False,
+                },
+                "output_schema": {"type": "object"},
+            },
+            self._handle_resume_experiment,
+        )
+
+        self.register(
+            {
                 "tool_id": "list_capabilities",
                 "version": "1.0.0",
                 "provider": "cad2sim.recipes",
@@ -2070,6 +2272,117 @@ class ToolCatalog:
         if res["status"] == "unverified":
             return error_response("needs_input", "配方缺少充分证据", "recipe_unverified", data=res)
         return ok_response(f"配方 {args['recipe_id']} 执行完成", res)
+
+    def _handle_diagnose_run(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.quality.experiments import diagnose_trace
+
+        hub = self._resolve_hub(args, ctx)
+        rid = args.get("run_id")
+        trace = hub.ws.load_run_trace(rid) if rid else hub.last_run()
+        if trace is None:
+            return error_response("failed", "未找到可用运行轨迹，请先执行仿真或提供有效 run_id", "missing_run")
+        if trace.get("engine") == "engine-openflow3d":
+            return error_response("unsupported", "diagnose_run 当前仅支持原生离散事件运行快照", "unsupported_engine")
+        if not rid and trace.get("run_id"):
+            saved = hub.ws.load_run_trace(trace["run_id"])
+            if saved:
+                trace = saved
+        diag = diagnose_trace(trace, snapshot=trace.get("snapshot"))
+        return ok_response(
+            f"独立诊断完成（{len(diag['findings'])} 项可证伪发现）",
+            diag,
+            run_id=trace.get("run_id"),
+            effective_revision=trace.get("model_revision"),
+        )
+
+    def _handle_create_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.create_experiment(
+            hub,
+            name=args.get("name", ""),
+            base_revision=args.get("base_revision"),
+            scenarios=args.get("scenarios"),
+            seeds=args.get("seeds"),
+            verification_seeds=args.get("verification_seeds"),
+            baseline_strategy=args.get("baseline_strategy"),
+            baseline_profile=args.get("baseline_profile"),
+            goal_constraints=args.get("goal_constraints"),
+            objectives=args.get("objectives"),
+            allowed_changes=args.get("allowed_changes"),
+            budget=args.get("budget"),
+            experiment_id=args.get("experiment_id"),
+        )
+        return ok_response(
+            f"已创建冻结实验 {res['experiment_id']}",
+            res,
+            effective_revision=res["base_revision"],
+        )
+
+    def _handle_propose_candidates(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.propose_candidates(
+            hub,
+            args["experiment_id"],
+            args["proposals"],
+            expected_version=args.get("expected_version"),
+            request_id=args.get("request_id"),
+        )
+        return ok_response(
+            f"已受理 {len(res['accepted'])} 项、去重 {len(res['deduplicated'])} 项、拒绝 {len(res['rejected'])} 项候选",
+            res,
+            request_id=args.get("request_id"),
+        )
+
+    def _handle_run_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.run_experiment_queue(
+            hub,
+            args["experiment_id"],
+            candidate_ids=args.get("candidate_ids"),
+            max_workers=args.get("max_workers"),
+            max_wall_seconds=args.get("max_wall_seconds"),
+        )
+        return ok_response(f"实验 {args['experiment_id']} 执行状态：{res['status']}", res)
+
+    def _handle_experiment_status(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        eid = args.get("experiment_id")
+        if not eid:
+            exps = experiments.list_experiments(hub.ws)
+            return ok_response(f"工程共有 {len(exps)} 个实验", {"experiments": exps})
+        res = experiments.get_experiment_status(hub, eid)
+        return ok_response(f"实验 {eid} 当前状态：{res['status']}", res)
+
+    def _handle_pause_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.pause_experiment(
+            hub,
+            args["experiment_id"],
+            expected_version=args.get("expected_version"),
+            reason=args.get("reason", "user_paused"),
+        )
+        return ok_response(f"实验 {args['experiment_id']} 已暂停", res)
+
+    def _handle_resume_experiment(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        from cad2sim.core import experiments
+
+        hub = self._resolve_hub(args, ctx)
+        res = experiments.resume_experiment(
+            hub,
+            args["experiment_id"],
+            expected_version=args.get("expected_version"),
+        )
+        return ok_response(f"实验 {args['experiment_id']} 已核验并恢复", res)
 
     def _handle_list_capabilities(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.recipes.runner import CapabilityCatalog

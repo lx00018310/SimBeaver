@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **65** 个已注册工具，按 **10** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **72** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -14,8 +14,9 @@
 | 6 | **工艺编译、路由建模与设计确认** | 5 | 常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。 |
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
-| 9 | **独立质量审查、事件追踪与根因分析** | 8 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 get_events / trace_load / explain_wait / inspect_issue。 |
-| 10 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
+| 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
+| 10 | **冻结实验管理与多方案自动寻优** | 6 | 冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。 |
+| 11 | **结果交付与可复用能力/配方** | 12 | 最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。 |
 
 ## 1. 环境诊断与工具发现（6）
 
@@ -118,9 +119,9 @@
 | `compare_profiles` | 多工况 KPI 对比 | `project` | `simulate` | — | 可用 | 对比已确认工程中所有工况方案的核心 KPI（完成箱数、小时产能、完成率与利用率）。 |
 | `simulate_exchange` | 单车多线换盘与充电仿真 | `project` | `simulate` | `scenario` | 可用 | 按双工位交替生产模拟单车取满、送满、取空、补空、返回五段作业。四次移载、可打断浅充，时钟按秒，电量按百分数。 |
 
-## 9. 独立质量审查、事件追踪与根因分析（8）
+## 9. 独立质量审查、事件追踪与根因分析（9）
 
-> **AI 选用指引**：引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 get_events / trace_load / explain_wait / inspect_issue。
+> **AI 选用指引**：引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
@@ -128,12 +129,26 @@
 | `run_checks` | 执行独立质量审查 | `run` | `read_only` | — | 可用 | 独立于引擎自报结论，按证据核查必经工序、返工上限、尾托闭合、变更范围与回放一致性。 |
 | `audit_run` | 复核运行快照 | `run` | `read_only` | `run_id` | 可用 | 从历史模型独立核对数量、逐箱路径、加工时序、并行能力与全部回放帧。 |
 | `audit_exchange` | 复核换盘仿真 | `run` | `read_only` | `run_id` | 可用 | 按工程运行编号读取换盘快照，复核电量、工位、时长和任务数量。details=true 返回逐段轨迹。 |
+| `diagnose_run` | 独立仿真诊断与瓶颈证据分析 | `run` | `read_only` | — | 可用 | 只读重算指定 run_id 的事件、运输链、装车线占线与实际作业、并行等待并集、产能必要下限与可证伪假设，不触发新运行。 |
 | `get_events` | 查询统一运行事件 | `run` | `read_only` | — | 可用 | 按运行编号、物件、资源、订单、动作与时间窗口只读查询归一化事件流。 |
 | `trace_load` | 追踪单个箱托轨迹 | `run` | `read_only` | `object_id` | 可用 | 返回单个箱件或托盘的完整事件时间线、经过工位序列与箱托父子关系。 |
 | `explain_wait` | 解释物件或资源等待原因 | `run` | `read_only` | `target_id` | 可用 | 基于运行事件流分析阻塞、缺料、故障、等空托或互斥段等待，严格区分事件实证与推测线索。 |
 | `inspect_issue` | 定位运行首个异常与上下文事件 | `run` | `read_only` | `checks_report` | 可用 | 按运行事件与检查结论定位首个异常对象、发生时刻与前后上下文事件。 |
 
-## 10. 结果交付与可复用能力/配方（12）
+## 10. 冻结实验管理与多方案自动寻优（6）
+
+> **AI 选用指引**：冻结已确认版本创建隔离实验（create_experiment），先在 Layer A 固定资源对比策略，获准后再在 Layer B 评估资源边界；所有候选与正式结果隔离。
+
+| `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
+|---|---|---|---|---|---|---|
+| `create_experiment` | 创建冻结对照实验 | `revision` | `write_draft` | — | 可用 | 冻结当前已确认工程版本、工况、需求台账与输入快照，创建隔离的私有实验台账，不修改正式设计或主交付物。 |
+| `propose_candidates` | 提案并校验实验候选方案 | `project` | `write_draft` | `experiment_id`, `proposals` | 可用 | 按固定资源层（A）与获准资源层（B）校验候选方案、按规范配置去重并记录拒绝理由，不执行仿真且不修改确认设计。 |
+| `run_experiment` | 在预算内隔离执行实验候选 | `project` | `simulate` | `experiment_id` | 可用 | 以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。 |
+| `experiment_status` | 查询实验状态与剩余预算 | `project` | `read_only` | — | 可用 | 只读查询实验排队、完成、失败、跳过计数、剩余预算、过期状态及候选列表。 |
+| `pause_experiment` | 暂停实验执行 | `project` | `write_draft` | `experiment_id` | 可用 | 在任务边界标记实验为暂停状态，保留已提交的原子尝试记录与检查点。 |
+| `resume_experiment` | 核验快照并恢复实验 | `project` | `write_draft` | `experiment_id` | 可用 | 恢复前校验冻结快照与已完成尝试摘要，自动隔离损坏产物并仅重排未完成项。 |
+
+## 11. 结果交付与可复用能力/配方（12）
 
 > **AI 选用指引**：最终交付统一推荐工程根目录单文件全结果离线 HTML：原生仿真调 deliver_run(output_format='html-bundle')，单车换盘调 export_exchange，存量旧工程迁移调 migrate_deliverables。
 

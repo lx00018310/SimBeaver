@@ -28,6 +28,7 @@ REQUIRED_SCHEMAS = (
     "recipe",
     "exchange",
     "exchange_map",
+    "experiment",
 )
 
 FORBIDDEN_FACTORY_TERMS = ("CUSTOMER_PRIVATE_PLANT", "FACTORY_HARDCODED_ID", "client_private_project")
@@ -136,6 +137,44 @@ def sample_recipe() -> dict[str, Any]:
     }
 
 
+def sample_experiment() -> dict[str, Any]:
+    return {
+        "schema_version": "1.0.0",
+        "experiment_id": "exp-sample-001",
+        "project_id": "line-a",
+        "name": "脱敏对照实验",
+        "base_revision": "rev-abcdef123456",
+        "source_key": "0123456789abcdef",
+        "snapshot_digest": "0123456789abcdef0123456789abcdef",
+        "workload_digest": "fedcba9876543210fedcba9876543210",
+        "scenarios": [{"scenario_id": "baseline", "profile": "baseline", "service_noise": 0.0, "weight": 1.0}],
+        "seeds": [1],
+        "verification_seeds": [101],
+        "baseline": {"strategy": "fifo-default", "profile": "baseline", "strategy_params": {}, "rule_overrides": {}, "run_id": None},
+        "goal_constraints": [{"metric_id": "system_clear_s", "op": "<=", "value": 3600.0, "unit": "s", "hard": True}],
+        "objectives": [{"metric_id": "system_clear_s", "direction": "min", "unit": "s", "priority": 1}],
+        "allowed_changes": {
+            "layer_a_strategy": {"strategies": ["fifo-default"], "hooks": ["admission"], "rule_fields": [], "allow_batch_rebalance": True},
+            "layer_b_resources": {"enabled": False, "fields": [], "constraints": [], "cost_model": None, "energy_model": None},
+        },
+        "budget": {
+            "max_candidates": 16,
+            "max_solves": 32,
+            "max_wall_seconds": 300.0,
+            "per_attempt_timeout_s": 120.0,
+            "max_workers": 2,
+            "max_storage_mb": 256.0,
+            "reserve_verification_solves": 2,
+            "patience_rounds": 3,
+            "min_improvement": 0.005,
+            "stop_on_first_feasible": False,
+        },
+        "searcher_id": "deterministic-layered-v1",
+        "searcher_version": "1.0.0",
+        "created_at": "2026-12-29T10:00:00+00:00",
+    }
+
+
 def run_contract_checks() -> dict[str, Any]:
     errors: list[str] = []
     checked_schemas: list[str] = []
@@ -161,6 +200,7 @@ def run_contract_checks() -> dict[str, Any]:
         ("change", sample_edit_station_time_change()),
         ("plugin", sample_plugin_manifest()),
         ("recipe", sample_recipe()),
+        ("experiment", sample_experiment()),
     ):
         issues = validate_document(kind, sample)
         if issues:
