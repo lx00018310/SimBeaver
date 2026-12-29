@@ -5,7 +5,7 @@ description: 操作 CAD2Sim 物流仿真工具包，在仓内 workspaces/ 下完
 
 # CAD2Sim Agent 操作技能
 
-**有 CAD 的仿真默认执行[原尺寸、原位置 2.5D 规范](../../docs/standards/cad-25d.md)。** 完整入门、工作区红线与 86 个工具分类索引见 [`README.md`](../../README.md) 与自动生成的 [`docs/TOOLS.md`](../../docs/TOOLS.md)；复杂中文工艺条款、冻结实验与换盘路网契约见 [`docs/AI.md`](../../docs/AI.md)。
+**有 CAD 的仿真默认执行[原尺寸、原位置 2.5D 规范](../../docs/standards/cad-25d.md)。** 完整入门、工作区红线与 89 个工具分类索引见 [`README.md`](../../README.md) 与自动生成的 [`docs/TOOLS.md`](../../docs/TOOLS.md)；复杂中文工艺条款、冻结实验与换盘路网契约见 [`docs/AI.md`](../../docs/AI.md)。
 
 ## 核心规则
 

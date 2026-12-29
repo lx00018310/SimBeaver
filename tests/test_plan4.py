@@ -207,6 +207,19 @@ class AgentWorkflow(unittest.TestCase):
         self.assertNotIn("private-", str(recipe))
         self.assertNotIn("new_audit", self.ok("project_recipes")["active"])
 
+    def test_extract_prior_check_output(self):
+        result = {"status": "ok", "data": {"checks": [{"status": "fail", "reason": "private-value"}]}}
+        for report, rid, bind in [(result, "private-run", True), (result["data"], "private-run", True),
+                                  ({"checks": []}, "private-run", False), (result, "private-other", False)]:
+            calls = [
+                {"name": "audit_run", "arguments": {"run_id": "private-run"}, "result": result},
+                {"name": "inspect_issue", "arguments": {"run_id": rid, "checks_report": report}},
+            ]
+            recipe = self.ok("extract_recipe", recipe_id="flow", version="1.0.0", calls=calls)
+            ref = recipe["steps"][1]["args"]["checks_report"]
+            self.assertEqual(ref, "${steps.step1.data}" if bind else "${params.checks_report}")
+            self.assertNotIn("private-", str(recipe))
+
     def fork_project(self):
         import ezdxf
 

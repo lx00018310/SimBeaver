@@ -711,8 +711,6 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
         source_matches = snap.get("source") == cur_source
         restored_manifest = None
         if "manifest_subset" in snap:
-            from cad2sim.plugins.inputs.cad_dxf import source_hash
-
             restored_manifest = ws.load_manifest()
             for key in ("active_profile", "plugins", "strategy", "strategy_params"):
                 restored_manifest.pop(key, None)
@@ -722,15 +720,8 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
             if ((profile != "baseline" and profile not in ws.list_profiles())
                     or snap["profile_key"] != model.profile_key(ws, profile)):
                 return _conflict_resp(cur_rev, request_id, "profile_changed", "目标工况文件内容已变化", profile)
-            check = dict(restored_manifest)
-            check.pop("reviewed_source", None)
-            check.pop("name", None)
-            if "sources" in check:
-                check["sources"] = [e for e in check["sources"] if e.get("role") != "diff_base"]
-            source_matches = model.digest([check, [(e["path"], source_hash(p)) for e, p in model.sources(ws)]]) == snap["source"]
+            source_matches = model.manifest_key(restored_manifest, model.source_hashes(ws)) == snap["source"]
         elif not source_matches:
-            from cad2sim.plugins.inputs.cad_dxf import source_hash
-
             candidate_strats: list[str] = []
             if restored_strategy:
                 candidate_strats.append(restored_strategy)
@@ -744,16 +735,14 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 for pid, cls in hub.registry._plugins.items():
                     if cls.manifest.kind == "strategy" and pid not in candidate_strats:
                         candidate_strats.append(pid)
-            src_hashes = [(e["path"], source_hash(p)) for e, p in model.sources(ws)]
+            src_hashes = model.source_hashes(ws)
+            manifest = ws.load_manifest()
+            if not restored_strategy and model.matches_source(snap.get("source"), manifest, src_hashes):
+                source_matches = True
             for cand_s in candidate_strats:
-                m_sim = ws.load_manifest()
-                m_sim.pop("reviewed_source", None)
-                m_sim.pop("name", None)
-                if "sources" in m_sim:
-                    m_sim["sources"] = [e for e in m_sim["sources"] if e.get("role") != "diff_base"]
-                m_sim["strategy"] = cand_s
+                m_sim = dict(manifest, strategy=cand_s)
                 _set_strategy_params(m_sim, snap.get("strategy_params"))
-                if model.digest([m_sim, src_hashes]) == snap.get("source"):
+                if model.matches_source(snap.get("source"), m_sim, src_hashes):
                     restored_strategy = cand_s
                     source_matches = True
                     break

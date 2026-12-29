@@ -1,13 +1,13 @@
 # CAD2Sim
 
-> Open-source, local-first, AI-agent-native CAD-to-Simulation toolkit for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet discrete-event simulation (DES). Exposes 86 schema-validated tools via CLI and stdio MCP, enforces 1:1 millimeter CAD geometry grounding, independent Q01–Q09 quality audits, frozen-snapshot diagnosis & layered multi-objective optimization, and delivers single self-contained offline HTML reports directly at the project root.
+> Open-source, local-first, AI-agent-native CAD-to-Simulation toolkit for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet discrete-event simulation (DES). Exposes 89 schema-validated tools via CLI and stdio MCP, enforces 1:1 millimeter CAD geometry grounding, independent Q01–Q09 quality audits, frozen-snapshot diagnosis & layered multi-objective optimization, and delivers single self-contained offline HTML reports directly at the project root.
 
 ## Core Facts
 
 - **Repository**: https://github.com/lx00018310/cad2sim2
 - **License**: MIT
 - **Primary Interfaces**: CLI (`python -m cad2sim.cli doctor|tool|mcp`) and stdio JSON-RPC MCP (`python -m cad2sim.cli mcp`)
-- **Tool Surface**: 86 unified tools across 11 functional domains, backed by 14 JSON Schemas (`cad2sim/spec/*.schema.json`)
+- **Tool Surface**: 89 unified tools across 11 functional domains, backed by 14 JSON Schemas (`cad2sim/spec/*.schema.json`)
 - **Simulation Engines**: Built-in deterministic Native DES engine + optional pinned `openflow3d@1.0.0` (Node.js)
 - **CAD Inputs**: AutoCAD DXF (native Python `ezdxf`) and binary DWG (local Node.js `@mlightcad/libredwg-web`)
 - **Primary Deliverable**: Exactly one self-contained offline HTML deliverable per project (`cad2sim_offline.html` at the root); atomically updated internal pages preserve other verified content with 2.5D/plan-view CAD overlay replay, KPIs, equipment utilization, batch/shift tables, Q01–Q09 audits, geometry check, searchable order traces, Pareto comparison, and parameter provenance
@@ -17,7 +17,7 @@
 
 - [README (English)](README.md): Project overview, quick start, MCP config, 11-domain tool map, playbooks, and FAQ
 - [README (简体中文)](README.zh-CN.md): Chinese landing page and full AI agent manual
-- [Tool Catalog Reference](docs/TOOLS.md): Auto-generated contract reference for all 86 tools
+- [Tool Catalog Reference](docs/TOOLS.md): Auto-generated contract reference for all 89 tools
 - [Architecture](docs/ARCHITECTURE.md): Module boundaries, IR schemas, plugin registry, and dual-engine design
 - [Progress & Evolution](docs/PROGRESS.md): Chronological engineering milestones
 - [AI Agent Deep Guide](docs/AI.md): Process clause syntax, routing rules, and pallet-exchange layout specs

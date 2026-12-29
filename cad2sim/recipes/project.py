@@ -122,7 +122,7 @@ def tools(catalog, register):
 
     def extract(hub, args):
         # Keep the sequence and argument types only. Never copy literal values, paths or IDs.
-        parameters, steps, seen = {}, [], {}
+        parameters, steps, seen, reports = {}, [], {}, {}
         for index, call in enumerate(args["calls"], 1):
             name = call["name"]
             if name not in READERS:
@@ -136,6 +136,11 @@ def tools(catalog, register):
                     continue
                 if key not in schema or not isinstance(schema[key].get("type"), str):
                     raise ValueError(f"无法确定参数类型 {key}")
+                if name == "inspect_issue" and key == "checks_report":
+                    ref = reports.get((call["arguments"].get("run_id"), model.digest(value)))
+                    if ref:
+                        bindings[key] = ref
+                        continue
                 identity = (key, model.digest(value), schema[key]["type"])
                 if identity not in seen:
                     param = key if key not in parameters else f"step{index}_{key}"
@@ -143,6 +148,15 @@ def tools(catalog, register):
                     seen[identity] = param
                 bindings[key] = "${params." + seen[identity] + "}"
             steps.append({"step_id": f"step{index}", "tool_id": name, "args": bindings})
+            result = call.get("result", {})
+            data = result.get("data")
+            run_id = call["arguments"].get("run_id")
+            if (name in ("run_checks", "audit_run") and result.get("status") == "ok"
+                    and run_id and result.get("run_id", run_id) == run_id
+                    and isinstance(data, dict) and isinstance(data.get("checks"), list)):
+                ref = "${steps.step" + str(index) + ".data}"
+                reports[run_id, model.digest(data)] = ref
+                reports[run_id, model.digest(result)] = ref
         recipe = {
             "recipe_id": args["recipe_id"],
             "version": args["version"],
@@ -196,7 +210,8 @@ def tools(catalog, register):
         "type": "object",
         "required": ["name", "arguments"],
         "additionalProperties": False,
-        "properties": {"name": string, "arguments": {"type": "object"}},
+        "properties": {"name": string, "arguments": {"type": "object"},
+                       "result": {"type": "object", "description": "可选的审查返回信封，后续 inspect_issue 匹配同一运行的信封或 data 时提取步骤引用"}},
     }
     register(
         "extract_recipe",

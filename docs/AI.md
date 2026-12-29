@@ -28,7 +28,7 @@
 - **局部变更必经审核**：修改模型参数必须走 `change_propose`（带 `base_revision`、`changes`、`allowed_changes`）→ 展示差异 → 用户确认后 `confirm_change`；撤回走 `restore_revision`。
 - **独立质量审查**：仿真完成后必须调用 `run_checks`（Q01–Q09）；出现 `fail` 或 `unverified` 时列出缺证或反例，禁止宣布正式结论。
 - **交付绑定 `run_id` 与根目录原子发布**：调用 `deliver_run` 指定已有 `run_id` 导出，正式 HTML 只发布到工程根目录 `cad2sim_offline.html`，按页面身份更新主仿真、KPI、3D、换盘、对比、候选、核验等内容，保留其他已登记页面；无有效轨迹时拒绝隐式重算。同名陌生文件或已手改文件返回 `conflict`。旧工程可通过 `migrate_deliverables(consolidate_root=true)` 核对已登记页面字节及摘要后合并；仅清除验证一致的旧交付，不处理未登记或历史证据。
-- **冻结实验与分层寻优权限分离**：执行瓶颈诊断与多方案寻优时，严格按 `diagnose_run`（只读）→ `create_experiment`（冻结快照）→ `propose_candidates` / `optimize_experiment`（先 Layer A 固定资源策略，获准后再 Layer B 资源边界）→ `compare_experiment` → `deliver_experiment`（更新 `cad2sim_offline.html` 的方案对比页，保持主仿真页面内容不变）→ 人工决策后 `propose_adoption`（生成标准 `changes.py` 草稿，不改确认设计）→ `confirm_change` → `run_simulation` 正式复算核对 → `deliver_run` 推进；历史复核走 `reproduce_candidate`，撤回走 `restore_revision`。缺失成本/能耗数据时一律标为未知，严禁填零或虚构达标。
+- **冻结实验与分层寻优权限分离**：执行瓶颈诊断与多方案寻优时，严格按 `diagnose_run`（只读）→ `create_experiment`（冻结快照）→ `propose_candidates` / `optimize_experiment`（先 Layer A 固定资源策略，获准后再 Layer B 资源边界）→ `compare_experiment` → `deliver_experiment`（更新 `cad2sim_offline.html` 的方案对比页，保持主仿真页面内容不变）→ 人工决策后 `propose_adoption`（生成标准 `changes.py` 草稿，不改确认设计）→ `confirm_change` → `run_simulation` 正式复算 → `verify_adopted_run` 核对首工况首种子的指标 → `deliver_run` 推进；历史复核走 `reproduce_candidate`，撤回走 `restore_revision`。缺失成本/能耗数据时一律标为未知，严禁填零或虚构达标。
 
 ## 2. 五类标准任务范例
 
@@ -107,7 +107,7 @@ python -m cad2sim.cli mcp
 
 1. 用当前工程的 `locate_labels` 返回值 `drawing` 绑定原图指纹。结合设备轮廓、引线、尺寸与通道核对坐标。路网按 CAD 模型空间的毫米坐标录入，Y 轴向上。样式、填充和尺寸文字不作为导航数据。
 2. 按 [路网契约](../cad2sim/spec/exchange_map.schema.json) 组装 `layout`。把四个功能点和工位、路口都写入 `nodes_mm`。`slots` 的键为产线名，每个值依次给出一、二号工位节点名。用 `links` 声明双向可走段，推算段标为 `estimated=true`。交叉口需显式共用节点。不支持单行约束、车辆碰撞或自动避障。仅沿提供的边按长度取最短路线，不可通行的边不要加入。
-3. 给 `export_exchange` 传入已审查且资料仍有效的 `run_id` 和 `layout`。未确认单位、资料过期、指纹不符、路线断开或裁剪范围漏掉节点时先修正。工具在工程输出目录生成单文件 HTML。检查返回的图纸解析诊断 `diagnostic` 和 DWG 展开时略过的图元统计 `skipped`，在交付时注明影响。底图按平面线稿绘制，复杂三维投影、文字、标注、填充与实体样式需对原图复核。
+3. 给 `export_exchange` 传入已审查且资料仍有效的 `run_id` 和 `layout`。未确认单位、资料过期、指纹不符、路线断开或裁剪范围漏掉节点时先修正。工具更新工程根目录 `cad2sim_offline.html` 的换盘页。检查返回的图纸解析诊断 `diagnostic` 和 DWG 展开时略过的图元统计 `skipped`，在交付时注明影响。底图按平面线稿绘制，复杂三维投影、文字、标注、填充与实体样式需对原图复核。
 4. 回放默认沿图上路线移动，计时按工况输入。选“按图量距填入”再“重新仿真”才按各工位绘制里程计时，桩切换仍按单程秒数。五段中每段的 `distance_m` 为共用里程，可用 `distance_2_m` 单独指定第二工位。分线 `cycle_s` 是交替两趟理论时长的算术平均值。转弯时间并入移动段，移载在终点停留。
 5. 网页仅保留本次试算，下载已算参数后可交给 `simulate_exchange` 和 `audit_exchange` 建立可追溯的工程记录。切换预设会丢弃未计算的输入，刷新会清除本地试算。
 

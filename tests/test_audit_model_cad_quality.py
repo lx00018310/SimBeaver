@@ -112,6 +112,33 @@ class AuditModelCadQuality(unittest.TestCase):
             self.assertEqual(ws.read_json(path), {"version": 2})
             self.assertEqual(list(path.parent.iterdir()), [path])
 
+    def test_old_diff_base_confirmation_and_restore_still_validate_primary_sources(self):
+        from cad2sim.plugins.inputs.cad_dxf import source_hash
+
+        for include_name in (False, True):
+            with self.subTest(include_name=include_name), tempfile.TemporaryDirectory() as td:
+                hub = Cad2SimHub(build_two_segment_project(Path(td) / "old"))
+                ws = hub.ws
+                saved = model.saved_design(ws)
+                manifest = ws.load_manifest()
+                manifest["sources"].append(dict(path="sources/comparison.dxf", role="diff_base", plugin="cad-dxf"))
+                ws.save_manifest(manifest)
+                if not include_name:
+                    manifest.pop("name", None)
+                manifest.pop("reviewed_source", None)
+                primary = list(model.sources(ws))
+                old = model.digest([manifest, [(e["path"], source_hash(path)) for e, path in primary]])
+                saved.update(source=old, content_key=model.digest([old, saved["design"], saved["revision"]]))
+                ws.write_json(ws.root / "design.json", saved)
+                ws.write_json(ws.revisions_dir / "legacy.json", dict(saved, revision="legacy"))
+                self.assertTrue(model.reviewed(ws))
+                self.assertEqual(changes.restore_revision(hub, "legacy")["status"], "ok")
+                self.assertTrue(hub.verify()["ok"])
+                source = primary[0][1]
+                source.write_bytes(source.read_bytes() + b"changed")
+                self.assertFalse(model.reviewed(ws))
+                self.assertEqual(changes.restore_revision(hub, "legacy")["status"], "conflict")
+
     def test_profile_restore_and_lock_recovery(self):
         with tempfile.TemporaryDirectory() as td:
             hub = Cad2SimHub(build_two_segment_project(Path(td) / "p"))

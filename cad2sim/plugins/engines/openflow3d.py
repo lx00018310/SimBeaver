@@ -267,6 +267,7 @@ class OpenFlow3DEnginePlugin(EnginePlugin):
         semantic_diffs = [
             f"单位换算：CAD2Sim 内部 {unit_m} m/单位 -> OpenFlow3D 米制 3D 地面坐标 [X, 0.8, -Y]",
             f"间距换算：中心距 {pitch_m} m - 箱长 {load_length_m} m -> 净距 spacing={spacing_m} m",
+            "首箱时刻：OpenFlow3D 可在零时刻生成首箱，原生输送在放行后一个箱距节拍入线",
             "阻塞语义：OpenFlow3D 采用段内物理占位与下游阻塞；原生内核采用入口整路径预留，两者绝对完工秒数可能存在差异",
         ]
         compile_losses: list[str] = []

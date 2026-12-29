@@ -32,16 +32,30 @@ def sources(ws):
         yield entry, path
 
 
-def source_key(ws, *, legacy=False):
+def source_hashes(ws):
     from cad2sim.plugins.inputs.cad_dxf import source_hash
 
-    manifest = ws.load_manifest()
-    manifest.pop("reviewed_source", None)
-    if not legacy and "sources" in manifest:
-        manifest["sources"] = [e for e in manifest["sources"] if e.get("role") != "diff_base"]
+    return [(e["path"], source_hash(p)) for e, p in sources(ws)]
+
+
+def manifest_key(manifest, hashes, *, legacy=False, include_diff_base=False):
+    data = dict(manifest)
+    data.pop("reviewed_source", None)
     if not legacy:
-        manifest.pop("name", None)
-    return digest([manifest, [(e["path"], source_hash(p)) for e, p in sources(ws)]])
+        data.pop("name", None)
+        if not include_diff_base and "sources" in data:
+            data["sources"] = [e for e in data["sources"] if e.get("role") != "diff_base"]
+    return digest([data, hashes])
+
+
+def source_key(ws, *, legacy=False):
+    return manifest_key(ws.load_manifest(), source_hashes(ws), legacy=legacy)
+
+
+def matches_source(stored, manifest, hashes):
+    return (stored == manifest_key(manifest, hashes)
+            or stored == manifest_key(manifest, hashes, include_diff_base=True)
+            or stored == manifest_key(manifest, hashes, legacy=True))
 
 
 def profile_key(ws, name=None):
@@ -56,15 +70,11 @@ def saved_design(ws):
 
 def reviewed(ws):
     conf = saved_design(ws)
-    source = source_key(ws)
-    if conf:
-        stored = conf.get("source")
-        return (stored == source or stored == source_key(ws, legacy=True)) and conf.get("content_key") == digest(
-            [stored, conf.get("design"), conf.get("revision")]
-        )
-    approved = ws.load_manifest().get("reviewed_source")
-    # Before display-only renames were supported the digest also included name.
-    return approved == source or bool(approved and approved == source_key(ws, legacy=True))
+    manifest = ws.load_manifest()
+    stored = conf.get("source") if conf else manifest.get("reviewed_source")
+    if not stored or not matches_source(stored, manifest, source_hashes(ws)):
+        return False
+    return not conf or conf.get("content_key") == digest([stored, conf.get("design"), conf.get("revision")])
 
 
 def current_design(ws):
