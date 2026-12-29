@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 import gzip
+import colorsys
+import zlib
 import html
 import json
 import re
@@ -17,17 +19,39 @@ from typing import Any
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-# Banned dark-surface hex tokens when used as backgrounds
-_DARK_BG_PATTERN = re.compile(
-    r"background(?:-color)?\s*:\s*[^;}\n]*(?:#0c1422|#0f172a|#101d30|#142938|#172739|#1e293b|#1e3a8a)",
-    re.IGNORECASE,
-)
+_COLOR = re.compile(r"#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^)]*\)|\b(?:black|blue|orange|yellow|purple|navy|cyan|magenta)\b", re.I)
+_CAD_SELECTOR = re.compile(r"""(?:^|[\s>])(?:svg|canvas)\b|\.cad-figure\b|\[data-cad-visual=["']?true["']?\]""", re.I)
 
-# Banned non-green / non-red accent hex colors (blue, sky, amber, yellow, orange, purple)
-_FORBIDDEN_ACCENT_PATTERN = re.compile(
-    r"(?:#2563eb|#1d4ed8|#3b82f6|#0ea5e9|#60a5fa|#eff6ff|#bfdbfe|#d97706|#b45309|#f59e0b|#fbbf24|#fffbeb|#fde68a|#7c3aed|#9333ea)",
-    re.IGNORECASE,
-)
+
+def _color_issue(prop, token):
+    token = token.lower()
+    if token.startswith("#"):
+        value = token[1:]
+        if len(value) in (3, 4):
+            value = "".join(c * 2 for c in value)
+        if len(value) not in (6, 8) or (len(value) == 8 and int(value[6:], 16) < 64):
+            return
+        rgb = [int(value[i:i+2], 16) / 255 for i in (0, 2, 4)]
+    elif "(" in token:
+        nums = re.findall(r"[\d.]+%?", token)
+        if len(nums) < 3:
+            return
+        if len(nums) > 3 and float(nums[3].rstrip("%")) < 0.25:
+            return
+        if token.startswith("hsl"):
+            rgb = colorsys.hls_to_rgb(float(nums[0])/360, float(nums[2].rstrip("%"))/100, float(nums[1].rstrip("%"))/100)
+        else:
+            rgb = [float(n.rstrip("%")) / (100 if n.endswith("%") else 255) for n in nums[:3]]
+    elif token == "black":
+        rgb = [0, 0, 0]
+    else:
+        return "forbidden_accent_color"
+    hue, _, _ = colorsys.rgb_to_hsv(*rgb)
+    if ("background" in prop or prop.startswith("--bg")) and max(rgb) < .42:
+        return "dark_background_forbidden"
+    if max(rgb) - min(rgb) > .19 and 13 < hue*360 < 347 and not 85 <= hue*360 <= 179:
+        return "forbidden_accent_color"
+
 
 LIGHT_PORTAL_CSS = """<style>
 *{box-sizing:border-box}
@@ -59,11 +83,11 @@ def load_light_scrollspy_js() -> str:
 
 
 def encode_page_b64_gz(html_text: str) -> str:
-    return base64.b64encode(gzip.compress(html_text.encode("utf-8"), compresslevel=6)).decode("ascii")
+    return base64.b64encode(gzip.compress(html_text.encode("utf-8"), compresslevel=6, mtime=0)).decode("ascii")
 
 
 def decode_page_b64_gz(b64_gz: str) -> str:
-    return gzip.decompress(base64.b64decode(b64_gz)).decode("utf-8")
+    return gzip.decompress(base64.b64decode(b64_gz, validate=True)).decode("utf-8")
 
 
 def extract_portal_pages(portal_html: str) -> list[dict[str, Any]]:
@@ -74,12 +98,15 @@ def extract_portal_pages(portal_html: str) -> list[dict[str, Any]]:
         flags=re.S,
     )
     if not m:
-        return []
+        return [{"id": "single_page", "title": "single_page", "html": portal_html}]
     raw_pages = json.loads(m.group(1))
+    if not isinstance(raw_pages, list) or not raw_pages or not all(
+            isinstance(p, dict) and isinstance(p.get("data"), str) and p.get("data") for p in raw_pages):
+        raise ValueError("缺少有效的离线页签")
     out: list[dict[str, Any]] = []
     for p in raw_pages:
         val = p.get("data", "")
-        decoded = decode_page_b64_gz(val) if isinstance(val, str) and not val.lstrip().startswith("<") else str(val)
+        decoded = decode_page_b64_gz(val)
         out.append({**p, "html": decoded})
     return out
 
@@ -109,8 +136,12 @@ def render_light_page(
         raise ValueError("sections must be a non-empty list")
 
     sec_blocks: list[str] = []
+    ids = set()
     for idx, sec in enumerate(sections, start=1):
         sec_id = html.escape(str(sec.get("id") or f"sec-{idx}"))
+        if sec_id in ids:
+            raise ValueError("板块编号重复")
+        ids.add(sec_id)
         sec_title = html.escape(str(sec.get("title") or f"板块 {idx}"))
         parts: list[str] = []
 
@@ -221,6 +252,8 @@ def render_light_portal(
             }
         )
 
+    if len({p["id"] for p in packed}) != len(packed):
+        raise ValueError("页签编号重复")
     pages_json = json.dumps(packed, ensure_ascii=True, separators=(",", ":")).replace("</", "<\\/")
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -303,16 +336,10 @@ if (pages.length) openTab(0);
 </html>"""
 
 
-_CAD_SCOPED_CSS_RULE = re.compile(
-    r"(?:^|[}\n])\s*(?:[^{};]*?(?:\.cad-figure|\[data-cad-visual|\bsvg\b|\bcanvas\b)[^{};]*)\{[^{}]*\}",
-    re.IGNORECASE | re.S,
-)
-
-
 def _strip_cad_visual_containers(html_text: str) -> str:
     """Remove balanced HTML containers marked with data-cad-visual or class='... cad-figure ...'."""
     marker_re = re.compile(
-        r"<(?P<tag>div|figure|section|article)\b[^>]*(?:data-cad-visual\b|\bclass=[\"'][^\"']*\bcad-figure\b[^\"']*[\"'])[^>]*>",
+        r"<(?P<tag>div|figure|section|article)\b[^>]*(?:data-cad-visual\s*=\s*['\"]?true\b|\bclass=[\"'][^\"']*\bcad-figure\b[^\"']*[\"'])[^>]*>",
         re.IGNORECASE,
     )
     out: list[str] = []
@@ -338,7 +365,11 @@ def _strip_cad_visual_containers(html_text: str) -> str:
             elif not token.endswith("/>"):
                 depth += 1
             scan = tm.end()
-        pos = scan
+        if depth or not re.search(r"<(?:svg|canvas)\b", html_text[m.end():scan], re.I):
+            out.append(m.group(0))
+            pos = m.end()
+        else:
+            pos = scan
     return "".join(out)
 
 
@@ -353,37 +384,35 @@ def _strip_cad_visual_regions(html_text: str) -> str:
     cleaned = _strip_cad_visual_containers(cleaned)
     cleaned = re.sub(r"<svg\b[^>]*>.*?</svg>", "", cleaned, flags=re.S | re.I)
     cleaned = re.sub(r"<canvas\b[^>]*>.*?</canvas>", "", cleaned, flags=re.S | re.I)
-    cleaned = re.sub(
-        r"(<style\b[^>]*>)(.*?)(</style>)",
-        lambda m: m.group(1) + _CAD_SCOPED_CSS_RULE.sub("\n", m.group(2)) + m.group(3),
-        cleaned,
-        flags=re.S | re.I,
-    )
     return cleaned
 
 
-def _check_single_html_page(html_text: str, label: str) -> list[dict[str, str]]:
-    issues: list[dict[str, str]] = []
-    # Strip <script> and exempt CAD/modeling visual regions (<svg>, <canvas>, .cad-figure, data-cad-visual)
-    cleaned = _strip_cad_visual_regions(html_text)
-
-    if _DARK_BG_PATTERN.search(cleaned):
-        issues.append(
-            {
-                "scope": label,
-                "code": "dark_background_forbidden",
-                "message": "检测到非图纸区域的深色背景色值（如 #0c1422 / #0f172a / #1e3a8a），违反全站统一浅色规范（图纸/建模图形请置于 <svg>/<canvas> 或 data-cad-visual='true' 容器内）。",
-            }
-        )
-    bad_accent = _FORBIDDEN_ACCENT_PATTERN.search(cleaned)
-    if bad_accent:
-        issues.append(
-            {
-                "scope": label,
-                "code": "forbidden_accent_color",
-                "message": f"检测到非图纸区域的非绿/非红强调色 {bad_accent.group(0)}，违反黑字浅底仅允许绿/红双强调色规范（图纸/建模图形请置于 <svg>/<canvas> 或 data-cad-visual='true' 容器内）。",
-            }
-        )
+def _check_single_html_page(html_text: str, label: str, shell=False) -> list[dict[str, str]]:
+    issues = []
+    srcdoc = re.compile(r"""<iframe\b[^>]*?\bsrcdoc\s*=\s*(["'])(.*?)\1""", re.I | re.S)
+    for _, embedded in srcdoc.findall(html_text):
+        issues.extend(_check_single_html_page(html.unescape(embedded), label + ":srcdoc"))
+    cleaned = _strip_cad_visual_regions(srcdoc.sub("<iframe ", html_text))
+    css = []
+    for style in re.findall(r"<style\b[^>]*>(.*?)</style>", cleaned, re.S | re.I):
+        for selector, props in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", style, flags=re.S)):
+            if not all(_CAD_SELECTOR.search(part.strip()) for part in selector.split(",")):
+                css.append(props)
+    css.extend(value for _, value in re.findall(r"""\bstyle\s*=\s*(['"])(.*?)\1""", cleaned, re.I | re.S))
+    for js in re.findall(r"<script\b[^>]*>(.*?)</script>", html_text, re.I | re.S):
+        for prop, value in re.findall(r"""\.style\.(background(?:Color)?|color|cssText)\s*=\s*['"]([^'"]+)""", js):
+            css.append(value if prop == "cssText" else prop + ":" + value)
+    found = set()
+    for prop, value in re.findall(r"([\w-]+)\s*:\s*([^;{}]+)", ";".join(css)):
+        for token in _COLOR.findall(value):
+            code = _color_issue(prop.lower(), token)
+            if code and code not in found:
+                found.add(code)
+                issues.append({"scope": label, "code": code, "message": f"非图纸区域样式不符合浅色双色规范：{prop} {token}"})
+    if shell:
+        if not re.search(r"iframe\[hidden\]\s*\{[^}]*display\s*:\s*none", cleaned):
+            issues.append({"scope": label, "code": "portal_iframe_hidden_missing", "message": "缺少隐藏非活动页签规则"})
+        return issues
     if re.search(r'<body\b[^>]*\bclass=["\'][^"\']*\bdeck-mode\b', cleaned, flags=re.I):
         issues.append(
             {
@@ -421,37 +450,24 @@ def validate_light_ui_html(html_text: str) -> dict[str, Any]:
     issues: list[dict[str, str]] = []
     checked_tabs: list[str] = []
 
-    m = re.search(
-        r'<script\s+type="application/json"\s+id="cad2sim-pages">(.*?)</script>',
-        html_text,
-        flags=re.S,
-    )
-    if m:
-        shell_head = html_text[: m.start()]
-        if _DARK_BG_PATTERN.search(shell_head):
-            issues.append(
-                {
-                    "scope": "portal_shell",
-                    "code": "dark_portal_shell_forbidden",
-                    "message": "外层多页签顶栏/壳子存在深色背景，必须统一使用浅色白底顶栏。",
-                }
-            )
-        if "iframe[hidden]" not in shell_head:
-            issues.append(
-                {
-                    "scope": "portal_shell",
-                    "code": "portal_iframe_hidden_missing",
-                    "message": "外层多页签壳子缺少 iframe[hidden]{display:none} 规则，会导致页签切换被首页 iframe 遮挡。",
-                }
-            )
-        pages = extract_portal_pages(html_text)
-        for idx, p in enumerate(pages):
-            tab_name = str(p.get("title") or f"tab-{idx + 1}")
-            checked_tabs.append(tab_name)
-            issues.extend(_check_single_html_page(p["html"], f"tab:{tab_name}"))
-    else:
-        checked_tabs.append("single_page")
-        issues.extend(_check_single_html_page(html_text, "single_page"))
+    def visit(doc, label, depth):
+        if depth > 10:
+            raise ValueError("离线页签嵌套过深")
+        if 'id="cad2sim-pages"' in doc:
+            pages = extract_portal_pages(doc)
+            if "data" not in pages[0] or len({p.get("id") for p in pages}) != len(pages):
+                raise ValueError("离线页签缺少索引或编号重复")
+            issues.extend(_check_single_html_page(doc, label + ":portal", shell=True))
+            for p in pages:
+                visit(p["html"], str(p.get("title") or p.get("id")), depth+1)
+        else:
+            checked_tabs.append(label)
+            issues.extend(_check_single_html_page(doc, label))
+
+    try:
+        visit(html_text, "single_page", 0)
+    except (ValueError, OSError, TypeError, EOFError, zlib.error) as exc:
+        issues.append({"code": "invalid_page", "scope": "portal", "message": str(exc)})
 
     return {
         "ok": len(issues) == 0,

@@ -1,6 +1,6 @@
 # CAD2Sim UI 可读性规范（黑字浅底 + 绿/红双强调色版）
 
-> 跨项目通用技能：`D:\00_personalwork\00_DeoddSkill\deodd-html-readability\`。本仓库内已固化为程序化工具 `compose_report_html`、`check_html_ui` 与 `cad2sim/gui/light_ui.py`、`cad2sim/gui/static/light_ui.css`。
+> 本仓库内已固化为程序化工具 `compose_report_html`、`check_html_ui` 与 `cad2sim/gui/light_ui.py`、`cad2sim/gui/static/light_ui.css`。
 
 ## 1. 核心原则：锁死视觉，放开内容
 

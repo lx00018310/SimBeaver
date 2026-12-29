@@ -6,8 +6,8 @@
 <title>CAD2Sim 多方案离线对比与 2.5D 回放</title>
 <style>
   :root{
-    --bg:#f5f7fa;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
-    --accent:#2563eb;--accent-soft:#eff6ff;--ok:#0f766e;--warn:#b45309;--bad:#b91c1c;
+    --bg:#f4f6fa;--card:#ffffff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;
+    --accent:#059669;--accent-soft:#ecfdf5;--ok:#0f766e;--warn:#dc2626;--bad:#b91c1c;
     --radius:14px;--shadow:0 1px 3px rgba(15,23,42,.05),0 1px 2px rgba(15,23,42,.03);
   }
   *{box-sizing:border-box}
@@ -18,15 +18,15 @@
   .brand .sub{font-size:11.5px;color:var(--muted)}
   .deck-tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .deck-tab{border:1px solid var(--line);background:#fff;color:#475569;border-radius:999px;padding:5px 12px;font-size:12.5px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
-  .deck-tab:hover{border-color:#93c5fd;color:var(--accent);background:#f8fafc}
+  .deck-tab:hover{border-color:#a7f3d0;color:var(--accent);background:#f8fafc}
   .deck-tab.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
   .deck-tab .idx{font-size:11px;opacity:.8;font-variant-numeric:tabular-nums}
   .top-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   .badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;border:1px solid transparent}
   .b-ok{background:#ecfdf5;color:var(--ok);border-color:#a7f3d0}
-  .b-warn{background:#fffbeb;color:var(--warn);border-color:#fde68a}
+  .b-warn{background:#fef2f2;color:var(--warn);border-color:#fecaca}
   .b-bad{background:#fef2f2;color:var(--bad);border-color:#fecaca}
-  .b-info{background:#eff6ff;color:var(--accent);border-color:#bfdbfe}
+  .b-info{background:#ecfdf5;color:var(--accent);border-color:#a7f3d0}
   .mode-btn{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:500;cursor:pointer}
   .mode-btn:hover{border-color:var(--accent);color:var(--accent)}
 
@@ -42,7 +42,7 @@
   .slide-q{margin:3px 0 0;font-size:13px;color:var(--muted)}
 
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;box-shadow:var(--shadow)}
-  .verdict-banner{background:linear-gradient(135deg,#eff6ff 0%,#f8fafc 100%);border:1px solid #bfdbfe;border-radius:var(--radius);padding:16px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
+  .verdict-banner{background:linear-gradient(135deg,#ecfdf5 0%,#f8fafc 100%);border:1px solid #a7f3d0;border-radius:var(--radius);padding:16px 20px;display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
   .verdict-title{font-size:16px;font-weight:700;color:#0f172a;margin:0 0 4px}
   .verdict-sub{font-size:13px;color:#334155;margin:0}
 
@@ -53,21 +53,21 @@
 
   .rec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
   .rec-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:#fff;display:flex;flex-direction:column;gap:6px;box-shadow:var(--shadow)}
-  .rec-card.primary{border-color:#60a5fa;background:var(--accent-soft)}
+  .rec-card.primary{border-color:#059669;background:var(--accent-soft)}
   .rec-card.unavail{opacity:.78;background:#f8fafc}
 
   .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   select,input,button{font:inherit;padding:6px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:var(--ink);font-size:13px}
   button{cursor:pointer}
   button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
-  button.primary:hover{background:#1d4ed8}
+  button.primary:hover{background:#047857}
   button:disabled{opacity:.45;cursor:not-allowed}
 
   .table-wrap{overflow:auto;max-height:58vh;border:1px solid var(--line);border-radius:10px;background:#fff}
   table{width:100%;border-collapse:collapse;font-size:13px}
   th,td{padding:9px 11px;border-bottom:1px solid #edf2f7;text-align:left;vertical-align:top}
   th{background:#f8fafc;position:sticky;top:0;z-index:1;white-space:nowrap;color:#334155;font-weight:600}
-  tr.selected-row{background:#eff6ff}
+  tr.selected-row{background:#ecfdf5}
   tr.excluded-row{background:#fff5f5;color:#7f1d1d}
 
   .stage-wrap{position:relative;width:100%;height:calc(100vh - 285px);min-height:460px;background:#eef2f7;border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -80,7 +80,7 @@
 
   .two-col{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
   .muted{color:var(--muted);font-size:12px}
-  .note-box{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#78350f}
+  .note-box{background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#991b1b}
   .layout-diff-banner{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:9px 12px;font-size:12.5px}
   code{background:#f1f5f9;padding:2px 6px;border-radius:5px;font-size:12px;color:#0f172a}
 
@@ -97,14 +97,16 @@
   .nav-btn{border:1px solid #cbd5e1;background:#fff;color:var(--ink);border-radius:10px;padding:7px 14px;font-size:13px;font-weight:500;cursor:pointer}
   .nav-btn:hover:not(:disabled){border-color:var(--accent);color:var(--accent);background:#f8fafc}
   .nav-btn.next{background:var(--accent);border-color:var(--accent);color:#fff}
-  .nav-btn.next:hover:not(:disabled){background:#1d4ed8;color:#fff}
+  .nav-btn.next:hover:not(:disabled){background:#047857;color:#fff}
   @media print{
     body.deck-mode section.slide{display:flex !important;page-break-after:always}
     .topbar,.deck-footer{display:none !important}
   }
+
+  body{background:#f4f6fa}.page-box{background:white;border:1px solid #e5e7eb;border-radius:16px;padding:24px;scroll-margin-top:100px;margin-bottom:16px}#toggleLayoutMode{display:none}
 </style>
 </head>
-<body class="deck-mode">
+<body class="scroll-mode">
 <header class="topbar">
   <div class="brand">
     <h1 id="pageTitle">CAD2Sim 多方案离线对比</h1>
@@ -120,7 +122,7 @@
 
 <main class="deck">
   <!-- Slide 1: 推荐结论与总览 -->
-  <section class="slide active" id="secOverview" data-title="推荐结论" data-question="最终该选哪个方案？相比基准提升了多少？">
+  <section class="slide page-box active" id="secOverview" data-title="推荐结论" data-question="最终该选哪个方案？相比基准提升了多少？">
     <div class="slide-head">
       <div>
         <div class="slide-eyebrow">SLIDE 01 · 决策总览</div>
@@ -154,7 +156,7 @@
   </section>
 
   <!-- Slide 2: 候选方案对比总表 -->
-  <section class="slide" id="secTable" data-title="候选对比表" data-question="全部候选方案在关键指标上如何排序？">
+  <section class="slide page-box" id="secTable" data-title="候选对比表" data-question="全部候选方案在关键指标上如何排序？">
     <div class="slide-head">
       <div>
         <div class="slide-eyebrow">SLIDE 02 · 方案横向对比</div>
@@ -193,7 +195,7 @@
   </section>
 
   <!-- Slide 3: 2.5D 交互回放 -->
-  <section class="slide" id="secReplay" data-title="2.5D 回放" data-question="选中方案在原图坐标上实际如何运行？">
+  <section class="slide page-box" id="secReplay" data-title="2.5D 回放" data-question="选中方案在原图坐标上实际如何运行？">
     <div class="slide-head">
       <div>
         <div class="slide-eyebrow">SLIDE 03 · 现场运行验证</div>
@@ -233,7 +235,7 @@
   </section>
 
   <!-- Slide 4: 瓶颈诊断与批次下钻 -->
-  <section class="slide" id="secDrilldown" data-title="瓶颈与下钻" data-question="选中方案的批次耗时与瓶颈诊断和基准有何差异？">
+  <section class="slide page-box" id="secDrilldown" data-title="瓶颈与下钻" data-question="选中方案的批次耗时与瓶颈诊断和基准有何差异？">
     <div class="slide-head">
       <div>
         <div class="slide-eyebrow">SLIDE 04 · 归因与排除明细</div>
@@ -282,7 +284,7 @@ function clockStr(t) {
 // Slide Deck Navigation Controller
 const slides = [...document.querySelectorAll('section.slide')];
 let currentSlideIdx = 0;
-let scrollMode = false;
+const scrollMode = true;
 
 function renderDeckChrome() {
   const tabs = $('deckTabs');
@@ -305,7 +307,7 @@ function goSlide(idx) {
   currentSlideIdx = idx;
   slides.forEach((s, i) => s.classList.toggle('active', i === idx));
   renderDeckChrome();
-  window.scrollTo({top: 0, behavior: 'instant'});
+  slides[idx].scrollIntoView({block:'start'});
   if (slides[idx].id === 'secReplay' && activeBundle) {
     requestAnimationFrame(() => {
       renderer.bgKey = null;
@@ -317,27 +319,6 @@ function goSlide(idx) {
 
 $('prevSlideBtn').onclick = () => goSlide(currentSlideIdx - 1);
 $('nextSlideBtn').onclick = () => goSlide(currentSlideIdx + 1);
-$('toggleLayoutMode').onclick = () => {
-  scrollMode = !scrollMode;
-  document.body.classList.toggle('scroll-mode', scrollMode);
-  document.body.classList.toggle('deck-mode', !scrollMode);
-  $('toggleLayoutMode').textContent = scrollMode ? 'PPT 翻页' : '全页滚动';
-  if (activeBundle) {
-    requestAnimationFrame(() => {
-      renderer.bgKey = null;
-      renderer.fit = renderer._computeFit(activeBundle.layout);
-      paint();
-    });
-  }
-};
-document.addEventListener('keydown', e => {
-  if (scrollMode) return;
-  const tag = (e.target && e.target.tagName || '').toLowerCase();
-  if (['input', 'textarea', 'select'].includes(tag)) return;
-  if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); goSlide(currentSlideIdx + 1); }
-  else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); goSlide(currentSlideIdx - 1); }
-});
-
 // Pure binary-search timeline evaluator
 function upper(rows, t, get = x => x) {
   let a = 0, b = rows.length;
@@ -594,7 +575,7 @@ function switchCandidate(candId, jumpToReplay = false) {
   paint();
   renderDrilldown(candId);
   renderTable();
-  if (jumpToReplay && !scrollMode) goSlide(2);
+  if (jumpToReplay) goSlide(2);
   return true;
 }
 
@@ -677,7 +658,7 @@ function renderRecommendations() {
       <div><code>${esc(r.candidate_id)}</code> · ${esc(r.layer)} · ${esc(r.strategy)}</div>
       <div class="muted">${esc(r.scope_qualification || r.basis)}</div>
       <div style="font-size:12.5px">${esc(deltaItems)}</div>
-      ${(r.risks || []).length ? `<div class="muted" style="color:#b45309">风险：${esc(r.risks.join('；'))}</div>` : ''}
+      ${(r.risks || []).length ? `<div class="muted" style="color:#dc2626">风险：${esc(r.risks.join('；'))}</div>` : ''}
       ${canReplay ? `<button onclick="switchCandidate('${esc(r.candidate_id)}', true)" style="align-self:flex-start;margin-top:4px">切换 2.5D 回放 →</button>` : `<div class="muted">按需导出回放</div>`}
     </div>`;
   }).join('');

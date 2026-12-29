@@ -4,11 +4,15 @@ function initDeoddScrollNav(navSelector = '#navPills', sectionSelector = 'sectio
   const sections = [...document.querySelectorAll(sectionSelector)].filter(s => !s.hidden);
   if (!nav || !sections.length) return;
 
-  nav.innerHTML = sections.map((s, i) => {
+  nav.replaceChildren(...sections.map((s, i) => {
     const label = s.dataset.title || s.id || `板块 ${i + 1}`;
     const num = String(i + 1).padStart(2, '0');
-    return `<button class="nav-pill${i === 0 ? ' active' : ''}" type="button" data-i="${i}">${num} ${label}</button>`;
-  }).join('');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nav-pill' + (i === 0 ? ' active' : '');
+    button.textContent = num + ' ' + label;
+    return button;
+  }));
 
   const btns = [...nav.querySelectorAll('.nav-pill')];
   const setActive = (idx) => btns.forEach((b, k) => b.classList.toggle('active', k === idx));

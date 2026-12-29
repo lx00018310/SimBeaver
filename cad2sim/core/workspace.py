@@ -325,7 +325,8 @@ class ProjectWorkspace:
         return value
 
     def delivery_filename(self, kind: str, **ids) -> str:
-        self._legacy_filename(kind, **ids)  # validate the original page identifiers
+        if kind != "analysis":
+            self._legacy_filename(kind, **ids)
         return offline.FILENAME
 
     def _legacy_filename(
@@ -384,7 +385,7 @@ class ProjectWorkspace:
     def load_deliveries(self) -> dict[str, Any]:
         return self.read_json(self.deliveries_ledger_path, {})
 
-    def _registered_pages(self, ledger: dict, conflict_policy: str):
+    def _registered_pages(self, ledger: dict, conflict_policy: str, replacing=None):
         """Under the project lock, read only registered, verified files with known names."""
         pages, retire = {}, {}
         target = self.delivery_target(offline.FILENAME)
@@ -398,7 +399,7 @@ class ProjectWorkspace:
             if prev and prev.get("sha256") == sha:
                 pages.update(offline.unpack(original, prev))
             else:
-                if conflict_policy == "reject":
+                if conflict_policy == "reject" or (prev and not prev.get("pages") and offline.page_id(prev) != replacing):
                     raise DeliveryConflictError(
                         f"{target.name} 已被手动修改或未登记，已保留原件。请检查后显式指定冲突策略。",
                         filename=target.name, existing_sha256=sha,
@@ -564,7 +565,6 @@ class ProjectWorkspace:
         with self.write_lock():
             if verify_under_lock is not None:
                 verify_under_lock()
-            pages, retire, original, backup_path = self._registered_pages(self.load_deliveries(), conflict_policy)
             new_sha256 = hashlib.sha256(content).hexdigest()
             record: dict[str, Any] = {
                 "filename": filename,
@@ -583,8 +583,7 @@ class ProjectWorkspace:
             if extra_meta:
                 record["meta"] = extra_meta
             key = offline.page_id(record)
-            if kind == "html-bundle":
-                pages.pop("verification", None)
+            pages, retire, original, backup_path = self._registered_pages(self.load_deliveries(), conflict_policy, key)
             pages[key] = (record, content)
             out = self._store_pages(pages, retire, original, key)
         if backup_path is not None:

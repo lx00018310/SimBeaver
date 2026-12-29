@@ -95,6 +95,16 @@ class SingleOffline(unittest.TestCase):
         self.assertEqual(len(self.pages()), 3)
         self.assertFalse(other.exists())
 
+    def test_modified_single_page_cannot_disappear_on_other_export(self):
+        self.publish("html-bundle", b"main")
+        self.path.write_bytes(b"changed")
+        for policy in ("overwrite", "backup_and_replace"):
+            with self.assertRaises(DeliveryConflictError):
+                self.publish("report-html", b"kpi", conflict_policy=policy)
+            self.assertEqual(self.path.read_bytes(), b"changed")
+        with self.assertRaises(ValueError):
+            offline.unpack(b"bad", {"sha256": hashlib.sha256(b"bad").hexdigest(), "pages": {"x": {}}})
+
     def test_missing_registered_root_refuses_new_publish(self):
         self.publish("html-bundle", b"main")
         self.publish("report-html", b"report")

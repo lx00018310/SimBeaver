@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 :root{
   --bg:#eef3f7;--card:#ffffff;--ink:#102436;--muted:#5c6f82;--line:#d8e2ea;
-  --green:#08776c;--soft:#e5f5f1;--accent:#1062cd;--amber:#b45309;--amber-bg:#fef3c7;
+  --green:#08776c;--soft:#e5f5f1;--accent:#059669;--amber:#dc2626;--amber-bg:#fef2f2;
   --red:#b91c1c;--red-bg:#fee2e2;--shadow:0 8px 28px rgba(16,36,54,.07);
 }
 html{scroll-behavior:smooth}
@@ -59,10 +59,10 @@ h1,h2,h3,p{margin:0}h3{font-size:14px;color:var(--ink)}
 
 button,select,input{font:inherit;border:1px solid #cad6df;color:inherit;background:#fff;border-radius:8px;padding:7px 12px;min-width:0}
 button{cursor:pointer;font-weight:600;white-space:nowrap;line-height:20px;font-size:13px;transition:.15s}
-button:hover{border-color:#6b9eaa;background:#f1f9f8}
+button:hover{border-color:#059669;background:#f1f9f8}
 button:disabled{opacity:.4;pointer-events:none}
 button.primary{background:var(--green);border-color:var(--green);color:#fff}
-button.primary:hover{background:#075f57}
+button.primary:hover{background:#047857}
 input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;border:0}
 
 /* Slide 1: Executive Summary */
@@ -78,7 +78,7 @@ input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;bord
 .summary-panel{background:#f8fafc;border:1px solid var(--line);border-radius:12px;padding:16px 18px}
 .summary-panel h3{margin-bottom:12px;font-size:14px}
 .alert-ok{background:var(--soft);border:1px solid #b5e4d9;color:var(--green);border-radius:10px;padding:12px 14px;font-size:13px;font-weight:600}
-.alert-warn{background:var(--amber-bg);border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:8px}
+.alert-warn{background:var(--amber-bg);border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:8px}
 .alert-fail{background:var(--red-bg);border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:8px}
 .summary-cta{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #ebf0f4}
 
@@ -86,7 +86,7 @@ input[type=range]{accent-color:var(--green);cursor:pointer;flex:1;padding:0;bord
 .scene{overflow:hidden}
 #dockLive:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:6px;padding:8px 14px;background:#eef5f8}
 #dockLive div{padding:6px;background:white;border-radius:6px;font-size:12px;min-width:0}
-#dockLive b{color:#0369a1;margin-right:4px}
+#dockLive b{color:#059669;margin-right:4px}
 #dockLive progress{display:block;width:100%;height:6px;accent-color:#008778}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
 .stats>div{padding:11px 18px;border-right:1px solid var(--line)}
@@ -124,7 +124,7 @@ td{overflow-wrap:anywhere}
 .kv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px}
 .kv-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #e2e8f0;font-size:13px}
 .warn-list{display:grid;gap:6px;margin-top:10px}
-.warn-item{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12.5px}
+.warn-item{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 12px;font-size:12.5px}
 .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .toolbar input{min-width:220px;padding:6px 10px;font-size:13px}
 .group{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -180,7 +180,7 @@ header{background:rgba(255,255,255,.96);backdrop-filter:blur(10px);padding:10px 
 .deck-tab.active{background:var(--green);border-color:var(--green);color:#fff;font-weight:600;box-shadow:0 2px 6px rgba(5,150,105,.2)}
 #deckModeBtn,.deck-mode-btn,#deckFooter,.deck-footer{display:none!important}
 main{max-width:1380px;margin:0 auto;padding:20px 22px 48px;display:flex;flex-direction:column;gap:20px}
-main > section.slide{display:block!important;background:#ffffff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);scroll-margin-top:68px}
+main > section.slide:not([hidden]){display:block!important;background:#ffffff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);scroll-margin-top:68px}
 main > section.slide[hidden]{display:none!important}
 main > section.slide.pad{padding:24px 26px}
 main > section.slide.scene{overflow:hidden}
@@ -218,7 +218,7 @@ input[type=range]{accent-color:var(--green)}
 
 <main>
   <!-- Slide 1: Executive Summary -->
-  <section id="slide-summary" class="slide card pad" data-slide-title="结论总览">
+  <section id="slide-summary" class="page-box slide card pad" data-slide-title="结论总览">
     <div class="hero-banner-wrap">
       <div class="kicker">01 · 方案结论总览</div>
       <h1 class="hero-headline" id="summaryHeadline">正在加载仿真结论…</h1>
@@ -241,9 +241,9 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 2: 2.5D Playback & Plan View -->
-  <section id="sec-stage" class="slide card scene" data-slide-title="回放与核图">
+  <section id="sec-stage" class="page-box slide card scene" data-slide-title="回放与核图">
     <div class="stats" id="stats"></div>
-    <div class="stage">
+    <div class="stage cad-figure">
       <canvas id="simCanvas"></canvas>
       <div id="geometryStatus" hidden></div>
       <div class="zoom">
@@ -277,7 +277,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 3 (Conditional): Shipping & Truck Loading -->
-  <section id="shipping" class="slide card pad" data-slide-title="出库与装车" hidden>
+  <section id="shipping" class="page-box slide card pad" data-slide-title="出库与装车" hidden>
     <div class="slide-head">
       <div>
         <div class="kicker">专项分析 · 整车装运</div>
@@ -290,7 +290,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 4: KPI & Equipment Utilization -->
-  <section id="sec-kpi" class="slide card pad" data-slide-title="KPI与利用率">
+  <section id="sec-kpi" class="page-box slide card pad" data-slide-title="KPI与利用率">
     <div class="slide-head">
       <div>
         <div class="kicker">产能与负荷</div>
@@ -305,7 +305,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 5: Independent Audit, Geometry Check & Ledger -->
-  <section id="sec-audit" class="slide card pad" data-slide-title="审查与核验">
+  <section id="sec-audit" class="page-box slide card pad" data-slide-title="审查与核验">
     <div class="slide-head">
       <div>
         <div class="kicker">可信度与证据</div>
@@ -340,7 +340,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 6: Routes & Conveyor Capacities -->
-  <section id="sec-routes" class="slide card pad" data-slide-title="路径与容量">
+  <section id="sec-routes" class="page-box slide card pad" data-slide-title="路径与容量">
     <div class="slide-head">
       <div>
         <div class="kicker">拓扑与能力</div>
@@ -361,7 +361,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 7: Order Execution Details -->
-  <section id="sec-orders" class="slide card pad" data-slide-title="订单明细">
+  <section id="sec-orders" class="page-box slide card pad" data-slide-title="订单明细">
     <div class="slide-head">
       <div>
         <div class="kicker">数据附录 · 逐单追溯</div>
@@ -376,7 +376,7 @@ input[type=range]{accent-color:var(--green)}
   </section>
 
   <!-- Slide 8: Effective Params, Sources & Assumptions -->
-  <section id="sec-params" class="slide card pad" data-slide-title="参数与依据">
+  <section id="sec-params" class="page-box slide card pad" data-slide-title="参数与依据">
     <div class="slide-head">
       <div>
         <div class="kicker">数据附录 · 复现依据</div>

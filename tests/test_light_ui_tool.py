@@ -12,15 +12,55 @@ from cad2sim.gui.light_ui import (
     validate_light_ui_html,
 )
 from cad2sim.runtime.tools import ToolCatalog
+from cad2sim.pipeline import Cad2SimHub
 
 
 class TestLightUiTool(unittest.TestCase):
     def setUp(self) -> None:
         self.catalog = ToolCatalog()
 
+    def test_source_reuse_keeps_original_and_checks_nested_tabs(self):
+        from cad2sim.core import offline
+        from cad2sim.gui.light_ui import STATIC_DIR
+        with tempfile.TemporaryDirectory() as td:
+            hub = Cad2SimHub(td)
+            ctx = {"hub": hub}
+            out = Path(td) / offline.FILENAME
+            for name in ("viewer_25d", "compare_25d", "exchange"):
+                source = STATIC_DIR / (name + ".html")
+                page = source.read_bytes()
+                self.assertTrue(validate_light_ui_html(page.decode())["ok"], name)
+                hub.ws.publish_html(source, "html-bundle")
+                result = self.catalog.call_tool("compose_report_html", {
+                    "output_path": out.name, "source_portal_path": out.name,
+                    "tabs": [{"source_portal_tab": 0}, {"sections": [{"title": "详情"}]}]}, ctx)
+                self.assertEqual(result["status"], "ok", result)
+                pages = offline.unpack(out.read_bytes(), hub.ws.load_deliveries()[out.name])
+                self.assertEqual(pages["html-bundle"][1], page)
+                self.assertTrue(validate_light_ui_html(out.read_text("utf8"))["ok"])
+            for path in ("../elsewhere.html", "other.html"):
+                res = self.catalog.call_tool("compose_report_html", {
+                    "output_path": path, "sections": [{"title": "x"}]}, ctx)
+                self.assertEqual(res["status"], "failed")
+            self.assertEqual(self.catalog.call_tool("check_html_ui", {"html_path": str(out)}, {})["status"], "failed")
+
+    def test_color_and_embedded_boundaries(self):
+        import html
+        for content in [
+            "<style>body, .cad-figure {background:#0f172a;color:#2563eb}</style>",
+            "<style>body {background:#000!important;color:#0000ff}</style>",
+            "<div data-cad-visual='true' style='color:blue'>正文</div>",
+            "<script>document.body.style.background='#000000'</script>",
+        ]:
+            page = render_light_page(title="test", sections=[{"body_html": content}])
+            self.assertFalse(validate_light_ui_html(page)["ok"], content)
+            embedded = '<iframe srcdoc="' + html.escape(page) + '"></iframe>'
+            self.assertFalse(validate_light_ui_html(render_light_page(title="test", sections=[{"body_html": embedded}]))["ok"])
+
     def test_compose_single_page_and_check_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_file = Path(td) / "report_ok.html"
+            out_file = Path(td) / "cad2sim_offline.html"
+            ctx = {"hub": Cad2SimHub(td)}
             res = self.catalog.call_tool(
                 "compose_report_html",
                 {
@@ -47,18 +87,19 @@ class TestLightUiTool(unittest.TestCase):
                         },
                     ],
                 },
-                {},
+                ctx,
             )
             self.assertEqual(res["status"], "ok", res)
             self.assertTrue(out_file.is_file())
 
-            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, ctx)
             self.assertEqual(chk["status"], "ok", chk)
             self.assertTrue(chk["data"]["validation"]["ok"])
 
     def test_compose_rejects_dark_background_override(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_file = Path(td) / "report_bad.html"
+            out_file = Path(td) / "cad2sim_offline.html"
+            ctx = {"hub": Cad2SimHub(td)}
             res = self.catalog.call_tool(
                 "compose_report_html",
                 {
@@ -67,7 +108,7 @@ class TestLightUiTool(unittest.TestCase):
                     "extra_css": ".hero-banner { background: #1e3a8a; color: #fff; }",
                     "sections": [{"title": "测试", "body_html": "<p>test</p>"}],
                 },
-                {},
+                ctx,
             )
             self.assertEqual(res["status"], "failed")
             self.assertEqual(res["issues"][0]["code"], "ui_contract_violation")
@@ -84,7 +125,8 @@ class TestLightUiTool(unittest.TestCase):
 
     def test_compose_multi_tab_portal_passes(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_file = Path(td) / "portal_ok.html"
+            out_file = Path(td) / "cad2sim_offline.html"
+            ctx = {"hub": Cad2SimHub(td)}
             res = self.catalog.call_tool(
                 "compose_report_html",
                 {
@@ -105,16 +147,17 @@ class TestLightUiTool(unittest.TestCase):
                         },
                     ],
                 },
-                {},
+                ctx,
             )
             self.assertEqual(res["status"], "ok", res)
-            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, ctx)
             self.assertEqual(chk["status"], "ok", chk)
             self.assertEqual(chk["data"]["validation"]["checked_tabs"], ["自动优化结论", "布局与参数核验"])
 
     def test_compose_rejects_forbidden_blue_or_amber_accent(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_file = Path(td) / "report_blue.html"
+            out_file = Path(td) / "cad2sim_offline.html"
+            ctx = {"hub": Cad2SimHub(td)}
             res = self.catalog.call_tool(
                 "compose_report_html",
                 {
@@ -123,7 +166,7 @@ class TestLightUiTool(unittest.TestCase):
                     "extra_css": ".custom-tag { color: #2563eb; background: #fffbeb; }",
                     "sections": [{"title": "测试", "body_html": "<p>test</p>"}],
                 },
-                {},
+                ctx,
             )
             self.assertEqual(res["status"], "failed")
             self.assertEqual(res["issues"][0]["code"], "ui_contract_violation")
@@ -150,7 +193,8 @@ class TestLightUiTool(unittest.TestCase):
 
     def test_cad_drawing_svg_and_figure_exempt_from_color_gate(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_file = Path(td) / "cad_exempt_ok.html"
+            out_file = Path(td) / "cad2sim_offline.html"
+            ctx = {"hub": Cad2SimHub(td)}
             cad_svg = (
                 "<div class='cad-figure' data-cad-visual='true'>"
                 "<div style='color:#38bdf8;background:#0c1422'>CAD 图层图例（深底蓝图）</div>"
@@ -168,10 +212,10 @@ class TestLightUiTool(unittest.TestCase):
                     "extra_css": ".cad-figure { background: #0c1422; }",
                     "sections": [{"title": "拓扑图", "body_html": cad_svg}],
                 },
-                {},
+                ctx,
             )
             self.assertEqual(res["status"], "ok", res)
-            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, {})
+            chk = self.catalog.call_tool("check_html_ui", {"html_path": str(out_file)}, ctx)
             self.assertEqual(chk["status"], "ok", chk)
 
 

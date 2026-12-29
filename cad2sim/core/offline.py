@@ -5,6 +5,7 @@ import base64
 import gzip
 import hashlib
 import json
+import zlib
 from pathlib import Path
 
 FILENAME = "cad2sim_offline.html"
@@ -15,6 +16,7 @@ TITLES = {
     "report-html": "KPI 报告",
     "exchange": "换盘仿真",
     "openflow3d-html": "3D 仿真",
+    "analysis": "图形分析",
     "verification": "布局与参数核验",
 }
 _MARKER = b'<script type="application/json" id="cad2sim-pages">'
@@ -37,7 +39,7 @@ def pack(pages: dict[str, tuple[dict, bytes]]) -> bytes:
     if len(pages) == 1:
         return next(iter(pages.values()))[1]
     items = []
-    for key, (rec, data) in sorted(pages.items(), key=lambda p: list(TITLES).index(p[1][0]["kind"])):
+    for key, (rec, data) in sorted(pages.items(), key=lambda p: (list(TITLES).index(p[1][0]["kind"]), p[0])):
         items.append({
             "id": key, "kind": rec["kind"], "title": TITLES[rec["kind"]],
             "ref": rec.get("candidate_id") or rec.get("experiment_id") or rec.get("run_id") or "",
@@ -54,12 +56,22 @@ def unpack(data: bytes, record: dict) -> dict[str, tuple[dict, bytes]]:
     index = record.get("pages")
     if not index:
         return {page_id(record): (record, data)}
-    items = json.loads(data.split(_MARKER, 1)[1].split(b"</script>", 1)[0])
+    _, marker, body = data.partition(_MARKER)
+    payload, closing, _ = body.partition(b"</script>")
+    if not marker or not closing or not isinstance(index, dict):
+        raise ValueError("多页交付缺少有效页面索引")
+    items = json.loads(payload)
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("id"), str)
+                                             and isinstance(i.get("data"), str) for i in items):
+        raise ValueError("离线页签格式错误")
     pages = {}
     for item in items:
         key = item["id"]
         rec = index.get(key)
-        raw = gzip.decompress(base64.b64decode(item["data"], validate=True))
+        try:
+            raw = gzip.decompress(base64.b64decode(item["data"], validate=True))
+        except (OSError, ValueError, EOFError, zlib.error) as exc:
+            raise ValueError(f"离线页面解压失败: {key}") from exc
         if (not rec or key != page_id(rec) or key in pages
                 or hashlib.sha256(raw).hexdigest() != rec["sha256"]):
             raise ValueError(f"独立页面摘要或编号错误: {key}")

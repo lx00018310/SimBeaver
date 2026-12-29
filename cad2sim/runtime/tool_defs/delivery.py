@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from typing import Any
+from tempfile import TemporaryDirectory
+
+from cad2sim.core.offline import FILENAME
 from pathlib import Path
 
 from cad2sim.core import model
@@ -51,6 +54,7 @@ class DeliveryHandlersMixin:
             out_path = Path(published["path"])
             data = {
                 "run_id": trace["run_id"],
+                "delivery": published,
                 "output_path": str(out_path),
                 "geometry_check": geometry,
                 "bytes": published["size_bytes"],
@@ -96,25 +100,25 @@ class DeliveryHandlersMixin:
         return ok_response(msg, res, run_id=res.get("run_id"), effective_revision=res.get("model_revision"))
 
     def _resolve_html_path(self, raw_path: str, args: dict[str, Any], ctx: dict[str, Any]) -> Path:
-        p = Path(raw_path).expanduser()
-        if p.is_absolute():
-            return p.resolve()
-        try:
-            hub = self._resolve_hub(args, ctx)
-            return (hub.ws.root / p).resolve()
-        except Exception:
-            return p.resolve()
+        root = self._resolve_hub(args, ctx).ws.root
+        path = (root / raw_path).resolve()
+        if not path.is_relative_to(root) or path.suffix.lower() != ".html" or ":" in path.name:
+            raise ValueError("仅允许访问工程内的 HTML 文件")
+        return path
 
     def _handle_compose_report_html(self, args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
         from cad2sim.gui.light_ui import (
             extract_portal_pages,
             render_light_page,
             render_light_portal,
-            upgrade_source_tab_html,
             validate_light_ui_html,
         )
 
         out_path = self._resolve_html_path(args["output_path"], args, ctx)
+        hub = self._resolve_hub(args, ctx)
+        if out_path != hub.ws.delivery_target(FILENAME):
+            raise ValueError(f"正式交付路径必须为工程根目录的 {FILENAME}")
+        signature = hub.signature()
         title = str(args.get("title") or "CAD2Sim 报告")
         subtitle = str(args.get("subtitle") or "")
         extra_css = str(args.get("extra_css") or "")
@@ -132,7 +136,8 @@ class DeliveryHandlersMixin:
                     return error_response("failed", f"源离线报告不存在：{src_portal_path}", "source_portal_missing")
                 source_pages_list = extract_portal_pages(src_portal_path.read_text(encoding="utf-8"))
                 for sp in source_pages_list:
-                    source_pages_by_title[str(sp.get("title", ""))] = sp
+                    name = str(sp.get("title", ""))
+                    source_pages_by_title[name] = None if name in source_pages_by_title else sp
 
             built_pages: list[dict[str, Any]] = []
             for idx, tab in enumerate(tabs):
@@ -161,7 +166,7 @@ class DeliveryHandlersMixin:
                             f"在 source_portal_path 中未找到页签：{ref}",
                             "source_tab_not_found",
                         )
-                    tab_html = upgrade_source_tab_html(matched["html"])
+                    tab_html = matched["html"]
                     tab_kind = str(tab.get("kind") or matched.get("kind") or "preserved")
                 elif tab.get("raw_html"):
                     tab_html = str(tab["raw_html"])
@@ -194,11 +199,19 @@ class DeliveryHandlersMixin:
                 data={"validation": check},
             )
 
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(final_html, encoding="utf-8")
+        def verify():
+            if signature != hub.signature():
+                raise ValueError("组装期间工程已变化，请重新生成")
+
+        with TemporaryDirectory() as folder:
+            staged = Path(folder) / FILENAME
+            staged.write_text(final_html, encoding="utf-8")
+            delivery = hub.ws.publish_html(staged, "analysis", source_key=signature, verify_under_lock=verify)
+
         return ok_response(
             f"已按 CAD2Sim 浅色视觉规范生成 HTML：{out_path.name}",
             {
+                "delivery": delivery,
                 "output_path": str(out_path),
                 "size_kb": round(out_path.stat().st_size / 1024.0, 1),
                 "validation": check,
@@ -213,20 +226,23 @@ class DeliveryHandlersMixin:
         if not target.is_file():
             return error_response("failed", f"待校验 HTML 文件不存在：{target}", "html_not_found")
         check = validate_light_ui_html(target.read_text(encoding="utf-8"))
-        if not check["ok"]:
-            return error_response(
-                "failed",
-                f"HTML 视觉规范校验未通过（{check['issue_count']} 项问题）",
-                "ui_contract_violation",
-                data={"html_path": str(target), "validation": check},
-            )
         return ok_response(
-            f"HTML 视觉规范校验通过（已检 {len(check['checked_tabs'])} 个页面）",
-            {"html_path": str(target), "validation": check},
+            f"已检查 {len(check['checked_tabs'])} 个页面，发现 {check['issue_count']} 项问题",
+            {"html_path": str(target), "validation": check,
+             "checks": [{"id": "html_ui", "status": "pass" if check["ok"] else "fail", "issues": check["issues"]}]},
         )
 
 
 def register(catalog) -> None:
+    sections = {"type": "array", "minItems": 1, "items": {
+        "type": "object", "required": ["title"],
+        "properties": {"title": {"type": "string", "minLength": 1}, "body_html": {"type": "string"},
+                       "hero": {"type": "object", "properties": {
+                           "chips": {"type": "array", "items": {"type": "object"}}}}}}}
+    tabs = {"type": "array", "minItems": 1, "items": {
+        "type": "object", "oneOf": [{"required": [k]} for k in ("sections", "source_portal_tab", "raw_html")],
+        "properties": {"sections": sections, "raw_html": {"type": "string", "minLength": 1},
+                       "source_portal_tab": {"type": ["integer", "string"], "minimum": 0}}}}
     catalog.register(
         {
             "tool_id": "deliver_run",
@@ -266,26 +282,21 @@ def register(catalog) -> None:
             "provider": "cad2sim.gui",
             "kind": "standard",
             "title_zh": "按浅色视觉规范组装离线 HTML 报告",
-            "description_zh": "强约束页面外壳与正文视觉层（黑字浅底、仅绿/红双强调色、全页纵向滚动、独立圆角矩形板块框、统一标题层级），同时对内容维度零限制；图纸与建模图形（<svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 容器）自动豁免浅底与双色限制，以图纸最佳清晰度为准；写入前自动执行硬校验。",
+            "description_zh": "强约束页面外壳与正文视觉层（黑字浅底、仅绿/红双强调色、全页纵向滚动、独立圆角矩形板块框、统一标题层级），同时对内容维度零限制；图纸与建模图形（<svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 容器）自动豁免浅底与双色限制，以图纸最佳清晰度为准；仅发布到工程根目录 cad2sim_offline.html 的图形分析页。",
             "scope": "project",
             "side_effect": "export",
             "input_schema": {
                 "type": "object",
                 "required": ["output_path"],
+                "oneOf": [{"required": ["tabs"]}, {"required": ["sections"]}],
                 "properties": {
                     "project_id": {"type": "string"},
                     "output_path": {"type": "string", "minLength": 1},
                     "title": {"type": "string"},
                     "subtitle": {"type": "string"},
                     "source_portal_path": {"type": "string"},
-                    "sections": {
-                        "type": "array",
-                        "items": {"type": "object"},
-                    },
-                    "tabs": {
-                        "type": "array",
-                        "items": {"type": "object"},
-                    },
+                    "sections": sections,
+                    "tabs": tabs,
                     "extra_css": {"type": "string"},
                     "extra_js": {"type": "string"},
                 },
@@ -301,7 +312,7 @@ def register(catalog) -> None:
             "tool_id": "check_html_ui",
             "version": "1.0.0",
             "provider": "cad2sim.gui",
-            "kind": "standard",
+            "kind": "check",
             "title_zh": "校验 HTML 是否符合浅色视觉规范",
             "description_zh": "程序化门禁校验单个 HTML 或多页签离线门户（含内嵌 gzip 页签）是否满足黑字浅底、绿/红双强调色、全页滚动与圆角板块框规范（自动豁免 <svg>/<canvas> 及 .cad-figure / data-cad-visual='true' 图纸建模图形区域），返回结构化违规列表。",
             "scope": "project",

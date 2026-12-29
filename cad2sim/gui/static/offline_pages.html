@@ -5,14 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CAD2Sim · 离线仿真</title>
 <style>
-*{box-sizing:border-box}body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#0c1422;color:#e7eef8;font:14px system-ui,"Microsoft YaHei",sans-serif}
-header,nav{display:flex;align-items:center;gap:6px}header{padding:0 16px;border-bottom:1px solid #304057;flex:none}strong{letter-spacing:.3px;margin-right:14px}strong span{color:#52d9cc}
-nav{overflow:auto;scrollbar-width:thin;height:50px}button{background:transparent;white-space:nowrap;border:0;border-bottom:3px solid transparent;padding:0 14px;color:#b5c5d8;cursor:pointer;font:inherit;height:100%}
-button:hover{background:#172739;color:white}button[aria-current]{color:#67e6d6;border-color:currentColor;background:#142938;font-weight:600}
-code{margin-left:auto;white-space:nowrap;color:#aabace;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
-main{flex:1;min-height:0;position:relative}iframe{display:block;border:none;width:100%;height:100%}
-#status{position:absolute;inset:0;background:#101d30;display:grid;place-items:center}#status[hidden]{display:none}
-@media(max-width:850px){header{padding:0 6px}code,strong{display:none}button{padding:0 10px}}
+*{box-sizing:border-box}
+body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#f4f6fa;color:#111827;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header,nav{display:flex;align-items:center;gap:6px}
+header{padding:0 18px;background:#ffffff;border-bottom:1px solid #e5e7eb;flex:none;box-shadow:0 1px 2px rgba(17,24,39,.03)}
+strong{letter-spacing:.2px;margin-right:16px;color:#111827;font-size:15px}
+strong span{color:#059669}
+nav{overflow:auto;scrollbar-width:thin;height:48px}
+button{background:transparent;white-space:nowrap;border:0;border-bottom:3px solid transparent;padding:0 14px;color:#374151;cursor:pointer;font:inherit;font-weight:500;height:100%;transition:.15s}
+button:hover{background:#f8f9fb;color:#111827}
+button[aria-current]{color:#059669;border-bottom-color:#059669;background:#ecfdf5;font-weight:700}
+code{margin-left:auto;white-space:nowrap;color:#6b7280;background:#f3f4f6;padding:3px 9px;border-radius:6px;font-size:12px;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
+main{flex:1;min-height:0;position:relative;overflow:hidden;background:#f4f6fa}
+iframe{position:absolute;inset:0;display:block;border:none;width:100%;height:100%;background:#f4f6fa}
+iframe[hidden]{display:none!important}
+#status{position:absolute;inset:0;z-index:2;background:#f4f6fa;color:#374151;display:grid;place-items:center;font-weight:500}
+#status[hidden]{display:none!important}
+@media(max-width:850px){header{padding:0 8px}code,strong{display:none}button{padding:0 10px}}
 </style>
 </head>
 <body>
@@ -33,7 +42,9 @@ for(const item of pages){
   nav.append(b)
 }
 async function openPage(){
-  const item=pages.find(p=>p.id===location.hash.slice(1)) || pages.find(p=>p.kind===location.hash.slice(1)) || pages[0]
+  let key=location.hash.slice(1)
+  try{key=decodeURIComponent(key)}catch{}
+  const item=pages.find(p=>p.id===key) || pages.find(p=>p.kind===key) || pages[0]
   if(current===item.id)return
   const ticket=++version
   current=item.id
@@ -58,6 +69,7 @@ async function openPage(){
     frame.src=url
     main.append(frame)
   }catch(e){
+    if(ticket===version)current=""
     if(ticket===version)notice.textContent='页面解压失败，请使用新版 Edge 或 Chrome 打开。'+e.message
   }
 }

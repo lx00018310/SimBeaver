@@ -115,6 +115,8 @@ EXPECTED_64_TOOLS = {
     "save_recipe",
     "review_recipe",
     "disable_recipe",
+    "compose_report_html",
+    "check_html_ui",
 }
 
 
