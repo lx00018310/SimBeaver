@@ -35,13 +35,14 @@
 ### 任务五：冻结诊断、多方案自动寻优与受控采纳
 1. `diagnose_run` 只读重算现有 `run_id` 的装车线占线与实际作业、并行等待并集、产能下限与可证伪发现。
 2. `list_strategies` / `validate_strategy` 核对当前拓扑支持的决策钩子，调用 `create_experiment` 冻结当前确认版本与工况（`allowed_changes.layer_b_resources` 默认关闭）。
-3. `optimize_experiment` 先在 Layer A 固定资源对比单因素与组合策略；确需探索获准资源范围时，再在 Layer B 执行整数步长探测与临界边界回测；调用 `compare_experiment` 获取 A/B 分层报告、Pareto 集与显式权衡依据。
+3. `optimize_experiment` 先在 Layer A 固定资源对比单因素与组合策略；确需探索获准资源范围时，再在 Layer B 执行整数步长探测与临界边界回测；调用 `compare_experiment` 获取 A/B 分层报告、Pareto 集与显式权衡依据。 `compare_experiment` 默认只返回结果，显式指定 `persist=true` 才写入报告。策略扩展仅接受声明式规则。旧实验若缺少完整输入或证据摘要，请保留旧页面，按原设计重新冻结实验并复算后再采纳或交付。
 4. `deliver_experiment` 发布根目录 `cad2sim_compare.html`（必要时对省略动画的候选调用 `deliver_candidate`）；用户选定方案后，调用 `propose_adoption` → `confirm_change` → 正式 `run_simulation` + `audit_run` 核对一致后再 `deliver_run`；如需复核或归档调用 `reproduce_candidate` / `archive_experiment`。
 
-### 任务一：从零新建工程
+### 任务一：从零新建工程（模板冷启动标准流）
 1. `create_project` 创建空白工程（零预置业务）。
-2. `read_document` 提取 PPTX/XLSX/MD/TXT 业务参数，图片型参数自动记录页码与待核问题。
-3. `query_region` / `measure_geometry` 核对设备候选、尺寸与连通性，完成确认后调用 `run_simulation` 与 `run_checks`。
+2. `list_process_templates` / `describe_process_template` 选定 1 个基础场景模板（如 `continuous_conveyor`、`palletizing_agv`、`dual_line_zero_pick`、`multi_line_exchange`）并按需叠加横切规则积木（如 `amr_charging`、`tail_pallet_policy`、`shift_cutoff`、`rework_loop`）。
+3. `read_document` 提取 PPTX/XLSX/MD/TXT 业务参数，将原文参数整理为带 `source_quote` 的结构化 `clauses_patch`，调用 `apply_process_template` 生成草案：未答必问自动写入需求台账（`.cad2sim/history/requirements.json`，区分阻断项与行业默认试算项），并输出 `layout_diagnostics` 缺失角色诊断。
+4. `query_region` / `measure_geometry` 核对设备候选、尺寸与连通性，收集甲方确认答复消解全部阻断项后，执行 `confirm_design`、`run_simulation` 与 `run_checks`。
 
 ### 任务二：局部改参数并撤回
 1. `get_context` 读取当前 `confirmed_revision`。

@@ -1,6 +1,6 @@
 # CAD2Sim 工具目录（由已注册元数据自动生成）
 
-> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **83** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
+> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **86** 个已注册工具，按 **11** 大功能域归类），禁止手抄第二套参数定义。
 
 ## 快速导航
 
@@ -11,7 +11,7 @@
 | 3 | **资料导入与文档解析** | 4 | 优先用 import_source（传 base64 内容）或先复制文件到 sources/ 再调 register_source；需要提取 PPTX/MD/XLSX 正文时用 read_document。 |
 | 4 | **图纸核图、空间测量与差异对比** | 7 | 涉及 CAD 图纸时先用 inspect_drawing / locate_labels 核图与定位，按需用 inspect_entities / query_region / measure_geometry 查坐标和距离。 |
 | 5 | **业务台账、角色与规则核验** | 6 | 用 upsert_requirement / add_question / resolve_question 持久化需求与用户答复；未解决的待答问题会阻断正式仿真。 |
-| 6 | **工艺编译、路由建模与设计确认** | 5 | 常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。 |
+| 6 | **工艺编译、路由建模与设计确认** | 8 | 新工程冷启动可先用 list_process_templates / describe_process_template / apply_process_template 挂载工艺模板并生成必问清单，再按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。 |
 | 7 | **受约束局部修改与版本回退** | 3 | 已确认工程的局部调参优先走 change_propose → confirm_change，避免整块覆盖；需要撤回时调 restore_revision。 |
 | 8 | **仿真执行、工况对比与单车换盘** | 3 | 箱级/输送/拆码垛仿真调 run_simulation 与 compare_profiles；托盘级单车多线换盘与充电续航研究调 simulate_exchange。 |
 | 9 | **独立质量审查、事件追踪与根因分析** | 9 | 引擎跑通不等于业务正确：必须调 run_checks / audit_run / audit_exchange 审查，排查异常时只读调用 diagnose_run / get_events / trace_load / explain_wait / inspect_issue。 |
@@ -87,12 +87,15 @@
 | `resolve_roles` | 解析通用设备角色映射 | `project` | `read_only` | — | 可用 | 将外部自定义设备名称映射为标准工艺角色与端口，检查必需支线完整性。 |
 | `validate_rework_rule` | 核验返工循环规则 | `project` | `read_only` | `spec` | 可用 | 检查返工规则是否具备触发工位、回流路线、返工上限、异常出口与判定条件，缺失时进入待确认。 |
 
-## 6. 工艺编译、路由建模与设计确认（5）
+## 6. 工艺编译、路由建模与设计确认（8）
 
-> **AI 选用指引**：常规建模按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。
+> **AI 选用指引**：新工程冷启动可先用 list_process_templates / describe_process_template / apply_process_template 挂载工艺模板并生成必问清单，再按 plan_routes → compile_process（或 propose_design）→ confirm_design 推进；compile_scenario 用于核验引擎编译映射。
 
 | `tool_id` | 中文名称 | 作用域 | 副作用 | 必填参数 | 状态 | 说明 |
 |---|---|---|---|---|---|---|
+| `list_process_templates` | 列举工艺规则模板 | `workspace` | `read_only` | — | 可用 | 列出内置脱敏基础工艺场景模板与可叠加横切规则积木，支持按 kind 或 mode 过滤。 |
+| `describe_process_template` | 查看工艺模板详情 | `workspace` | `read_only` | `template_id` | 可用 | 返回指定工艺模板或横切积木的完整四件套（行业默认值、必问清单、布局角色要求与默认审查绑定）。 |
+| `apply_process_template` | 挂载工艺模板并编译草案 | `project` | `write_draft` | `template_id` | 可用 | 按 1 个基础模板 + N 个横切积木 + 结构化 clauses_patch 编译工艺草案，自动写入未答必问需求台账并输出布局缺项诊断。 |
 | `plan_routes` | 构建物流输送拓扑 | `project` | `read_only` | — | 可用 | 按图纸中心线识别分合流、断口与环路，显式确认交点并绑定 SKU 后返回可提交路径。 |
 | `compile_process` | 编译输送需求 | `project` | `write_draft` | — | 可用 | 按条款编译中文需求，resolutions 以待解原文为键补充工序、等价条款或排除理由。只生成草稿，需另行确认。 |
 | `propose_design` | 提交设计参数与映射草稿 | `project` | `write_draft` | `patch` | 可用 | 暂存工艺需求、CAD 映射、工艺规则与仿真参数草稿；输送工序用 rules.operations，分流用 rules.paths。 |
@@ -143,12 +146,12 @@
 |---|---|---|---|---|---|---|
 | `list_strategies` | 列出可用调度策略与决策钩子能力矩阵 | `workspace` | `read_only` | — | 可用 | 只读列出内置策略与当前工程私有扩展策略的版本、支持引擎、支持决策钩子、参数契约与代码摘要。 |
 | `validate_strategy` | 校验调度策略声明与拓扑适用性 | `workspace` | `read_only` | `strategy` | 可用 | 按工程当前确认拓扑或指定 engine_mode 只读校验策略 ID、参数契约与决策钩子支持矩阵，不注册且不执行任意代码。 |
-| `create_strategy_extension` | 受控创建实验私有调度策略扩展 | `project` | `write_draft` | `strategy_id`, `name`, `proposal`, `policies` | 可用 | 基于结构化提案在工程私有实验目录创建冻结的声明式策略扩展（或经明确授权的受控沙箱校验），不修改全局默认策略。 |
+| `create_strategy_extension` | 受控创建实验私有调度策略扩展 | `project` | `write_draft` | `strategy_id`, `name`, `proposal`, `policies` | 可用 | 基于结构化提案在工程私有实验目录创建冻结的声明式策略扩展（不执行本地脚本），不修改全局默认策略。 |
 | `create_experiment` | 创建冻结对照实验 | `revision` | `write_draft` | — | 可用 | 冻结当前已确认工程版本、工况、需求台账与输入快照，创建隔离的私有实验台账，不修改正式设计或主交付物。 |
 | `propose_candidates` | 提案并校验实验候选方案 | `project` | `write_draft` | `experiment_id`, `proposals` | 可用 | 按固定资源层（A）与获准资源层（B）校验候选方案、按规范配置去重并记录拒绝理由，不执行仿真且不修改确认设计。 |
 | `run_experiment` | 在预算内隔离执行实验候选 | `project` | `simulate` | `experiment_id` | 可用 | 以冻结快照和有界预算执行实验基准与待算候选（支持顺序或有界进程并行），逐项运行独立审查与诊断，绝不覆盖正式运行与主页面。 |
 | `optimize_experiment` | 执行确定性分层自动寻优 | `project` | `simulate` | `experiment_id` | 可用 | 在冻结快照与预算内运行多轮确定性寻优（基准→Layer A 单因素→依赖结果的组合与细化→获准 Layer B 资源探测与边界回测→独立复核种子），记录停止原因与未覆盖空间。 |
-| `compare_experiment` | 分层多目标比较与 Pareto 选集 | `project` | `read_only` | `experiment_id` | 可用 | 基于已审查候选按 A/B 层输出指标对比、非支配 Pareto 集、最快/最省资源/最低成本/最低能耗/综合推荐及排除项，缺失指标不按零值参与比较。 |
+| `compare_experiment` | 分层多目标比较与 Pareto 选集 | `project` | `write_draft` | `experiment_id` | 可用 | 基于已审查候选按 A/B 层输出指标对比、非支配 Pareto 集、最快/最省资源/最低成本/最低能耗/综合推荐及排除项，缺失指标不按零值参与比较。 |
 | `deliver_experiment` | 发布实验多方案离线对比 HTML 至根目录 | `project` | `export` | `experiment_id` | 可用 | 核验所有嵌入轨迹与独立审查摘要后，将多方案分层对比与 2.5D 回放原子发布至工程根目录 cad2sim_compare.html（绝不覆盖主交付 cad2sim_offline.html）。 |
 | `deliver_candidate` | 导出单个已验证候选 2.5D 离线 HTML 至根目录 | `project` | `export` | `experiment_id`, `candidate_id` | 可用 | 将指定已验证候选独立导出至工程根目录 cad2sim_<短实验ID>_<短候选ID>.html，绝不覆盖主页面且不修改确认设计。 |
 | `propose_adoption` | 基于已验证候选生成正式采纳变更草稿 | `revision` | `write_draft` | `experiment_id`, `candidate_id` | 可用 | 核对实验未过期、候选已过审且策略可用后，通过既有 changes 草稿机制生成最小差异与验证清单，不直接改写确认设计或主页面。 |

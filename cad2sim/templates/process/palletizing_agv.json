@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "palletizing_agv",
+  "kind": "base",
+  "version": "1.0.0",
+  "title_zh": "常规拆码垛与 AGV 搬运模板",
+  "description_zh": "适用于拆垛/码垛工位结合 AGV/AMR 执行供料、空托回收与成品下线搬运的标准产线场景。",
+  "mode": "palletizing",
+  "tags": ["palletizing", "depalletizing", "agv", "material_handling"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "shift_hours": 8.0,
+      "physical": {
+        "conveyor_speed_mps": 0.4,
+        "item_pitch_m": 0.6,
+        "pallet_cartons": 40
+      },
+      "agv": {
+        "count": 3,
+        "speed_mps": 1.2,
+        "load_unload_s": 15.0
+      }
+    },
+    "rules": {
+      "agv_mode": "layout",
+      "empty_pallet_recycle": true,
+      "palletizing_cycle_s": 6.0
+    },
+    "notes_zh": "默认 3 台 AGV（1.2 m/s）、移载 15 s、码垛单箱 6 s、整托 40 箱，仅作基准参考。"
+  },
+  "required_questions": [
+    {
+      "question_id": "pal_agv_count",
+      "prompt_zh": "请确认投入的 AGV/AMR 车辆数量及是否区分供料/成品专职车组。",
+      "target_path": "params.agv.count",
+      "unit": "vehicle",
+      "default_value": 3,
+      "blocking": true,
+      "rationale_zh": "车辆数是搬运瓶颈与等待时间的核心决定因素。"
+    },
+    {
+      "question_id": "pal_agv_speed",
+      "prompt_zh": "请确认 AGV 满载/空载平均行驶速度（m/s）及单次取放移载耗时（s）。",
+      "target_path": "params.agv.speed_mps",
+      "unit": "m/s",
+      "default_value": 1.2,
+      "blocking": true,
+      "rationale_zh": "行驶速度与移载时长决定单趟循环时间。"
+    },
+    {
+      "question_id": "pal_cycle_s",
+      "prompt_zh": "请确认机械手/码垛机单箱（或单层）作业节拍（秒）。",
+      "target_path": "rules.palletizing_cycle_s",
+      "unit": "s",
+      "default_value": 6.0,
+      "blocking": true,
+      "rationale_zh": "码垛节拍决定产线理论峰值产能。"
+    },
+    {
+      "question_id": "pal_cartons_per_pallet",
+      "prompt_zh": "请确认标准整托箱数（箱/托）及是否允许混 SKU 码垛。",
+      "target_path": "params.physical.pallet_cartons",
+      "unit": "box/pallet",
+      "default_value": 40,
+      "blocking": false,
+      "rationale_zh": "单托箱数决定换托频率与空托补位需求。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["source_station", "palletizer", "agv_road"],
+    "optional_roles": ["empty_pallet_buffer", "finished_buffer", "charging_station"],
+    "topology_checks": ["road_network_connected", "station_dock_alignment"],
+    "notes_zh": "须在原图核对供料点、码垛位、空托位与成品位坐标，并确认 AGV 路网连通无断口。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q01", "Q02", "Q03", "Q05", "Q06"],
+    "required_checks": ["Q03.resource_conservation", "Q06.order_tail_closure"],
+    "extra_auditors": ["audit_run"]
+  }
+}

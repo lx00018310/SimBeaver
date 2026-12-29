@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0.0",
+  "template_id": "continuous_conveyor",
+  "kind": "base",
+  "version": "1.0.0",
+  "title_zh": "连续输送与按 SKU 分流模板",
+  "description_zh": "适用于单线或多分支连续输送系统，支持按 SKU 路由分流、串联工序加工、多工位并行及计划停机窗口。",
+  "mode": "conveyor",
+  "tags": ["conveyor", "sku_routing", "serial_operations"],
+  "defaults": {
+    "source": "template_default",
+    "params": {
+      "shift_hours": 8.0,
+      "physical": {
+        "conveyor_speed_mps": 0.5,
+        "item_pitch_m": 0.5
+      },
+      "demand": {
+        "target_pick_boxes": 100
+      }
+    },
+    "rules": {
+      "routing_policy": "sku_binding",
+      "operations": []
+    },
+    "notes_zh": "默认 8 小时班次、线速 0.5 m/s、箱距 0.5 m，仅供冷启动试算；正式评估前须以现场工艺文件为准。"
+  },
+  "required_questions": [
+    {
+      "question_id": "conv_speed",
+      "prompt_zh": "请确认主输送线运行线速（m/s 或 m/min）以及是否各段同速。",
+      "target_path": "params.physical.conveyor_speed_mps",
+      "unit": "m/s",
+      "default_value": 0.5,
+      "blocking": true,
+      "rationale_zh": "输送线速直接决定在途箱量与瓶颈节拍。"
+    },
+    {
+      "question_id": "conv_item_pitch",
+      "prompt_zh": "请确认纸箱最小节距/箱距（mm 或 m）。",
+      "target_path": "params.physical.item_pitch_m",
+      "unit": "m",
+      "default_value": 0.5,
+      "blocking": true,
+      "rationale_zh": "箱距决定每段输送线最大容量与合流排队长度。"
+    },
+    {
+      "question_id": "conv_target_boxes",
+      "prompt_zh": "请确认本班次或统计窗口内的目标输送总箱数及 SKU 订单明细。",
+      "target_path": "params.demand.target_pick_boxes",
+      "unit": "box",
+      "default_value": 100,
+      "blocking": true,
+      "rationale_zh": "订单与箱数决定系统负荷和清尾时间。"
+    },
+    {
+      "question_id": "conv_shift_hours",
+      "prompt_zh": "请确认有效作业班次时长（小时）。",
+      "target_path": "params.shift_hours",
+      "unit": "h",
+      "default_value": 8.0,
+      "blocking": false,
+      "rationale_zh": "默认按 8 小时单班测算。"
+    }
+  ],
+  "layout_requirements": {
+    "required_roles": ["conveyor"],
+    "optional_roles": ["station", "diverter", "merger"],
+    "topology_checks": ["connected_conveyor_network", "explicit_junction_decisions"],
+    "notes_zh": "图纸须提供可识别的输送中心线及明确流向；T 形或十字交叉口须经人工确认 join/separate。"
+  },
+  "audit_bindings": {
+    "check_groups": ["Q01", "Q02", "Q04", "Q06"],
+    "required_checks": ["Q04.required_sequence", "Q06.order_tail_closure"],
+    "extra_auditors": ["audit_run"]
+  }
+}

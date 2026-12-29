@@ -276,7 +276,7 @@ def stage(hub, patch, use_ai=False, *, intent=None):
                 base = {
                     k: v
                     for k, v in confirmed["design"].items()
-                    if k in ("unit_mm", "mapping", "marks", "layout", "mode", "rules", "template", "reverse", "route_source")
+                    if k in ("unit_mm", "unit_override_reason", "road_snap_mm", "mapping", "marks", "layout", "mode", "rules", "template", "reverse", "route_source")
                 }
     if "intent" in patch:
         raise ValueError("请通过 compile_process 更新需求依据")

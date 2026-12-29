@@ -6,6 +6,7 @@ import copy
 import hashlib
 import inspect
 import json
+import re
 from collections import Counter
 from pathlib import Path
 from typing import Any, Callable
@@ -856,6 +857,8 @@ def list_all_strategies(hub) -> list[dict[str, Any]]:
 
 
 def is_registered_strategy_or_extension(hub, strategy_id: str) -> bool:
+    if not re.fullmatch(_STRATEGY_ID_RE_STR, strategy_id):
+        return False
     st = hub.registry.plugin_status(strategy_id)
     if st["status"] == "ready":
         cls = hub.registry._plugins[strategy_id]
@@ -875,6 +878,8 @@ def resolve_strategy_instance(
     process: dict[str, Any] | None = None,
 ):
     """Instantiate a registered or project-local declarative strategy with validation."""
+    if not re.fullmatch(_STRATEGY_ID_RE_STR, strategy_id):
+        raise StrategyViolationError("非法策略编号")
     if hub.registry.plugin_status(strategy_id)["status"] == "ready":
         inst = hub.registry.get(strategy_id, settings=strategy_params or {})
         return inst
@@ -882,9 +887,8 @@ def resolve_strategy_instance(
         local_p = hub.ws.experiments_dir / "_strategies" / f"{strategy_id}.json"
         if local_p.is_file():
             spec = json.loads(local_p.read_text(encoding="utf-8"))
-            if spec.get("execution_policy") == "approved_local_sandbox":
-                if not spec.get("approved_by_user"):
-                    raise StrategyViolationError(f"代码扩展策略 {strategy_id} 未获本地明确授权，拒绝执行")
+            if spec.get("execution_policy") != "declarative_dsl":
+                raise StrategyViolationError("仅支持声明式扩展，请重新核验历史策略")
             merged = dict(spec.get("policies") or {})
             merged.update(strategy_params or {})
             inst = CompositePolicyStrategy(settings=merged)
@@ -924,12 +928,8 @@ def create_strategy_extension(
     """Create a frozen, experiment-local controlled strategy extension without mutating global defaults.
 
     - Defaults strictly to `declarative_dsl` (schema-validated hook composition & weighted scoring, zero arbitrary eval).
-    - `approved_local_sandbox` requires explicit `approved_by_user=True` and executes a read-only subprocess probe
-      with strict timeout; unapproved arbitrary code is rejected immediately.
+    - Script probes are disabled: the Python -I option is not a sandbox.
     """
-    import re
-    import subprocess
-    import sys
     import jsonschema
 
     if not re.fullmatch(_STRATEGY_ID_RE_STR, strategy_id):
@@ -947,29 +947,8 @@ def create_strategy_extension(
     if execution_policy not in ("declarative_dsl", "approved_local_sandbox"):
         raise StrategyViolationError(f"不支持的执行权限策略: {execution_policy}")
 
-    if execution_policy == "approved_local_sandbox":
-        if not approved_by_user:
-            raise StrategyViolationError(
-                "未获得用户明确本地审查与授权（approved_by_user=True），拒绝创建或执行任意代码插件"
-            )
-        if not sandbox_script or not isinstance(sandbox_script, str):
-            raise StrategyViolationError("approved_local_sandbox 模式必须提供待验证的受控脚本内容")
-        # Probe the sandbox script in an isolated subprocess with read-only JSON stdin & strict timeout
-        probe_payload = json.dumps({"candidates": [{"order_id": "O1", "boxes": 10}], "state": {}}, ensure_ascii=False)
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-I", "-B", "-c", sandbox_script],
-                input=probe_payload,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                timeout=max(0.5, min(float(sandbox_timeout_s), 30.0)),
-                cwd=str(hub.ws.experiments_dir),
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise StrategyViolationError(f"受控扩展子进程探针超时（>{sandbox_timeout_s}s），已拒绝注册") from exc
-        if proc.returncode != 0:
-            raise StrategyViolationError(f"受控扩展子进程探针失败（rc={proc.returncode}）: {proc.stderr.strip()[:240]}")
+    if execution_policy != "declarative_dsl" or sandbox_script is not None:
+        raise StrategyViolationError("未提供受限脚本执行环境，仅支持声明式策略，禁止通过工具运行脚本")
 
     # Validate declarative policies against CompositePolicyStrategy settings schema
     try:
@@ -1030,6 +1009,11 @@ def create_strategy_extension(
                 raise StrategyViolationError(
                     f"策略 {strategy_id}@{version} 已存在且内容不同，请递增版本号而非覆盖旧版本"
                 )
+            if old != spec:
+                old_version = tuple(map(int, old["version"].split(".")))
+                if tuple(map(int, version.split("."))) <= old_version:
+                    raise StrategyViolationError("策略内容变更必须递增版本号")
+                hub.ws.write_json(sdir / "history" / strategy_id / (old["version"] + ".json"), old)
         hub.ws.write_json(out_path, spec)
 
     return {

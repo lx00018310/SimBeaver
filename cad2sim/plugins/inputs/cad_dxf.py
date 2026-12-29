@@ -8,11 +8,45 @@ import os
 import re
 import subprocess
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict, deque
 from hashlib import sha256
 from pathlib import Path
 
 from cad2sim.runtime.contracts import InputPlugin, PluginManifest
+
+
+_UNICODE_ESC_RE = re.compile(r"\\U\+([0-9A-Fa-f]{4})")
+_SPECIAL_PCT_RE = re.compile(r"%%([CcDdPpUuOo%])")
+_MTEXT_STACK_RE = re.compile(r"\\S([^;^#/~]*)[/^#~]([^;]*);")
+_MTEXT_PARAM_RE = re.compile(r"\\[fFHWCcAQpT][^;]*;")
+_MTEXT_TOGGLE_RE = re.compile(r"\\[LlOoKk]")
+
+
+def normalize_cad_text(raw: str | None) -> str:
+    """Normalize TEXT/MTEXT/ATTRIB strings from both DXF and DWG into clean plain text."""
+    if not raw:
+        return ""
+    text = str(raw)
+    # 1. Decode \U+XXXX escapes first
+    text = _UNICODE_ESC_RE.sub(lambda m: chr(int(m.group(1), 16)), text)
+    # 2. Decode AutoCAD %% special symbol codes
+    pct_map = {"c": "Ø", "d": "°", "p": "±", "u": "", "o": "", "%": "%"}
+    text = _SPECIAL_PCT_RE.sub(lambda m: pct_map.get(m.group(1).lower(), ""), text)
+    # 3. Protect escaped braces/backslashes before stripping MTEXT control codes
+    text = text.replace("\\\\", "\x00BS\x00").replace("\\{", "\x00LB\x00").replace("\\}", "\x00RB\x00")
+    # 4. Paragraph breaks and non-breaking spaces
+    text = text.replace("\\P", "\n").replace("\\p", "\n").replace("\\~", " ")
+    # 5. Stacked fractions \S1^2; -> 1/2
+    text = _MTEXT_STACK_RE.sub(lambda m: f"{m.group(1)}/{m.group(2)}", text)
+    # 6. Strip parameterized MTEXT codes (\fSimSun; \H2.5x; \C1; etc.) and toggles (\L \O)
+    text = _MTEXT_PARAM_RE.sub("", text)
+    text = _MTEXT_TOGGLE_RE.sub("", text)
+    # 7. Strip grouping braces and restore escaped literals
+    text = text.replace("{", "").replace("}", "")
+    text = text.replace("\x00LB\x00", "{").replace("\x00RB\x00", "}").replace("\x00BS\x00", "\\")
+    # 8. Normalize horizontal whitespace per line while preserving line breaks
+    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.splitlines()]
+    return "\n".join(line for line in lines if line)
 
 
 def source_hash(path):
@@ -48,6 +82,64 @@ def _compact(path):
     return {"entities": entities}
 
 
+def _extract_dxf_nested_texts(insert_entity, depth=0):
+    """Recursively extract TEXT/MTEXT inside nested DXF INSERT entities in WCS."""
+    nested = []
+    if depth > 10:
+        return nested
+    try:
+        children = list(insert_entity.virtual_entities())
+    except Exception:
+        return nested
+    for child in children:
+        ck = child.dxftype()
+        if ck in ("TEXT", "MTEXT"):
+            txt = normalize_cad_text(child.plain_text() if hasattr(child, "plain_text") else getattr(child.dxf, "text", ""))
+            if txt:
+                ins = getattr(child.dxf, "insert", (0.0, 0.0))
+                nested.append(
+                    {
+                        "text": txt,
+                        "point": [float(ins[0]), float(ins[1])],
+                        "type": ck,
+                        "layer": getattr(child.dxf, "layer", "0"),
+                    }
+                )
+        elif ck == "INSERT":
+            for a in getattr(child, "attribs", []):
+                txt = normalize_cad_text(getattr(a.dxf, "text", ""))
+                if txt:
+                    ins = getattr(a.dxf, "insert", (0.0, 0.0))
+                    nested.append(
+                        {
+                            "text": txt,
+                            "point": [float(ins[0]), float(ins[1])],
+                            "type": "ATTRIB",
+                            "layer": getattr(a.dxf, "layer", "0"),
+                        }
+                    )
+            nested.extend(_extract_dxf_nested_texts(child, depth + 1))
+    return nested
+
+
+def _dxf_block_local_size(doc, insert_entity, bbox_mod):
+    """Compute rotation-invariant local (unrotated) width/height of an INSERT block."""
+    block = doc.blocks.get(insert_entity.dxf.name)
+    if block is None:
+        return None
+    try:
+        box = bbox_mod.extents(block, fast=True)
+    except Exception:
+        return None
+    if not box.has_data:
+        return None
+    sx = abs(float(getattr(insert_entity.dxf, "xscale", 1.0) or 1.0))
+    sy = abs(float(getattr(insert_entity.dxf, "yscale", 1.0) or 1.0))
+    w = abs(box.extmax.x - box.extmin.x) * sx
+    h = abs(box.extmax.y - box.extmin.y) * sy
+    return [round(w, 3), round(h, 3)]
+
+
 def _dxf(path, underlay=False):
     import ezdxf
     from ezdxf import bbox
@@ -79,7 +171,21 @@ def _dxf(path, underlay=False):
         elif k in ("LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "SPLINE", "ELLIPSE"):
             pts = list(ezdxf.path.make_path(e).flattening(0.1))
         elif k == "INSERT":
-            row.update(name=d.name, insert=list(d.insert)[:2], attributes=[a.dxf.text for a in e.attribs])
+            attrib_texts = [normalize_cad_text(a.dxf.text) for a in e.attribs]
+            attrib_texts = [t for t in attrib_texts if t]
+            nested_texts = _extract_dxf_nested_texts(e)
+            merged_attrs = list(dict.fromkeys(attrib_texts + [n["text"] for n in nested_texts]))
+            row.update(
+                name=d.name,
+                insert=list(d.insert)[:2],
+                attributes=merged_attrs,
+                rotation=math.radians(float(getattr(d, "rotation", 0.0) or 0.0)),
+            )
+            if nested_texts:
+                row["nested_texts"] = nested_texts
+            local_size = _dxf_block_local_size(doc, e, bbox)
+            if local_size is not None:
+                row["local_size"] = local_size
             box = bbox.extents([e], fast=True)
             if box.has_data:
                 a, b = box.extmin, box.extmax
@@ -87,8 +193,40 @@ def _dxf(path, underlay=False):
             else:
                 pts = [d.insert]
         elif k in ("TEXT", "MTEXT"):
-            row["text"] = e.plain_text()
+            raw_txt = e.plain_text() if hasattr(e, "plain_text") else getattr(d, "text", "")
+            row["text"] = normalize_cad_text(raw_txt)
             pts = [d.insert]
+        elif k == "LEADER":
+            verts = list(getattr(e, "vertices", []))
+            pts = [(v[0], v[1]) for v in verts]
+            if pts:
+                row["arrow"] = [float(pts[0][0]), float(pts[0][1])]
+                row["text_point"] = [float(pts[-1][0]), float(pts[-1][1])]
+        elif k == "MLEADER":
+            verts = []
+            ctx = getattr(e, "context", None)
+            if ctx is not None:
+                leaders = getattr(ctx, "leaders", None) or []
+                if leaders:
+                    lines = getattr(leaders[0], "lines", None) or []
+                    if lines:
+                        verts = [(v[0], v[1]) for v in getattr(lines[0], "vertices", [])]
+                    last_pt = getattr(leaders[0], "last_leader_point", None)
+                    if last_pt is not None and verts:
+                        verts.append((last_pt[0], last_pt[1]))
+                mtext = getattr(ctx, "mtext", None)
+                if mtext is not None:
+                    content = getattr(mtext, "default_content", "") or ""
+                    row["text"] = normalize_cad_text(content)
+                    ins = getattr(mtext, "insert", None)
+                    if ins is not None:
+                        row["text_point"] = [float(ins[0]), float(ins[1])]
+            if not row.get("text") and hasattr(e, "get_mtext_content"):
+                row["text"] = normalize_cad_text(e.get_mtext_content() or "")
+            pts = verts or ([row["text_point"]] if row.get("text_point") else [])
+            if verts:
+                row["arrow"] = [float(verts[0][0]), float(verts[0][1])]
+                row.setdefault("text_point", [float(verts[-1][0]), float(verts[-1][1])])
         elif k == "POINT":
             pts = [d.location]
         row["points"] = [[p[0], p[1]] for p in pts]
@@ -136,24 +274,228 @@ def extent(pts):
     return dict(x_min=min(xs), y_min=min(ys), x_max=max(xs), y_max=max(ys))
 
 
-def roads(segments):
-    """Split at endpoints on a segment (T junctions). Crossings alone are not junctions."""
-    index = {}
+def _point_to_segment_projection(p, a, b):
+    """Return (perp_distance, t_param) of point p onto segment a-b."""
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    seg_len_sq = dx * dx + dy * dy
+    if seg_len_sq <= 1e-18:
+        return math.dist(p, a), 0.0
+    t = ((p[0] - ax) * dx + (p[1] - ay) * dy) / seg_len_sq
+    t_clamped = max(0.0, min(1.0, t))
+    proj_x = ax + t_clamped * dx
+    proj_y = ay + t_clamped * dy
+    return math.hypot(p[0] - proj_x, p[1] - proj_y), t
+
+
+def _proper_segment_intersection(a, b, c, d, eps=1e-6):
+    """Return [x, y] if open segments (a,b) and (c,d) strictly cross, else None."""
+    ax, ay = a
+    bx, by = b
+    cx, cy = c
+    dx, dy = d
+    r_x, r_y = bx - ax, by - ay
+    s_x, s_y = dx - cx, dy - cy
+    denom = r_x * s_y - r_y * s_x
+    if abs(denom) <= 1e-9:
+        return None
+    qpx, qpy = cx - ax, cy - ay
+    t = (qpx * s_y - qpy * s_x) / denom
+    u = (qpx * r_y - qpy * r_x) / denom
+    if eps < t < 1.0 - eps and eps < u < 1.0 - eps:
+        return [round(ax + t * r_x, 3), round(ay + t * r_y, 3)]
+    return None
+
+
+def build_road_network(segments, snap_mm=5.0):
+    """Build road graph with spatial-grid endpoint snapping, T-junction splitting, and topology diagnostics."""
+    snap_mm = float(snap_mm or 0.0)
+    raw_points = []
     for a, b, _ in segments:
-        for p in (a, b):
-            index.setdefault(tuple(p), f"n{len(index)}")
-    edges = []
-    for a, b, bi in segments:
-        length = math.dist(a, b)
-        if not length:
+        if not math.dist(a, b):
             raise ValueError("存在零长路段")
-        pts = sorted(
-            (math.dist(a, p), nid)
-            for p, nid in index.items()
-            if abs(math.dist(a, p) + math.dist(p, b) - length) < 1e-6
-        )
-        edges.extend({"from": u, "to": v, "bidirectional": bi} for (_, u), (_, v) in zip(pts, pts[1:]))
-    return {"nodes": [dict(id=n, x=x, y=y) for (x, y), n in index.items()], "edges": edges}
+        raw_points.append((float(a[0]), float(a[1])))
+        raw_points.append((float(b[0]), float(b[1])))
+
+    # Deduplicate exact raw coordinates while preserving encounter order
+    unique_pts = list(dict.fromkeys(raw_points))
+    parent = {i: i for i in range(len(unique_pts))}
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            if ri < rj:
+                parent[rj] = ri
+            else:
+                parent[ri] = rj
+
+    if snap_mm > 0.0 and unique_pts:
+        cell = snap_mm
+        grid = defaultdict(list)
+        for idx, (x, y) in enumerate(unique_pts):
+            gx, gy = math.floor(x / cell), math.floor(y / cell)
+            for nx in (gx - 1, gx, gx + 1):
+                for ny in (gy - 1, gy, gy + 1):
+                    for other in grid.get((nx, ny), ()):
+                        if math.dist(unique_pts[idx], unique_pts[other]) <= snap_mm:
+                            union(idx, other)
+            grid[(gx, gy)].append(idx)
+
+    clusters = defaultdict(list)
+    for idx in range(len(unique_pts)):
+        clusters[find(idx)].append(idx)
+
+    pt_to_node = {}
+    node_coords = {}
+    snaps = []
+    for root_idx in sorted(clusters):
+        members = clusters[root_idx]
+        nid = f"n{len(node_coords)}"
+        if len(members) == 1:
+            rep = unique_pts[members[0]]
+        else:
+            cx = round(sum(unique_pts[m][0] for m in members) / len(members), 3)
+            cy = round(sum(unique_pts[m][1] for m in members) / len(members), 3)
+            rep = (cx, cy)
+            for m in members:
+                orig = unique_pts[m]
+                dist = math.dist(orig, rep)
+                if dist > 1e-9:
+                    snaps.append(
+                        {
+                            "from": [orig[0], orig[1]],
+                            "to": [rep[0], rep[1]],
+                            "distance_mm": round(dist, 4),
+                        }
+                    )
+        node_coords[nid] = rep
+        for m in members:
+            pt_to_node[unique_pts[m]] = nid
+
+    tol = max(1e-6, snap_mm)
+    edges = []
+    seen_edges = set()
+    for a, b, bi in segments:
+        na = pt_to_node[(float(a[0]), float(a[1]))]
+        nb = pt_to_node[(float(b[0]), float(b[1]))]
+        pa, pb = node_coords[na], node_coords[nb]
+        length = math.dist(pa, pb)
+        if length <= 1e-9:
+            continue
+        on_seg = []
+        for nid, p in node_coords.items():
+            if nid == na:
+                on_seg.append((0.0, nid))
+                continue
+            if nid == nb:
+                on_seg.append((length, nid))
+                continue
+            perp, t = _point_to_segment_projection(p, pa, pb)
+            if perp <= tol and 0.0 <= t <= 1.0:
+                on_seg.append((t * length, nid))
+        on_seg.sort(key=lambda item: item[0])
+        ordered_nids = []
+        for _, nid in on_seg:
+            if not ordered_nids or ordered_nids[-1] != nid:
+                ordered_nids.append(nid)
+        for u, v in zip(ordered_nids, ordered_nids[1:]):
+            if u == v:
+                continue
+            key = (u, v, bool(bi))
+            if key not in seen_edges:
+                seen_edges.add(key)
+                edges.append({"from": u, "to": v, "bidirectional": bi})
+
+    nodes = [dict(id=nid, x=coord[0], y=coord[1]) for nid, coord in node_coords.items()]
+    road_network = {"nodes": nodes, "edges": edges}
+
+    # Topology diagnostics
+    adj = defaultdict(set)
+    for edge in edges:
+        adj[edge["from"]].add(edge["to"])
+        adj[edge["to"]].add(edge["from"])
+
+    # 1. Dangling gaps in (snap_mm, 50.0] mm between degree <= 1 endpoints (or non-adjacent endpoints)
+    dangling_nodes = [nid for nid in node_coords if len(adj[nid]) <= 1]
+    dangling_gaps = []
+    for i, u in enumerate(dangling_nodes):
+        pu = node_coords[u]
+        for v in dangling_nodes[i + 1 :]:
+            if v in adj[u]:
+                continue
+            d = math.dist(pu, node_coords[v])
+            if snap_mm < d <= 50.0:
+                dangling_gaps.append(
+                    {
+                        "node_a": u,
+                        "node_b": v,
+                        "point_a": [pu[0], pu[1]],
+                        "point_b": [node_coords[v][0], node_coords[v][1]],
+                        "gap_mm": round(d, 3),
+                    }
+                )
+
+    # 2. Isolated connected components
+    visited = set()
+    components = []
+    for nid in node_coords:
+        if nid in visited:
+            continue
+        comp_nodes = []
+        q = deque([nid])
+        visited.add(nid)
+        while q:
+            cur = q.popleft()
+            comp_nodes.append(cur)
+            for nxt in adj[cur]:
+                if nxt not in visited:
+                    visited.add(nxt)
+                    q.append(nxt)
+        comp_set = set(comp_nodes)
+        comp_edges = sum(1 for e in edges if e["from"] in comp_set and e["to"] in comp_set)
+        components.append({"nodes": comp_nodes, "node_count": len(comp_nodes), "edge_count": comp_edges})
+    components.sort(key=lambda c: (-c["node_count"], -c["edge_count"]))
+    isolated_components = components[1:] if len(components) > 1 else []
+
+    # 3. Unsplit planar crossings
+    unsplit_crossings = []
+    for i, e1 in enumerate(edges):
+        u1, v1 = e1["from"], e1["to"]
+        p1, p2 = node_coords[u1], node_coords[v1]
+        for e2 in edges[i + 1 :]:
+            u2, v2 = e2["from"], e2["to"]
+            if u1 in (u2, v2) or v1 in (u2, v2):
+                continue
+            cross = _proper_segment_intersection(p1, p2, node_coords[u2], node_coords[v2])
+            if cross is not None:
+                unsplit_crossings.append(
+                    {
+                        "edge_a": [u1, v1],
+                        "edge_b": [u2, v2],
+                        "point": cross,
+                    }
+                )
+
+    diagnostics = {
+        "snap_mm": snap_mm,
+        "snaps": snaps,
+        "dangling_gaps": dangling_gaps,
+        "isolated_components": isolated_components,
+        "unsplit_crossings": unsplit_crossings,
+    }
+    return {"road_network": road_network, "topology_diagnostics": diagnostics}
+
+
+def roads(segments, snap_mm=5.0):
+    """Split at endpoints on a segment (T junctions) with configurable snap tolerance."""
+    return build_road_network(segments, snap_mm=snap_mm)["road_network"]
 
 
 ROLES = (
@@ -216,12 +558,48 @@ def role_for(e, mapping):
     return ""
 
 
+def _check_unit_sanity(bounds, unit_mm, declared_mm):
+    """Return a unit_sanity_warning dict if converted span is outside [2 m, 2000 m], else None."""
+    span_mm = max(bounds["x_max"] - bounds["x_min"], bounds["y_max"] - bounds["y_min"])
+    span_m = span_mm / 1000.0
+    if span_m <= 0:
+        return None
+    if span_m < 2.0:
+        suggested = 1000.0 if (unit_mm or 1) <= 10 else None
+        return {
+            "span_m": round(span_m, 4),
+            "unit_mm": unit_mm,
+            "declared_unit_mm": declared_mm,
+            "suggested_unit_mm": suggested,
+            "message": f"图纸有效跨度仅 {span_m:.3f} m（< 2 m），疑似单位设置偏小，请核对原图是否按米绘制",
+        }
+    if span_m > 2000.0:
+        suggested = 1.0 if (unit_mm or 1) >= 10 else None
+        return {
+            "span_m": round(span_m, 3),
+            "unit_mm": unit_mm,
+            "declared_unit_mm": declared_mm,
+            "suggested_unit_mm": suggested,
+            "message": f"图纸有效跨度达 {span_m:.1f} m（> 2000 m），疑似 INSUNITS 误标（如标英寸实画毫米），可通过 unit_override_reason 受控覆盖单位",
+        }
+    return None
+
+
 def compile_cad(path, data, design):
     code = data.get("unit")
     declared = {1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 7: 1e6}.get(code)
     unit = design.get("unit_mm") or declared
+    override_reason = str(design.get("unit_override_reason") or "").strip()
+    unit_override = None
     if declared and unit != declared:
-        raise ValueError(f"图纸声明单位为 {declared} 毫米，和指定的 {unit} 毫米冲突，请核对原图单位")
+        if override_reason:
+            unit_override = {
+                "declared_mm": declared,
+                "applied_mm": unit,
+                "reason": override_reason,
+            }
+        else:
+            raise ValueError(f"图纸声明单位为 {declared} 毫米，和指定的 {unit} 毫米冲突，请核对原图单位")
     factor = unit or 1  # Unscaled preview only. Approval requires a known unit.
     mapping = design.get("mapping", {})
     groups, blocks, unknown = Counter(), Counter(), Counter()
@@ -255,13 +633,29 @@ def compile_cad(path, data, design):
             points.append(points[0])
         e = {
             key: raw[key]
-            for key in ("id", "layer", "type", "name", "color", "text", "attributes")
+            for key in ("id", "layer", "type", "name", "color", "text", "attributes", "rotation")
             if raw.get(key) is not None
         }
-        if k == "MTEXT":
-            from ezdxf.tools.text import plain_mtext
-
-            e["text"] = plain_mtext(e.get("text", ""))
+        if e.get("text") is not None:
+            e["text"] = normalize_cad_text(e["text"])
+        if e.get("attributes") is not None:
+            e["attributes"] = [t for t in (normalize_cad_text(a) for a in e["attributes"]) if t]
+        if raw.get("nested_texts"):
+            e["nested_texts"] = [
+                {
+                    **nt,
+                    "text": normalize_cad_text(nt.get("text", "")),
+                    "point": [round(nt["point"][0] * scale, 3), round(nt["point"][1] * scale, 3)],
+                }
+                for nt in raw["nested_texts"]
+                if normalize_cad_text(nt.get("text", ""))
+            ]
+        if raw.get("local_size"):
+            e["local_size"] = [round(raw["local_size"][0] * scale, 3), round(raw["local_size"][1] * scale, 3)]
+        if raw.get("arrow"):
+            e["arrow"] = [round(raw["arrow"][0] * scale, 3), round(raw["arrow"][1] * scale, 3)]
+        if raw.get("text_point"):
+            e["text_point"] = [round(raw["text_point"][0] * scale, 3), round(raw["text_point"][1] * scale, 3)]
         e["points"] = points
         entities.append(e)
         pts.extend(points)
@@ -269,10 +663,10 @@ def compile_cad(path, data, design):
             matches.add(key)
         if raw.get("manual"):
             e["manual"] = raw["manual"]
-    from cad2sim.plugins.inputs.recognition import recognize, match_template
+    from cad2sim.plugins.inputs.recognition import match_template_detailed, recognize
 
     template = design.get("template", {})
-    matched = match_template(template, entities)
+    matched, match_deviations = match_template_detailed(template, entities)
     mapping = {**matched, **mapping}
     reverse = set(design.get("reverse", []))
     if reverse - matches:
@@ -342,6 +736,12 @@ def compile_cad(path, data, design):
         raise ValueError("原图无可用几何，不能仅凭标注运行")
     if set(mapping) - matches:
         raise ValueError("映射未匹配图元 " + ", ".join(sorted(set(mapping) - matches)))
+
+    snap_mm = float(design.get("road_snap_mm", 5.0))
+    road_built = build_road_network(lanes, snap_mm=snap_mm)
+    bounds = extent(selected or pts or [[0, 0]])
+    unit_sanity_warning = _check_unit_sanity(bounds, unit, declared)
+
     evidence = dict(
         sha256=source_hash(path),
         count=len(data["entities"]),
@@ -350,25 +750,32 @@ def compile_cad(path, data, design):
         layers=dict(groups),
         candidates=candidates,
         template_matches=matched,
+        template_match_deviations=match_deviations,
         template_skipped=sorted(set(template.get("mapping", {})) - matched.keys()),
         rack_positions=racks,
         blocks=dict(blocks),
         unsupported=dict(unknown),
         diagnostic=data.get("diagnostic", ""),
+        topology_diagnostics=road_built["topology_diagnostics"],
         entities=entities,
         texts=[e["text"] for e in entities if e.get("text")],
     )
+    if unit_override is not None:
+        evidence["unit_override"] = unit_override
+    if unit_sanity_warning is not None:
+        evidence["unit_sanity_warning"] = unit_sanity_warning
+
     layout = dict(
         version="1.0",
         drawing=path.name,
         unit_m=0.001,
         columns=columns,
         zones=zones,
-        bounds=extent(selected or pts or [[0, 0]]),
+        bounds=bounds,
         stations=stations,
         conveyors=conveyors,
         vision_portals=portals,
-        road_network=roads(lanes),
+        road_network=road_built["road_network"],
         turn_markers=markers,
     )
     return {"layout": layout, "cad": evidence}

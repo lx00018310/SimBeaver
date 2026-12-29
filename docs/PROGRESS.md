@@ -1,5 +1,13 @@
 # CAD2Sim 迭代进度与演进记录（Progress）
 
+## 2026-12-29 · PLAN-5 与 PLAN-6 合并复审
+
+- [逐提交审查与修复记录](REVIEW-PLAN-5-6.md)覆盖主线六个提交和目标分支八个提交。合并保留主线寻优策略、权重、失败重试与分支的 CAD 识别、分域工具和模板。
+- 修复工况串值、证据校验、超时与并发写入、候选排名、交付台账回滚及模板确认等问题。历史实验在当前版本采纳前需重新冻结并复算。
+- 隔离全量回归 178 项通过。全量启动后新增的双线容量与仿真回归在 32 项专项测试中通过，两组有重叠。14 份契约通过，工具文档重新生成无差异，临时 wheel 独立加载 86 个工具与 8 份模板。
+- 使用独立工程副本复算基准与历史清场最快方案，核验已完成轨迹和离线对比页。模型检查通过与满足订单时限分别判定。
+
+
 ## 工程根目录 HTML 交付、仿真诊断与多方案自动寻优（PLAN-5）
 
 - **根目录原子交付与冲突保护（P1）**：所有正式离线 HTML 统一通过 `ProjectWorkspace.publish_html` 原子发布至工程根目录（`cad2sim_offline.html`、`kpi_report.html`、`cad2sim_compare.html`、`cad2sim_<短实验ID>_<短候选ID>.html`、`<run_id>_openflow3d.html`、`<run_id>-<布局摘要>.html`），内部暂存与非 HTML 产物保留在 `.cad2sim/out/`；交付台账登记摘要并拦截陌生文件或手改文件覆盖冲突（支持 `reject` / `backup_and_replace` / `overwrite`）；提供 `migrate_deliverables` 显式核验迁移旧交付；清缓存与重置不触碰根目录正式 HTML 与实验历史。
@@ -8,6 +16,13 @@
 - **分层自动寻优、多目标 Pareto 选集与受控策略扩展（P6–P8）**：新增 `cad2sim/kernel/optimization.py`，实现诊断驱动的确定性多轮分层寻优（基准 → Layer A 单因素 → 依赖结果的组合细化 → 获准 Layer B 资源探测与边界回测 → 独立复核种子）、精确 Pareto 非支配集（硬约束优先、缺失成本/能耗标为未知不填零、物理无效排除排名）及受控声明式扩展（`create_strategy_extension`）与脱敏能力卡提炼（`distill_strategy`，带客户信息防泄漏扫描）。
 - **离线对比回放、方案采纳与复现闭环（P9–P10）**：新增 `CompareHtmlPlugin`（`compare-html`）与 `compare_25d.html`，发布自包含根目录 `cad2sim_compare.html` 及单候选导出 `deliver_candidate`，支持 2.5D 原图交互回放、单步事件、时间跳转一致性与基准/候选轨迹隔离（配套 `cad2sim/quality/check_compare_view.py` 断网 Playwright 核验）；分离查看/导出与 `propose_adoption`（走既有 `changes.py` 草稿→`confirm_change`→正式复算核对→`restore_revision` 无损回退），支持 `reproduce_candidate` 复现等级评估与 `archive_experiment` 保护性归档。
 - **工具目录扩展至 83 个统一工具（11 大功能域）**：全量契约检查、跨拓扑泛化（双线混合出货 + 连续输送）与 `docs/TOOLS.md` 自动生成同步通过。
+
+## 2026-12-29 · PLAN-6：CAD 识图鲁棒性治理、双线内核与工具目录拆解、工艺规则模板库
+
+- **专项 A · CAD 识图鲁棒性治理**：构建 8 份脱敏边界 DXF 夹具与 `tests/test_cad_robustness.py`；在 `dwg.mjs` 补齐 `LWPOLYLINE` bulge 圆弧离散化、`blockBox` 非零 `basePoint` 扣除、`ATTRIB`/嵌套文字与 `LEADER`/`MLEADER` 提取；在 `cad_dxf.py` 统一文字归一化、重构带空间网格聚类与 T 型容差打断的 `build_road_network` / `roads(snap_mm=5.0)` 与 `topology_diagnostics`，并新增 `compile_cad` 尺度合理性预检与 `unit_override_reason` 受控覆盖通道；在 `recognition.py` 升级为包围盒/多段线最短距离 + 引线箭头优先归属，以及基于 `local_size`/OBB 的旋转不变容差模板匹配。
+- **专项 B · 超大单文件零漂移拆解**：先以 `tests/test_dual_line_refactor_parity.py` 冻结双线仿真确定性哈希基线，将 `cad2sim/kernel/dual_line.py` 拆解为 `cad2sim/kernel/dual_line/` 包（`topology`、`models`、`fleet`、`admission`、`supply_feed`、`transport`、`wip_handover`、`simulation` + 显式 `SimContext`），补齐 `tests/test_dual_line_admission_unit.py` 且保持导入 100% 兼容、数值与事件流零漂移；将 `cad2sim/runtime/tools.py` 按 10 大功能域拆解为 `cad2sim/runtime/tool_defs/`（瘦身后 `tools.py` 约 280 行，拆解提交 `docs/TOOLS.md` 零差异）。
+- **专项 C · 工艺规则模板库与编译器升级**：新增第 14 份契约 `cad2sim/spec/process_template.schema.json` 并纳入 `scripts/check_contracts.py`；在 `cad2sim/templates/process/` 沉淀 4 个脱敏基础场景模板（`continuous_conveyor`、`palletizing_agv`、`dual_line_zero_pick`、`multi_line_exchange`）与 4 个可叠加横切积木（`amr_charging`、`tail_pallet_policy`、`shift_cutoff`、`rework_loop`）；升级 `cad2sim/core/process_compiler.py` 支持多模式模板组合、结构化 `clauses_patch` 单位归一化与冲突拦截、未答必问自动写入需求台账及布局角色缺失诊断，保留旧 `parse_clause()` 向后兼容；在统一工具目录新增 `list_process_templates`、`describe_process_template`、`apply_process_template`（合并后共 86 个工具），同步 `docs/TOOLS.md`、`docs/AI.md` 与 `docs/standards/reuse.md`，并补齐 `tests/test_process_templates.py`。
+
 
 ## 双线调度与逐车装车
 

@@ -49,34 +49,7 @@ class CompareHtmlPlugin(OutputPlugin):
 
 def _verify_attempt_integrity(ws, edir: Path, att_rec: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
     """Verify persisted trace & audit files match recorded trace_digest before publishing any HTML!"""
-    aid = att_rec["attempt_id"]
-    att_dir = edir / "candidates" / "attempts"
-    tr_p = att_dir / f"{aid}.trace.json"
-    aud_p = att_dir / f"{aid}.audit.json"
-    diag_p = att_dir / f"{aid}.diag.json"
-    if not tr_p.is_file() or not aud_p.is_file():
-        raise ValueError(f"尝试 {aid} 缺少持久化轨迹或独立审查记录，拒绝发布")
-    tr = ws.read_json(tr_p)
-    aud = ws.read_json(aud_p)
-    diag = ws.read_json(diag_p) if diag_p.is_file() else None
-    actual_td = model.digest(
-        {
-            "run_id": tr.get("run_id"),
-            "kpis": tr.get("kpis"),
-            "duration_s": tr.get("duration_s"),
-            "replay_s": tr.get("replay_s"),
-            "movements_len": len(tr.get("movements") or []),
-        }
-    )
-    if att_rec.get("trace_digest") and actual_td != att_rec["trace_digest"]:
-        raise ValueError(
-            f"尝试 {aid} 轨迹摘要不匹配（记录 {att_rec['trace_digest'][:16]} != 实际 {actual_td[:16]}），拒绝发布篡改或失配结果"
-        )
-    if tr.get("run_id") != att_rec.get("run_id"):
-        raise ValueError(f"尝试 {aid} 的 run_id 与轨迹内嵌标识不一致，拒绝发布")
-    if aud.get("physically_valid") != "pass":
-        raise ValueError(f"尝试 {aid} 独立审查未通过（{aud.get('physically_valid')}），拒绝作为有效回放发布")
-    return tr, aud, diag
+    return exp.verify_attempt_files(ws, edir, att_rec)
 
 
 def deliver_experiment_compare(

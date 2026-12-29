@@ -261,6 +261,8 @@ def build_frozen_snapshot(hub, scenarios: list[dict[str, Any]]) -> dict[str, Any
         "layout_digest": model.digest(layout),
         "process_digest": model.digest(process),
         "params_digest": model.digest(base_params),
+        "base_params": base_params,
+        "package_sha256": rt["package_sha256"],
         "effective_params": eff_params,
         "param_provenance": prov,
         "tool_version": __version__,
@@ -274,19 +276,7 @@ def build_frozen_snapshot(hub, scenarios: list[dict[str, Any]]) -> dict[str, Any
         "geometry_check": geometry,
         "warnings": list(build.get("warnings", [])),
     }
-    snap_digest = model.digest(
-        [
-            body["source_key"],
-            body["confirmed_revision"],
-            body["layout_digest"],
-            body["process_digest"],
-            body["params_digest"],
-            body["profiles"],
-            body["ledger"],
-            body["geometry_check"],
-        ]
-    )
-    body["snapshot_digest"] = snap_digest
+    body["snapshot_digest"] = model.digest(body)
     return body
 
 
@@ -343,7 +333,29 @@ def load_snapshot(ws, exp_id: str, snapshot_digest: str) -> dict[str, Any]:
     snap = ws.read_json(p)
     if not snap:
         raise ExperimentError(f"实验快照缺失: {snapshot_digest}", status="failed", code="missing_snapshot")
+    if "base_params" in snap:
+        actual = model.digest({k: v for k, v in snap.items() if k != "snapshot_digest"})
+    else:
+        # Legacy snapshots only covered a projection. Preserve access to history.
+        actual = model.digest([snap[k] for k in (
+            "source_key", "confirmed_revision", "layout_digest", "process_digest",
+            "params_digest", "profiles", "ledger", "geometry_check",
+        )])
+        if any(model.digest(snap[k]) != snap[k + "_digest"] for k in ("layout", "process")):
+            actual = None
+    if actual != snapshot_digest or snap.get("snapshot_digest") != snapshot_digest:
+        raise ExperimentError("冻结快照内容与摘要不一致", status="conflict", code="snapshot_corrupt")
     return snap
+
+
+def require_current_engine(snapshot):
+    if snapshot.get("package_sha256") != tool_runtime_version()["package_sha256"]:
+        raise ExperimentError("实验使用旧版工具，请重新冻结后运行", status="conflict", code="stale_engine")
+
+
+def _mutable(state):
+    if state["status"] == "archived":
+        raise ExperimentError("实验已归档，仅允许读取", status="conflict", code="experiment_archived")
 
 
 def load_experiment_spec(ws, exp_id: str) -> dict[str, Any]:
@@ -421,6 +433,8 @@ def validate_candidate_proposal(
     rule_overrides = copy.deepcopy(proposal.get("rule_overrides") or {})
     resource_overrides = copy.deepcopy(proposal.get("resource_overrides") or {})
 
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", strategy_id):
+        return False, "非法策略编号", {}
     # Check strategy availability (builtin or custom declarative/registered strategy)
     st_info = hub.registry.plugin_status(strategy_id)
     if st_info["status"] != "ready":
@@ -429,8 +443,9 @@ def validate_candidate_proposal(
 
         if not is_registered_strategy_or_extension(hub, strategy_id):
             return False, f"策略不可用或未注册: {strategy_id} ({st_info.get('status')})", {}
-        strat_version = "1.0.0"
-        strat_digest = model.digest([strategy_id, strategy_params])
+        local = hub.ws.read_json(hub.ws.experiments_dir / "_strategies" / f"{strategy_id}.json")
+        strat_version = local.get("version", "1.0.0")
+        strat_digest = model.digest([local, strategy_params])
     else:
         cls = hub.registry._plugins[strategy_id]
         if cls.manifest.kind != "strategy":
@@ -441,7 +456,8 @@ def validate_candidate_proposal(
             except jsonschema.ValidationError as exc:
                 return False, f"策略参数不符合契约（{strategy_id}）: {exc.message}", {}
         strat_version = cls.manifest.version
-        strat_digest = model.digest([cls.manifest.to_dict(), strategy_params])
+        from cad2sim.plugins.strategies.policies import strategy_code_digest
+        strat_digest = model.digest([strategy_code_digest(cls), strategy_params])
 
     # Validate forbidden rule keys
     for rk in rule_overrides:
@@ -451,12 +467,25 @@ def validate_candidate_proposal(
             return False, "禁止篡改冻结批次数 rules.batch_count", {}
 
     # Validate Layer A (strategy-only) strictly blocks resource mutations
+    layer_a = spec["allowed_changes"]["layer_a_strategy"]
+    if layer != "baseline" and layer_a.get("strategies") and strategy_id not in layer_a["strategies"]:
+        return False, f"当前实验未授权策略 {strategy_id}", {}
+    if layer != "baseline":
+        settings = {}
+        if st_info["status"] != "ready":
+            settings.update(local.get("policies") or {})
+        settings.update(strategy_params)
+        settings.update(rule_overrides)
+        for hook in ("batch", "admission", "sku", "palletizer", "agv_dispatch", "lane_release"):
+            if settings.get(hook + "_policy", "default") != "default":
+                if hook not in layer_a["hooks"] or (hook == "batch" and not layer_a["allow_batch_rebalance"]):
+                    return False, f"当前实验未授权调整 {hook} 策略", {}
     if layer in ("baseline", "A_strategy"):
         if resource_overrides:
             return False, f"Layer A 固定资源层禁止修改资源参数: {sorted(resource_overrides)}", {}
         allowed_a_rules = set(ALLOWED_LAYER_A_RULE_KEYS)
         extra_a = set((spec.get("allowed_changes") or {}).get("layer_a_strategy", {}).get("rule_fields") or [])
-        allowed_a_rules |= extra_a
+        allowed_a_rules |= extra_a - {k.removeprefix("rules.") for k in KNOWN_RESOURCE_FIELDS}
         for rk in rule_overrides:
             if rk not in allowed_a_rules:
                 return False, f"Layer A 不允许修改规则字段: rules.{rk}", {}
@@ -471,14 +500,16 @@ def validate_candidate_proposal(
         if not resource_overrides:
             return False, "Layer B 候选必须显式声明至少一项资源覆盖 resource_overrides", {}
         for rk in rule_overrides:
-            if rk not in ALLOWED_LAYER_A_RULE_KEYS and f"rules.{rk}" not in bounds_by_field:
+            if f"rules.{rk}" in bounds_by_field:
+                return False, f"有界资源 rules.{rk} 必须通过 resource_overrides 校验范围", {}
+            if rk not in ALLOWED_LAYER_A_RULE_KEYS:
                 return False, f"Layer B 不允许修改未授权规则字段: rules.{rk}", {}
         for field, val in resource_overrides.items():
             # Block forbidden prefixes
             clean_p = field.removeprefix("params.")
             if any(clean_p == pref or clean_p.startswith(pref + ".") for pref in FORBIDDEN_PARAM_PREFIXES):
                 return False, f"禁止篡改冻结业务字段: {field}", {}
-            if field not in bounds_by_field:
+            if field not in KNOWN_RESOURCE_FIELDS or field not in bounds_by_field:
                 return False, f"资源字段 {field} 不在用户获准范围 allowed_changes.layer_b_resources 内", {}
             b = bounds_by_field[field]
             if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
@@ -528,6 +559,8 @@ def validate_candidate_proposal(
     if not seeds:
         return False, "候选必须指定至少一个随机种子", {}
 
+    if len(set(seeds)) != len(seeds) or len(set(scenarios)) != len(scenarios):
+        return False, "候选工况或种子重复", {}
     # Compute changed fields vs baseline
     changed: list[str] = []
     if strategy_id != spec["baseline"]["strategy"]:
@@ -607,9 +640,13 @@ def create_experiment(
     sc_list = list(scenarios or [{"scenario_id": prof, "profile": prof, "service_noise": 0.0, "weight": 1.0}])
     seed_list = [int(s) for s in (seeds or [int((ws.read_ir("params") or {}).get("seed", 1))])]
     ver_seeds = [int(s) for s in (verification_seeds or [])]
+    if set(seed_list) & set(ver_seeds) or len(set(ver_seeds)) != len(ver_seeds):
+        raise ExperimentError("复核种子不得重复或与搜索种子重叠", code="duplicate_input")
     merged_budget = dict(DEFAULT_BUDGET, **(budget or {}))
     _check_storage_budget(ws, merged_budget)
 
+    if len(set(seed_list)) != len(seed_list) or len({s.get("scenario_id") for s in sc_list}) != len(sc_list):
+        raise ExperimentError("工况编号和种子各自必须唯一", code="duplicate_input")
     snapshot = build_frozen_snapshot(hub, sc_list)
     process = snapshot["process"]
     eff_params = snapshot["effective_params"]
@@ -807,10 +844,12 @@ def propose_candidates(
     edir = experiment_dir(ws, experiment_id)
     spec = load_experiment_spec(ws, experiment_id)
     snapshot = load_snapshot(ws, experiment_id, spec["snapshot_digest"])
+    require_current_engine(snapshot)
     req_hash = model.digest([experiment_id, proposals])
 
     with ws.write_lock():
         state = load_experiment_state(ws, experiment_id)
+        _mutable(state)
         if request_id and request_id in state.get("request_ids", {}):
             prev = state["request_ids"][request_id]
             if prev["payload_hash"] == req_hash:
@@ -982,10 +1021,9 @@ def _prepare_candidate_inputs(
 
     layout = copy.deepcopy(snapshot["layout"])
     process = copy.deepcopy(snapshot["process"])
-    base_params = copy.deepcopy(snapshot["effective_params"])
-
-    # Rebuild base params from snapshot IR + requested scenario profile
-    # Note: snapshot.effective_params was resolved with first profile; apply scenario profile cleanly
+    if "base_params" not in snapshot and prof_name != spec["scenarios"][0]["profile"]:
+        raise ExperimentError("旧实验没有独立工况基准，请重新冻结后执行多工况对比")
+    base_params = copy.deepcopy(snapshot.get("base_params", snapshot["effective_params"]))
     param_ov: dict[str, Any] = {"seed": int(seed)}
     rule_ov: dict[str, Any] = copy.deepcopy(candidate.get("rule_overrides") or {})
 
@@ -1023,6 +1061,14 @@ def _prepare_candidate_inputs(
             rules["extra_starts"] = extra
 
     return layout, process, eff_params, prov, float(sc.get("service_noise", 0.0))
+
+
+def _local_strategy_changed(hub, candidate):
+    sid = candidate["strategy"]
+    if sid in hub.registry._plugins:
+        return False
+    local = hub.ws.read_json(hub.ws.experiments_dir / "_strategies" / f"{sid}.json")
+    return model.digest([local, candidate.get("strategy_params") or {}]) != candidate["strategy_digest"]
 
 
 def execute_single_attempt_pure(
@@ -1084,6 +1130,8 @@ def execute_single_attempt_pure(
                 None,
             )
 
+        if snapshot.get("package_sha256") and _local_strategy_changed(hub, candidate):
+            raise ExperimentError("工程策略内容与冻结候选不一致，请重新提案", code="strategy_changed")
         strat_obj = resolve_strategy_instance(
             hub,
             candidate["strategy"],
@@ -1143,21 +1191,16 @@ def execute_single_attempt_pure(
         trace_with_snap = dict(trace, snapshot=snap_used)
         audit = audit_experiment_run(
             trace_with_snap,
-            baseline_snapshot=snapshot,
+            baseline_snapshot=dict(snapshot, effective_params=deep_merge(
+                snapshot.get("base_params", snapshot["effective_params"]),
+                snapshot["profiles"][next(s["profile"] for s in spec["scenarios"] if s["scenario_id"] == scenario_id)],
+            )),
             spec=spec,
             candidate_layer=candidate["layer"],
         )
         diag = diagnose_trace(trace_with_snap, snapshot=snap_used)
         wall = round(time.perf_counter() - t0, 4)
-        trace_digest = model.digest(
-            {
-                "run_id": run_id,
-                "kpis": trace.get("kpis"),
-                "duration_s": trace.get("duration_s"),
-                "replay_s": trace.get("replay_s"),
-                "movements_len": len(trace.get("movements") or []),
-            }
-        )
+        trace_digest = model.digest([trace_with_snap, audit, diag])
         hook_stats = (trace.get("dispatch") or {}).get("hook_stats") or trace.get("hook_stats") or {}
         internal_solves = int((trace.get("dispatch") or {}).get("internal_solves", 1))
         status = "ok" if audit["physically_valid"] == "pass" else "failed"
@@ -1343,21 +1386,15 @@ def commit_attempt_result(
     att_dir = edir / "candidates" / "attempts"
     att_dir.mkdir(parents=True, exist_ok=True)
 
-    # Write heavy immutable blobs BEFORE acquiring short state lock
-    if trace_with_snap is not None:
-        ws.write_json(att_dir / f"{att_id}.trace.json", trace_with_snap)
-    if audit_report is not None:
-        ws.write_json(att_dir / f"{att_id}.audit.json", audit_report)
-    if diagnosis is not None:
-        ws.write_json(att_dir / f"{att_id}.diag.json", diagnosis)
-    ws.write_json(att_dir / f"{att_id}.meta.json", attempt_rec)
-
     with ws.write_lock():
         state = load_experiment_state(ws, experiment_id)
-        # Never overwrite an already-succeeded attempt with a stale duplicate!
-        prev = state["attempts"].get(att_id)
-        if prev and prev.get("status") == "ok" and attempt_rec.get("retry_of") is None:
+        _mutable(state)
+        if state["attempts"].get(att_id, {}).get("status") == "ok":
             return state
+        for kind, payload in (("trace", trace_with_snap), ("audit", audit_report),
+                              ("diag", diagnosis), ("meta", attempt_rec)):
+            if payload is not None:
+                ws.write_json(att_dir / f"{att_id}.{kind}.json", payload)
         state["attempts"][att_id] = {
             k: v for k, v in attempt_rec.items() if k != "param_provenance"
         }
@@ -1420,204 +1457,121 @@ def run_experiment_queue(
 
     workers = max(1, min(int(max_workers or budget.get("max_workers", 1)), int(budget.get("max_workers", 1))))
     wall_limit = float(max_wall_seconds if max_wall_seconds is not None else budget["max_wall_seconds"])
-    initial_wall = float(state["budget_used"].get("wall_seconds", 0.0))
-    t_run_start = time.perf_counter()
-
-    # Select target candidates in deterministic order
-    if candidate_ids:
-        queue = [cid for cid in candidate_ids if cid in state["candidates"] and state["candidates"][cid]["status"] in ("queued", "proposed")]
-    else:
-        queue = list(state["pending_candidates"])
-
-    # Always ensure baseline runs first if still pending
-    base_id = state["baseline_candidate_id"]
-    if base_id in queue:
-        queue.remove(base_id)
-        queue.insert(0, base_id)
-
+    start = time.perf_counter()
+    require_current_engine(snapshot)
     with ws.write_lock():
         state = load_experiment_state(ws, experiment_id)
+        _mutable(state)
         if state["status"] == "paused":
-            raise ExperimentError("实验当前处于暂停状态，请先调用 resume_experiment 恢复", status="conflict", code="experiment_paused")
-        state["status"] = "running"
+            raise ExperimentError("实验当前处于暂停状态", status="conflict", code="experiment_paused")
+        if state["status"] == "running" or state.get("runner_pid"):
+            raise ExperimentError("实验正在运行或已暂停，请先核查状态", status="conflict", code="experiment_busy")
+        pending = state["pending_candidates"]
+        queue = list(dict.fromkeys(candidate_ids if candidate_ids is not None else pending))
+        if set(queue) - state["candidates"].keys():
+            raise ExperimentError("候选编号不存在", code="candidate_not_found")
+        queue = [cid for cid in queue if cid in pending]
+        baseline = state["baseline_candidate_id"]
+        if queue and baseline in pending:
+            queue = [baseline] + [cid for cid in queue if cid != baseline]
+        if queue and state["candidates"][baseline]["status"] in ("failed", "unsupported") and baseline not in queue:
+            raise ExperimentError("基准无效，请先重排基准", code="baseline_invalid")
+        initial_wall = float(state["budget_used"].get("wall_seconds", 0.0))
+        deadline = start + min(wall_limit, float(budget["max_wall_seconds"]) - initial_wall)
+        state.update(status="running", runner_pid=os.getpid(), stop_reason=None)
         state["version"] += 1
         _save_experiment_state_unlocked(ws, edir, state)
 
-    stop_reason: str | None = None
-    executed_now: list[str] = []
+    stop_reason = None
+    pools = {}
+    try:
+        from multiprocessing import TimeoutError as PoolTimeout, get_context
 
-    # Build deterministic task list of (candidate_id, scenario_id, seed) not yet completed
-    def _pending_tasks_for(cid: str, st: dict[str, Any]) -> list[tuple[str, str, int]]:
-        cand = st["candidates"][cid]
-        tasks = []
-        for sc in cand["scenarios"]:
-            for sd in cand["seeds"]:
-                aid = f"att-{cid}-{sc}-s{sd}"
-                prev = st["attempts"].get(aid)
-                if prev and prev.get("status") in ("ok", "unsupported"):
-                    continue
-                tasks.append((cid, sc, int(sd)))
-        return tasks
-
-    if workers <= 1 or len(queue) <= 1:
-        for cid in queue:
+        # Each slot owns one spawn worker. Kill only the timed-out worker, never
+        # wait for an unbounded as_completed() or submit the entire queue at once.
+        tasks = [(cid, sc, seed) for cid in queue for sc in state["candidates"][cid]["scenarios"]
+                 for seed in state["candidates"][cid]["seeds"]
+                 if f"att-{cid}-{sc}-s{seed}" not in state["attempts"]]
+        while tasks:
             state = load_experiment_state(ws, experiment_id)
-            if state["status"] in ("paused", "cancelled"):
-                stop_reason = "user_paused" if state["status"] == "paused" else "user_cancelled"
+            if state["status"] == "paused":
+                stop_reason = "user_paused"
                 break
-            elapsed_total = initial_wall + (time.perf_counter() - t_run_start)
-            if state["budget_used"]["candidates_evaluated"] >= int(budget["max_candidates"]):
+            left = int(budget["max_solves"]) - state["budget_used"]["solves"]
+            slots = int(budget["max_candidates"]) - state["budget_used"]["candidates_evaluated"]
+            if time.perf_counter() >= deadline or min(slots, left) <= 0:
                 stop_reason = "budget_exhausted"
                 break
-            if state["budget_used"]["solves"] >= int(budget["max_solves"]):
+            _check_storage_budget(ws, budget)
+            if sum(p.stat().st_size for p in edir.rglob("*") if p.is_file()) >= budget["max_storage_mb"] * 1048576:
                 stop_reason = "budget_exhausted"
                 break
-            if (time.perf_counter() - t_run_start) >= wall_limit or elapsed_total >= float(budget["max_wall_seconds"]):
-                stop_reason = "budget_exhausted"
-                break
-
-            cand = state["candidates"][cid]
-            tasks = _pending_tasks_for(cid, state)
-            if not tasks:
-                continue
-            for _, sc_id, sd in tasks:
-                if state["budget_used"]["solves"] >= int(budget["max_solves"]):
-                    stop_reason = "budget_exhausted"
+            batch = []
+            for cid, sc, seed in tasks[:workers]:
+                if batch and cid != baseline and batch[0][0] == baseline:
                     break
-                att, tr, aud, diag = execute_single_attempt_pure(hub, spec, snapshot, cand, sc_id, sd)
-                state = commit_attempt_result(ws, experiment_id, att, tr, aud, diag)
-                if cid == base_id and att["status"] != "ok":
+                if len({cid, *(job[0] for job in batch)}) > slots:
+                    break
+                cand = state["candidates"][cid]
+                # continuous can solve spread, compact and a mixed schedule.
+                solves = 3 if (cand["strategy"] == "continuous" and
+                               snapshot["process"].get("rules", {}).get("scheduler") == "dual_line") else 1
+                if solves > left:
+                    break
+                left -= solves
+                slot = len(batch)
+                if slot not in pools:
+                    pools[slot] = get_context("spawn").Pool(1)
+                launched = time.perf_counter()
+                job = pools[slot].apply_async(_worker_execute_attempt,
+                    (str(ws.root), spec, snapshot, cand, sc, seed))
+                batch.append((cid, sc, seed, job, launched, _now_iso()))
+            if not batch:
+                stop_reason = "budget_exhausted"
+                break
+            del tasks[:len(batch)]
+            for slot, (cid, sc, seed, job, launched, started_at) in enumerate(batch):
+                limit = min(deadline, launched + float(budget["per_attempt_timeout_s"]))
+                try:
+                    outcome = job.get(timeout=max(0, limit - time.perf_counter()))
+                except Exception as exc:
+                    timeout = isinstance(exc, PoolTimeout)
+                    pool = pools.pop(slot)
+                    pool.terminate()
+                    pool.join()
+                    outcome = (dict(
+                        attempt_id=f"att-{cid}-{sc}-s{seed}", candidate_id=cid, scenario_id=sc, seed=seed,
+                        run_id=None, status="timeout" if timeout else "failed",
+                        wall_seconds=time.perf_counter() - launched, internal_solves=1, trace_digest=None,
+                        audit_ref=None, physically_valid="fail", business_feasible="fail",
+                        evidence_sufficient="unverified", metrics={}, hook_stats={},
+                        error="单次求解超时" if timeout else str(exc), retry_of=None,
+                        started_at=started_at, finished_at=_now_iso(),
+                    ), None, None, None)
+                state = commit_attempt_result(ws, experiment_id, *outcome)
+                if cid == baseline and outcome[0]["status"] != "ok":
                     stop_reason = "baseline_invalid"
-                    break
-            executed_now.append(cid)
             if stop_reason:
                 break
-    else:
-        # Bounded Windows spawn multiprocessing: worker receives isolated args, writes nothing to main project!
-        from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeout, as_completed
-
-        # Run baseline first synchronously to guard baseline validity before parallel fan-out
-        if queue and queue[0] == base_id:
-            bcand = state["candidates"][base_id]
-            for _, sc_id, sd in _pending_tasks_for(base_id, state):
-                att, tr, aud, diag = execute_single_attempt_pure(hub, spec, snapshot, bcand, sc_id, sd)
-                state = commit_attempt_result(ws, experiment_id, att, tr, aud, diag)
-                if att["status"] != "ok":
-                    stop_reason = "baseline_invalid"
-                    break
-            executed_now.append(base_id)
-            queue = queue[1:]
-
-        if not stop_reason and queue:
-            # Cap queue to remaining candidate budget
-            rem_cands = max(0, int(budget["max_candidates"]) - int(state["budget_used"]["candidates_evaluated"]))
-            if len(queue) > rem_cands:
-                stop_reason = "budget_exhausted"
-            batch_cids = queue[:rem_cands]
-            all_tasks: list[tuple[str, dict[str, Any], str, int]] = []
-            for cid in batch_cids:
-                cand = state["candidates"][cid]
-                for _, sc_id, sd in _pending_tasks_for(cid, state):
-                    all_tasks.append((cid, cand, sc_id, sd))
-
-            rem_solves = max(0, int(budget["max_solves"]) - int(state["budget_used"]["solves"]))
-            if len(all_tasks) > rem_solves:
-                stop_reason = "budget_exhausted"
-            all_tasks = all_tasks[:rem_solves]
-            if all_tasks:
-                per_timeout = float(budget.get("per_attempt_timeout_s", 300.0))
-                results_by_key: dict[tuple[str, str, int], tuple] = {}
-                with ProcessPoolExecutor(max_workers=workers) as pool:
-                    fut_map = {
-                        pool.submit(
-                            _worker_execute_attempt,
-                            str(ws.root),
-                            spec,
-                            snapshot,
-                            cand,
-                            sc_id,
-                            sd,
-                        ): (cid, sc_id, sd)
-                        for cid, cand, sc_id, sd in all_tasks
-                    }
-                    for fut in as_completed(fut_map):
-                        key = fut_map[fut]
-                        cid, sc_id, sd = key
-                        try:
-                            results_by_key[key] = fut.result(timeout=per_timeout)
-                        except FutureTimeout:
-                            results_by_key[key] = (
-                                {
-                                    "attempt_id": f"att-{cid}-{sc_id}-s{sd}",
-                                    "candidate_id": cid,
-                                    "scenario_id": sc_id,
-                                    "seed": int(sd),
-                                    "run_id": None,
-                                    "status": "timeout",
-                                    "wall_seconds": per_timeout,
-                                    "internal_solves": 1,
-                                    "trace_digest": None,
-                                    "audit_ref": None,
-                                    "physically_valid": "fail",
-                                    "business_feasible": "fail",
-                                    "evidence_sufficient": "unverified",
-                                    "metrics": {},
-                                    "hook_stats": {},
-                                    "error": f"单次尝试超过超时上限 {per_timeout}s",
-                                    "retry_of": None,
-                                    "started_at": _now_iso(),
-                                    "finished_at": _now_iso(),
-                                },
-                                None,
-                                None,
-                                None,
-                            )
-                        except Exception as exc:
-                            results_by_key[key] = (
-                                {
-                                    "attempt_id": f"att-{cid}-{sc_id}-s{sd}",
-                                    "candidate_id": cid,
-                                    "scenario_id": sc_id,
-                                    "seed": int(sd),
-                                    "run_id": None,
-                                    "status": "failed",
-                                    "wall_seconds": 0.0,
-                                    "internal_solves": 1,
-                                    "trace_digest": None,
-                                    "audit_ref": None,
-                                    "physically_valid": "fail",
-                                    "business_feasible": "fail",
-                                    "evidence_sufficient": "unverified",
-                                    "metrics": {},
-                                    "hook_stats": {},
-                                    "error": str(exc),
-                                    "retry_of": None,
-                                    "started_at": _now_iso(),
-                                    "finished_at": _now_iso(),
-                                },
-                                None,
-                                None,
-                                None,
-                            )
-                # Commit in DETERMINISTIC proposal order so parallel completion order never alters state order!
-                for cid, _, sc_id, sd in all_tasks:
-                    att, tr, aud, diag = results_by_key[(cid, sc_id, sd)]
-                    state = commit_attempt_result(ws, experiment_id, att, tr, aud, diag)
-                    if cid not in executed_now:
-                        executed_now.append(cid)
-
-    with ws.write_lock():
-        state = load_experiment_state(ws, experiment_id)
-        if stop_reason:
-            state["stop_reason"] = stop_reason
-            state["status"] = "paused" if stop_reason == "user_paused" else ("failed" if stop_reason == "baseline_invalid" else "completed")
-        elif not state["pending_candidates"]:
-            state["status"] = "completed"
-        else:
-            state["status"] = "partial"
-        state["version"] += 1
-        _save_experiment_state_unlocked(ws, edir, state)
-
+    except BaseException:
+        stop_reason = "interrupted"
+        raise
+    finally:
+        for pool in pools.values():
+            pool.terminate()
+            pool.join()
+        with ws.write_lock():
+            state = load_experiment_state(ws, experiment_id)
+            state.pop("runner_pid", None)
+            state["budget_used"]["wall_seconds"] = round(initial_wall + (time.perf_counter() - start), 4)
+            if state["status"] != "paused":
+                state["stop_reason"] = stop_reason
+                if stop_reason == "baseline_invalid":
+                    state["status"] = "failed"
+                else:
+                    state["status"] = "partial" if state["pending_candidates"] else "completed"
+            state["version"] += 1
+            _save_experiment_state_unlocked(ws, edir, state)
     return get_experiment_status(hub, experiment_id)
 
 
@@ -1654,13 +1608,14 @@ def requeue_failed_candidates(
         raise ExperimentError("重排失败候选必须说明理由", status="failed", code="invalid_input")
     ws = hub.ws
     edir = experiment_dir(ws, experiment_id)
+    require_current_engine(load_snapshot(ws, experiment_id, load_experiment_spec(ws, experiment_id)["snapshot_digest"]))
     requeued: list[str] = []
     refused: list[dict[str, str]] = []
     with ws.write_lock():
         state = load_experiment_state(ws, experiment_id)
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
-        if state["status"] in ("paused", "archived"):
+        if state["status"] in ("paused", "archived", "running"):
             raise ExperimentError(
                 f"实验当前状态 {state['status']} 不允许重排候选",
                 status="conflict",
@@ -1677,7 +1632,12 @@ def requeue_failed_candidates(
                 continue
             for aid, att in list(state["attempts"].items()):
                 if att["candidate_id"] == cid:
-                    history.append(dict(att, archived_reason=reason.strip(), archived_at=_now_iso()))
+                    archive = edir / "artifacts" / "retries" / f"{len(history):06d}"
+                    archive.mkdir(parents=True, exist_ok=True)
+                    for artifact in (edir / "candidates" / "attempts").glob(f"{aid}.*.json"):
+                        shutil.copyfile(artifact, archive / artifact.name)
+                    history.append(dict(att, archived_reason=reason.strip(), archived_at=_now_iso(),
+                                        archive=archive.relative_to(edir).as_posix()))
                     del state["attempts"][aid]
             cand["status"] = "queued"
             cand["rejection_reason"] = None
@@ -1757,11 +1717,27 @@ def pause_experiment(hub, experiment_id: str, *, expected_version: int | None = 
         state = load_experiment_state(ws, experiment_id)
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
+        _mutable(state)
         state["status"] = "paused"
         state["stop_reason"] = reason
         state["version"] += 1
         _save_experiment_state_unlocked(ws, edir, state)
     return get_experiment_status(hub, experiment_id)
+
+
+def verify_attempt_files(ws, edir, att):
+    directory = edir / "candidates" / "attempts"
+    aid = att["attempt_id"]
+    try:
+        tr, audit, diag = (ws.read_json(directory / f"{aid}.{suffix}.json")
+                           for suffix in ("trace", "audit", "diag"))
+        if not tr or not audit or not diag or model.digest([tr, audit, diag]) != att.get("trace_digest"):
+            raise ExperimentError(f"尝试 {aid} 轨迹摘要不匹配或旧版证据不完整，请复算", code="attempt_corrupt")
+        if tr.get("run_id") != att.get("run_id") or audit.get("physically_valid") != "pass":
+            raise ExperimentError(f"尝试 {aid} 身份或审查无效", code="attempt_corrupt")
+        return tr, audit, diag
+    except (OSError, KeyError, TypeError) as exc:
+        raise ExperimentError(f"尝试 {aid} 证据缺失", code="attempt_corrupt") from exc
 
 
 def resume_experiment(hub, experiment_id: str, *, expected_version: int | None = None) -> dict[str, Any]:
@@ -1771,6 +1747,7 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
     spec = load_experiment_spec(ws, experiment_id)
     # Verify snapshot exists and digest intact
     snap = load_snapshot(ws, experiment_id, spec["snapshot_digest"])
+    require_current_engine(snap)
     if snap.get("snapshot_digest") != spec["snapshot_digest"]:
         raise ExperimentError("冻结快照摘要损坏，无法恢复实验", status="conflict", code="corrupt_snapshot")
 
@@ -1783,6 +1760,31 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
 
+        _mutable(state)
+        if state.get("runner_pid"):
+            from multiprocessing.connection import wait
+            pid = state["runner_pid"]
+            if os.name == "nt":
+                import _winapi
+                try:
+                    handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+                except OSError as exc:
+                    if exc.winerror != 87:
+                        raise
+                else:
+                    try:
+                        if not wait([handle], timeout=0):
+                            raise ExperimentError("执行进程尚未退出", status="conflict", code="experiment_busy")
+                    finally:
+                        _winapi.CloseHandle(handle)
+            else:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    pass
+                else:
+                    raise ExperimentError("执行进程尚未退出", status="conflict", code="experiment_busy")
+            state.pop("runner_pid")
         # Verify all completed attempts have intact trace/audit files; quarantine corrupted ones!
         for aid, att in list(state["attempts"].items()):
             if att.get("status") != "ok":
@@ -1802,26 +1804,12 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
                     requeued.append(cid)
                 continue
             try:
-                tr_loaded = ws.read_json(tr_p)
-                ws.read_json(aud_p)
-                expected_td = att.get("trace_digest")
-                if expected_td:
-                    actual_td = model.digest(
-                        {
-                            "run_id": tr_loaded.get("run_id"),
-                            "kpis": tr_loaded.get("kpis"),
-                            "duration_s": tr_loaded.get("duration_s"),
-                            "replay_s": tr_loaded.get("replay_s"),
-                            "movements_len": len(tr_loaded.get("movements") or []),
-                        }
-                    )
-                    if actual_td != expected_td:
-                        raise ValueError("trace_digest mismatch")
+                verify_attempt_files(ws, edir, att)
             except Exception:
                 # Isolate corrupted files
                 q_dir = edir / "artifacts" / "quarantine"
                 q_dir.mkdir(parents=True, exist_ok=True)
-                for p in (tr_p, aud_p):
+                for p in (tr_p, aud_p, att_dir / f"{aid}.diag.json"):
                     if p.exists():
                         p.replace(q_dir / f"{p.name}.corrupt")
                 quarantined.append(aid)
@@ -1835,6 +1823,7 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
                         state["pending_candidates"].append(cid)
                     requeued.append(cid)
 
+        state["budget_used"]["candidates_evaluated"] = len(state["finished_candidates"])
         state["status"] = "ready"
         if state.get("stop_reason") == "user_paused":
             state["stop_reason"] = None
@@ -1894,6 +1883,7 @@ def propose_adoption(
     if candidate_id not in state["candidates"]:
         raise ExperimentError(f"实验中不存在候选 {candidate_id}", status="failed", code="candidate_not_found")
     cand = state["candidates"][candidate_id]
+    _mutable(state)
     if cand.get("status") != "completed":
         raise ExperimentError(
             f"候选 {candidate_id} 尚未通过完整独立审查（status={cand.get('status')}），严禁采纳",
@@ -1908,6 +1898,9 @@ def propose_adoption(
             code="audit_failed",
         )
 
+    for record in cand_atts:
+        verify_attempt_files(ws, edir, record)
+
     # Check strategy availability
     if not is_registered_strategy_or_extension(hub, cand["strategy"]):
         raise ExperimentError(
@@ -1916,6 +1909,8 @@ def propose_adoption(
             code="missing_strategy",
         )
 
+    if reproduce_candidate(hub, experiment_id, candidate_id, persist=False)["reproducibility_level"] != "exact_same_version":
+        raise ExperimentError("工具或策略版本已变化，需重新验证后再采纳", status="conflict", code="strategy_changed")
     # Check if any Layer B resource requires layout confirmation first
     lb_fields = {
         b["field"]: b
@@ -2142,6 +2137,7 @@ def reproduce_candidate(
     candidate_id: str,
     *,
     execute: bool = False,
+    persist: bool = True,
     scenario_id: str | None = None,
     seed: int | None = None,
 ) -> dict[str, Any]:
@@ -2173,7 +2169,7 @@ def reproduce_candidate(
         missing_items.append(f"冻结快照缺失: snapshots/{spec['snapshot_digest']}.json")
     else:
         try:
-            snapshot = ws.read_json(snap_path)
+            snapshot = load_snapshot(ws, experiment_id, spec["snapshot_digest"])
             if snapshot.get("snapshot_digest") != spec["snapshot_digest"]:
                 missing_items.append("冻结快照摘要校验失败（文件已损坏）")
                 snapshot = None
@@ -2196,6 +2192,16 @@ def reproduce_candidate(
         except Exception as exc:
             missing_items.append(f"策略实例化失败: {exc}")
 
+    if snapshot and "base_params" not in snapshot:
+        missing_items.append("旧实验未冻结独立底稿和完整证据摘要")
+    if snapshot and snapshot.get("package_sha256") and cur_strat_digest:
+        metadata = hub.registry._plugins.get(cand["strategy"])
+        implementation = (cur_strat_digest if metadata else
+                          ws.read_json(ws.experiments_dir / "_strategies" / (cand["strategy"] + ".json")))
+        if model.digest([implementation, cand.get("strategy_params") or {}]) != cand.get("strategy_digest"):
+            warnings.append("策略实现或参数摘要发生变化")
+    if snapshot and snapshot.get("package_sha256") != tool_runtime_version()["package_sha256"]:
+        warnings.append("工具实现已变化或旧版未记录代码摘要")
     if snapshot and snapshot.get("tool_version") != __version__:
         warnings.append(f"工具版本变化: 原 {snapshot.get('tool_version')} -> 当前 {__version__}")
 
@@ -2257,6 +2263,7 @@ def reproduce_candidate(
     }
 
     if execute:
+        _mutable(state)
         if level == "historical_read_only":
             raise ExperimentError(
                 f"当前复现等级为 historical_read_only，拒绝承诺精确复算；缺失项：{'; '.join(missing_items)}",
@@ -2264,6 +2271,8 @@ def reproduce_candidate(
                 code="historical_read_only",
                 data=manifest_doc,
             )
+        if "base_params" not in snapshot:
+            raise ExperimentError("旧实验缺少独立底稿，仅允许查阅", status="unsupported", code="historical_read_only")
         # Explicit budget consumption check
         budget = spec["budget"]
         if int(state["budget_used"].get("solves", 0)) >= int(budget["max_solves"]):
@@ -2302,8 +2311,10 @@ def reproduce_candidate(
             "error": re_att.get("error"),
         }
 
-    with ws.write_lock():
-        ws.write_json(edir / "reproduction.json", manifest_doc)
+    if persist and state["status"] != "archived":
+        with ws.write_lock():
+            _mutable(load_experiment_state(ws, experiment_id))
+            ws.write_json(edir / "reproduction.json", manifest_doc)
     return manifest_doc
 
 
@@ -2331,7 +2342,7 @@ def archive_experiment(
         state = load_experiment_state(ws, experiment_id)
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
-        if state["status"] == "running":
+        if state["status"] == "running" or state.get("runner_pid"):
             raise ExperimentError("实验正在运行中，请先暂停后再归档", status="conflict", code="experiment_running")
         state["status"] = "archived"
         state["archived_at"] = _now_iso()

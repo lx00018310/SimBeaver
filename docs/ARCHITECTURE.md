@@ -10,7 +10,7 @@
         │
         ▼
 统一工具目录与调用层 (cad2sim/runtime/tools.py + registry.py)
-  ├── 标准工具 (83 个统一工具 · 11 大功能域索引，由 scripts/gen_tools_doc.py 生成)
+  ├── 标准工具 (86 个统一工具 · 11 大功能域索引，由 scripts/gen_tools_doc.py 生成)
   ├── 插件工具 (输入解码 / 六维调度策略 / 引擎适配器 / 输出插件)
   ├── 声明式组合配方 (cad2sim/recipes/*.json)
   └── 独立质量审查与实验诊断 (cad2sim/quality/)
@@ -35,7 +35,7 @@
 |---|---|
 | `cad2sim/cli.py` | 主入口为 `doctor`、`tool (list\|find\|describe\|call)`、`mcp`；默认工作区按 `--dir` > `CAD2SIM_WORKSPACE_DIR` > 仓内 `workspaces/` 解析；只读元信息命令不创建目录 |
 | `cad2sim/plugins/outputs/mcp_server.py` | 面向外部 AI Agent 的 stdio JSON-RPC MCP 服务，从 `ToolCatalog` 动态生成全部工具清单并复用同一校验路径 |
-| `cad2sim/runtime/tools.py` | 唯一权威工具目录（83 个工具 · 11 大功能域），提供 `TOOL_CATEGORIES` 与 `list_tools_grouped()` / `generate_tools_markdown()` |
+| `cad2sim/runtime/tools.py` + `cad2sim/runtime/tool_defs/` | 按功能域注册并汇总为唯一权威工具目录（86 个工具 · 11 大功能域），提供 `TOOL_CATEGORIES` 与 `list_tools_grouped()` / `generate_tools_markdown()` |
 | `cad2sim/core/experiments.py` & `kernel/optimization.py` | 冻结实验快照隔离、串并行账本恢复、确定性分层自动寻优（Layer A / B）、多目标 Pareto 选集与采纳/复现/归档服务 |
 | `cad2sim/core/changes.py` & `model.py` | 拆分只读解析、需求台账与受约束对象级变更（含参数、工序、规则、策略与历史版本无损撤回） |
 | `cad2sim/pipeline.py` | 编排纯函数 `evaluate_bundle`、校验、仿真、独立审计与原子交付；`deliver()` 强制绑定有效 `run_id`，默认拒绝隐式重算 |

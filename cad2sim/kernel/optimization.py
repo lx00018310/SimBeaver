@@ -64,8 +64,8 @@ def aggregate_candidate_summary(
 ) -> dict[str, Any]:
     """Aggregate all attempts of a candidate over a comparable (scenarios, seeds) slice."""
     cand = state["candidates"][cand_id]
-    target_scenarios = list(scenarios or cand.get("scenarios") or [s["scenario_id"] for s in spec["scenarios"]])
-    target_seeds = [int(s) for s in (seeds or cand.get("seeds") or spec["seeds"])]
+    target_scenarios = list(scenarios or [s["scenario_id"] for s in spec["scenarios"]])
+    target_seeds = [int(s) for s in (seeds or spec["seeds"])]
 
     expected_keys = [(sc, sd) for sc in target_scenarios for sd in target_seeds]
     attempts: list[dict[str, Any]] = []
@@ -750,7 +750,12 @@ def compare_experiment(
     }
 
     if persist:
-        ws.write_json(edir / "comparison.json", comparison)
+        with ws.write_lock():
+            current = exp.load_experiment_state(ws, experiment_id)
+            exp._mutable(current)
+            if current["version"] != state["version"]:
+                raise exp.ExperimentError("比较期间实验发生变化", status="conflict", code="version_conflict")
+            ws.write_json(edir / "comparison.json", comparison)
     return comparison
 
 
@@ -1248,6 +1253,8 @@ def optimize_experiment(
     snapshot = exp.load_snapshot(ws, experiment_id, spec["snapshot_digest"])
     state = exp.load_experiment_state(ws, experiment_id)
 
+    exp._mutable(state)
+    exp.require_current_engine(snapshot)
     if state["status"] == "paused":
         raise exp.ExperimentError("实验处于暂停状态，请先调用 resume_experiment 恢复", status="conflict", code="experiment_paused")
 
@@ -1360,6 +1367,10 @@ def optimize_experiment(
         state = exp.load_experiment_state(ws, experiment_id)
 
     base_sum = aggregate_candidate_summary(spec, state, base_id)
+    if state["status"] == "paused" or (state.get("stop_reason") == "budget_exhausted" and base_id in state["pending_candidates"]):
+        return {"experiment_id": experiment_id, "stop_reason": state["stop_reason"],
+                "status": exp.get_experiment_status(hub, experiment_id),
+                "comparison": compare_experiment(hub, experiment_id, persist=False)}
     if base_sum["physically_valid"] != "pass":
         _record_round_history(0, "baseline", [], "基准未通过物理审查，停止寻优", [base_id], ["所有后续轮次因基准失效中止"], stop_reason="baseline_invalid")
         with ws.write_lock():
@@ -1602,13 +1613,15 @@ def _finalize_optimization(
                         break
                     att, tr, aud, diag = exp.execute_single_attempt_pure(hub, spec, snapshot, cand, sc, vsd)
                     state = exp.commit_attempt_result(ws, experiment_id, att, tr, aud, diag)
-            verified_ids.append(cid)
+            if all(state["attempts"].get(f"att-{cid}-{sc}-s{sd}", {}).get("status") == "ok"
+                   for sc in cand["scenarios"] for sd in ver_seeds):
+                verified_ids.append(cid)
 
     with ws.write_lock():
         st = exp.load_experiment_state(ws, experiment_id)
         st["stop_reason"] = stop_reason
         if st["status"] not in ("paused", "failed"):
-            st["status"] = "completed"
+            st["status"] = "partial" if st["pending_candidates"] else "completed"
         st["version"] += 1
         exp._save_experiment_state_unlocked(ws, edir, st)
 

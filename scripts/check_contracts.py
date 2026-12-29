@@ -29,6 +29,7 @@ REQUIRED_SCHEMAS = (
     "exchange",
     "exchange_map",
     "experiment",
+    "process_template",
 )
 
 FORBIDDEN_FACTORY_TERMS = ("CUSTOMER_PRIVATE_PLANT", "FACTORY_HARDCODED_ID", "client_private_project")
@@ -205,6 +206,19 @@ def run_contract_checks() -> dict[str, Any]:
         issues = validate_document(kind, sample)
         if issues:
             errors.append(f"Valid {kind} sample failed: {[i.to_dict() for i in issues]}")
+
+    # Validate all bundled process templates against process_template.schema.json
+    tpl_dir = ROOT / "cad2sim" / "templates" / "process"
+    if tpl_dir.exists():
+        for tpl_path in sorted(tpl_dir.glob("*.json")):
+            tpl_data = json.loads(tpl_path.read_text(encoding="utf-8"))
+            issues = validate_document("process_template", tpl_data)
+            if issues:
+                errors.append(f"Process template '{tpl_path.name}' failed: {[i.to_dict() for i in issues]}")
+            raw_tpl = json.dumps(tpl_data, ensure_ascii=False)
+            for term in FORBIDDEN_FACTORY_TERMS:
+                if term in raw_tpl:
+                    errors.append(f"Process template '{tpl_path.name}' contains factory-specific term: {term}")
 
     return {"ok": not errors, "schemas": checked_schemas, "errors": errors}
 

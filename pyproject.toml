@@ -53,7 +53,7 @@ Homepage = "https://github.com/lx00018310/cad2sim2"
 Repository = "https://github.com/lx00018310/cad2sim2"
 
 [tool.setuptools.package-data]
-cad2sim = ["gui/static/*", "plugins/inputs/*.mjs", "plugins/engines/*.mjs", "spec/*.json", "recipes/*.json"]
+cad2sim = ["gui/static/*", "plugins/inputs/*.mjs", "plugins/engines/*.mjs", "spec/*.json", "recipes/*.json", "templates/process/*.json"]
 
 [project.scripts]
 cad2sim = "cad2sim.cli:main"

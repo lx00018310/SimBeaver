@@ -34,6 +34,8 @@ class Design(BaseModel):
     text: str = Field(default="", max_length=16000)
     mode: Literal["palletizing", "conveyor", "agv", ""] = ""
     unit_mm: float | None = Field(default=None, gt=0)
+    unit_override_reason: str = Field(default="", max_length=1000)
+    road_snap_mm: float = Field(default=5.0, ge=0)
     mapping: dict[str, str] = {}
     reverse: list[str] = []
     route_source: str = ""

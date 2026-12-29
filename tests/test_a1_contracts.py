@@ -20,9 +20,10 @@ class TestA1Contracts(unittest.TestCase):
     def test_a1_all_schemas_and_standards_clean(self) -> None:
         report = run_contract_checks()
         self.assertTrue(report["ok"], f"Contract check failed: {report['errors']}")
-        self.assertEqual(len(report["schemas"]), 13)
+        self.assertEqual(len(report["schemas"]), 14)
         self.assertIn("exchange", report["schemas"])
         self.assertIn("experiment", report["schemas"])
+        self.assertIn("process_template", report["schemas"])
 
     def test_a1_experiment_contract_positive_and_negative(self) -> None:
         good = sample_experiment()

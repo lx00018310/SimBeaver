@@ -423,6 +423,7 @@ class ProjectWorkspace:
             if verify_under_lock is not None:
                 verify_under_lock()
             ledger = self.load_deliveries()
+            existing_bytes = None
             if target.exists():
                 existing_bytes = target.read_bytes()
                 existing_sha256 = hashlib.sha256(existing_bytes).hexdigest()
@@ -492,7 +493,17 @@ class ProjectWorkspace:
             if extra_meta:
                 record["meta"] = extra_meta
             ledger[filename] = record
-            self.write_json(self.deliveries_ledger_path, ledger)
+            try:
+                self.write_json(self.deliveries_ledger_path, ledger)
+            except Exception:
+                # A failed ledger update must not leave a new, unregistered delivery.
+                if existing_bytes is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    with tempfile.NamedTemporaryFile(dir=self.root, delete=False, suffix=".tmp") as saved:
+                        saved.write(existing_bytes)
+                    os.replace(saved.name, target)
+                raise
 
         out: dict[str, Any] = {
             "path": str(target),
