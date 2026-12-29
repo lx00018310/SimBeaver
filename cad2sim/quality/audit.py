@@ -69,7 +69,6 @@ def _conveyor_checks(snapshot, events, step_errors):
 
     order_errors, time_errors = [], []
     reserved = defaultdict(list)
-    last_entry = {}
     for oid, rows in groups.items():
         sku = rows[0]["sku"]
         segments = paths.get(sku, paths.get(None, []))
@@ -111,18 +110,10 @@ def _conveyor_checks(snapshot, events, step_errors):
                     errors.append("wrong_cycle")
                 if any(start < b - 1e-6 and end > a + 1e-6 for a, b in op.get("pauses", [])):
                     errors.append("work_during_pause")
-                active = [v for v in reserved[key] if v > start + 1e-6]
-                if len(active) >= op.get("parallel", 1):
-                    errors.append("parallel_limit")
-                reserved[key] = active + [end]
+                reserved[key].append((start, end, oid, op.get("parallel", 1)))
                 pos += 2
             else:
-                if (
-                    key in last_entry
-                    and start - last_entry[key] + 2e-6 < phy["item_pitch_m"] / phy["conveyor_speed_mps"]
-                ):
-                    errors.append("belt_headway")
-                last_entry[key] = start
+                reserved[key].append((start, start + phy["item_pitch_m"] / phy["conveyor_speed_mps"], oid, 1))
                 pos += 1
             if errors:
                 time_errors.append(
@@ -138,6 +129,14 @@ def _conveyor_checks(snapshot, events, step_errors):
             time_errors.append(
                 {"object_id": oid, "reason": "wrong_handover_time", "time_s": rows[-1]["time_s"]}
             )
+    for key, bookings in reserved.items():
+        active = []
+        for start, end, oid, capacity in sorted(bookings):
+            active = [t for t in active if t > start + 2e-6]
+            if len(active) >= capacity:
+                time_errors.append(dict(object_id=oid, resource_id=key, time_s=start,
+                                        reason=["parallel_limit" if isinstance(key, tuple) else "belt_headway"]))
+            active.append(end)
     missing = [] if groups and paths else ["box_events_or_declared_routes"]
     return [
         _result("Q04.route_execution", "SKU 路径、各工序起止和唯一交接", len(groups), step_errors + order_errors, missing),

@@ -27,7 +27,9 @@ def page_id(record: dict) -> str:
     if kind not in TITLES:
         raise ValueError("未知交付页面类型")
     if kind == "experiment-candidate":
-        return f"{kind}:{record['experiment_id']}:{record['candidate_id']}"
+        meta = record.get("meta") or {}
+        suffix = f":{meta['scenario_id']}:{meta['seed']}" if "scenario_id" in meta and "seed" in meta else ""
+        return f"{kind}:{record['experiment_id']}:{record['candidate_id']}{suffix}"
     if kind == "experiment-compare":
         return f"{kind}:{record['experiment_id']}"
     if kind in ("exchange", "openflow3d-html"):

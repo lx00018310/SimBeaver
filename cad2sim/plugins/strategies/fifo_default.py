@@ -33,6 +33,7 @@ class FifoDefaultStrategy(StrategyPlugin):
 
 class ContinuousStrategy(FifoDefaultStrategy):
     """The dual-line scheduler compares spread and compact SKU assignments."""
+    supported_engines = ("dual_line", "dual_line_shipping")
     manifest = PluginManifest(
         id="continuous",name="拆垛连续作业优先",kind="strategy",version="1.0.0",
         entrypoint="cad2sim.plugins.strategies.fifo_default:ContinuousStrategy",builtin=True,

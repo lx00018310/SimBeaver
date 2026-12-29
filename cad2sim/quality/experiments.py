@@ -969,6 +969,10 @@ def audit_experiment_run(
     # 2. Independent KPI anti-tampering check (recompute from raw movements/vehicles/shipping)
     diag = diagnose_trace(trace, snapshot=trace.get("snapshot"))
     dm = diag["metrics"]
+    if spec:
+        from cad2sim.core.experiments import _attach_cost_and_energy_metrics
+        snap = trace["snapshot"]
+        _attach_cost_and_energy_metrics(dm, spec, snap["params"], snap["process"], trace, "audit")
     kpi = trace.get("kpis") or {}
     kpi_errors: list[dict[str, Any]] = []
 

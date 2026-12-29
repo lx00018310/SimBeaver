@@ -220,6 +220,9 @@ def build_frozen_snapshot(hub, scenarios: list[dict[str, Any]]) -> dict[str, Any
     if not layout or not process or not base_params:
         raise ExperimentError("工程缺少已解析的 layout/process/params IR", status="needs_input", code="missing_ir")
 
+    gate = hub.verify(scenarios[0]["profile"])
+    if not gate["ok"]:
+        raise ExperimentError(gate.get("error") or "实验基准未通过工程核验", status="needs_input", code="unconfirmed_model")
     geometry = hub.geometry_check(layout)
     ledger = hub.ledger()
     conf = model.saved_design(ws)
@@ -272,6 +275,8 @@ def build_frozen_snapshot(hub, scenarios: list[dict[str, Any]]) -> dict[str, Any
         "layout": layout,
         "process": process,
         "profiles": profiles_frozen,
+        "strategies": {p.stem: ws.read_json(p) for p in sorted((ws.experiments_dir / "_strategies").glob("*.json"))
+                       if p.is_file() and not p.is_symlink()},
         "ledger": ledger,
         "geometry_check": geometry,
         "warnings": list(build.get("warnings", [])),
@@ -441,9 +446,9 @@ def validate_candidate_proposal(
         # Allow experiment-local strategy definitions validated in P8
         from cad2sim.plugins.strategies.policies import is_registered_strategy_or_extension
 
-        if not is_registered_strategy_or_extension(hub, strategy_id):
+        if strategy_id not in snapshot.get("strategies", {}):
             return False, f"策略不可用或未注册: {strategy_id} ({st_info.get('status')})", {}
-        local = hub.ws.read_json(hub.ws.experiments_dir / "_strategies" / f"{strategy_id}.json")
+        local = snapshot["strategies"][strategy_id]
         strat_version = local.get("version", "1.0.0")
         strat_digest = model.digest([local, strategy_params])
     else:
@@ -458,6 +463,17 @@ def validate_candidate_proposal(
         strat_version = cls.manifest.version
         from cad2sim.plugins.strategies.policies import strategy_code_digest
         strat_digest = model.digest([strategy_code_digest(cls), strategy_params])
+
+    from cad2sim.plugins.strategies.policies import resolve_strategy_instance, infer_engine_mode
+    try:
+        inst = resolve_strategy_instance(hub, strategy_id, strategy_params, frozen=snapshot.get("strategies"))
+        mode = infer_engine_mode(snapshot["process"])
+        if mode not in getattr(inst, "supported_engines", (mode,)):
+            return False, f"策略 {strategy_id} 不支持 {mode}", {}
+        if rule_overrides.get("lane_release_max_wait_s") is not None and rule_overrides["lane_release_max_wait_s"] <= 0:
+            return False, "放行等待时间必须为正数", {}
+    except (ValueError, TypeError) as exc:
+        return False, str(exc), {}
 
     # Validate forbidden rule keys
     for rk in rule_overrides:
@@ -477,7 +493,8 @@ def validate_candidate_proposal(
         settings.update(strategy_params)
         settings.update(rule_overrides)
         for hook in ("batch", "admission", "sku", "palletizer", "agv_dispatch", "lane_release"):
-            if settings.get(hook + "_policy", "default") != "default":
+            default = {"batch": "volume_split", "lane_release": "immediate"}.get(hook, "default")
+            if settings.get(hook + "_policy", default) != default:
                 if hook not in layer_a["hooks"] or (hook == "batch" and not layer_a["allow_batch_rebalance"]):
                     return False, f"当前实验未授权调整 {hook} 策略", {}
     if layer in ("baseline", "A_strategy"):
@@ -489,7 +506,7 @@ def validate_candidate_proposal(
         for rk in rule_overrides:
             if rk not in allowed_a_rules:
                 return False, f"Layer A 不允许修改规则字段: rules.{rk}", {}
-        if rule_overrides.get("batch_policy") and rule_overrides.get("batch_policy") != "default":
+        if rule_overrides.get("batch_policy") and rule_overrides.get("batch_policy") != "volume_split":
             if not (spec.get("allowed_changes") or {}).get("layer_a_strategy", {}).get("allow_batch_rebalance", True):
                 return False, "当前实验未授权调整分批策略（需要业务确认）", {}
     elif layer == "B_resource":
@@ -680,6 +697,11 @@ def create_experiment(
         if "layer_b_resources" in allowed_changes:
             eff_allowed["layer_b_resources"].update(allowed_changes["layer_b_resources"] or {})
 
+    for bound in eff_allowed["layer_b_resources"]["fields"]:
+        if bound["min"] > bound["max"]:
+            raise ExperimentError("资源范围下限不得大于上限", code="invalid_input")
+    if eff_allowed["layer_b_resources"].get("constraints"):
+        raise ExperimentError("尚不支持额外资源约束，请使用字段边界与目标约束", status="unsupported")
     created_at = _now_iso()
     exp_id = experiment_id or (
         "exp-"
@@ -704,7 +726,7 @@ def create_experiment(
         "baseline": {
             "strategy": strat,
             "profile": prof,
-            "strategy_params": {},
+            "strategy_params": manifest.get("strategy_params", {}) if strat == manifest.get("strategy") else {},
             "rule_overrides": {},
             "run_id": None,
         },
@@ -732,6 +754,7 @@ def create_experiment(
         {
             "layer": "baseline",
             "strategy": strat,
+            "strategy_params": spec["baseline"]["strategy_params"],
             "round": 0,
             "hypothesis": "冻结当前已确认配置作为固定对照基准",
             "rationale": "统一执行器与口径基准复算",
@@ -850,6 +873,8 @@ def propose_candidates(
     with ws.write_lock():
         state = load_experiment_state(ws, experiment_id)
         _mutable(state)
+        if state["status"] in ("running", "paused"):
+            raise ExperimentError("实验运行中或已暂停，不能追加候选", status="conflict", code="experiment_busy")
         if request_id and request_id in state.get("request_ids", {}):
             prev = state["request_ids"][request_id]
             if prev["payload_hash"] == req_hash:
@@ -1130,13 +1155,14 @@ def execute_single_attempt_pure(
                 None,
             )
 
-        if snapshot.get("package_sha256") and _local_strategy_changed(hub, candidate):
+        if "strategies" not in snapshot and snapshot.get("package_sha256") and _local_strategy_changed(hub, candidate):
             raise ExperimentError("工程策略内容与冻结候选不一致，请重新提案", code="strategy_changed")
         strat_obj = resolve_strategy_instance(
             hub,
             candidate["strategy"],
             candidate.get("strategy_params") or {},
             process=process,
+            frozen=snapshot.get("strategies"),
         )
         # Check engine/hook support explicitly (never silently fall back!)
         if hasattr(strat_obj, "check_support"):
@@ -1277,7 +1303,7 @@ def _attach_cost_and_energy_metrics(
     """Attach resource count, optional cost, and optional energy metrics. Never fabricates 0 when models are absent!"""
     from cad2sim.quality.experiments import make_metric
 
-    agv_n = int(_get_dotted(eff_params, "agv.count", 0) or 0)
+    agv_n = len(trace.get("vehicles") or [])
     metrics["total_agv_count"] = make_metric(
         "total_agv_count",
         agv_n,
@@ -1302,10 +1328,11 @@ def _attach_cost_and_energy_metrics(
             "params.equipment.depalletizer_bpm": _get_dotted(eff_params, "equipment.depalletizer_bpm", 0),
         }
         for k, uc in unit_costs.items():
-            if uc is None:
+            qty = field_vals.get(k, _get_dotted({"params": eff_params, "rules": rules}, k))
+            if uc is None or not isinstance(qty, (int, float)):
                 missing_parts.append(k)
-            elif k in field_vals and field_vals[k] is not None:
-                total_cost += float(field_vals[k]) * float(uc)
+            else:
+                total_cost += float(qty) * float(uc)
         if missing_parts:
             metrics["total_cost"] = make_metric(
                 "total_cost",
@@ -1401,10 +1428,10 @@ def commit_attempt_result(
         state["budget_used"]["solves"] = int(state["budget_used"].get("solves", 0)) + int(
             attempt_rec.get("internal_solves", 0)
         )
-        state["budget_used"]["wall_seconds"] = round(
-            float(state["budget_used"].get("wall_seconds", 0.0)) + float(attempt_rec.get("wall_seconds", 0.0)),
-            4,
-        )
+        if not state.get("runner_pid"):
+            state["budget_used"]["wall_seconds"] = round(
+                float(state["budget_used"].get("wall_seconds", 0.0)) + float(attempt_rec.get("wall_seconds", 0.0)), 4
+            )
 
         # Update candidate aggregate status once all its (scenario, seed) attempts are recorded
         cand = state["candidates"].get(cand_id)
@@ -1438,6 +1465,14 @@ def commit_attempt_result(
         return state
 
 
+def solve_bound(snapshot, candidate, scenario):
+    if snapshot["process"].get("rules", {}).get("scheduler") != "dual_line":
+        return 1
+    local = snapshot.get("strategies", {}).get(candidate["strategy"], {})
+    settings = {**local.get("policies", {}), **candidate.get("strategy_params", {})}
+    return 4 if settings.get("base_algorithm", candidate["strategy"]) == "continuous" else 1
+
+
 def run_experiment_queue(
     hub,
     experiment_id: str,
@@ -1445,6 +1480,7 @@ def run_experiment_queue(
     candidate_ids: list[str] | None = None,
     max_workers: int | None = None,
     max_wall_seconds: float | None = None,
+    reserve_solves: int = 0,
 ) -> dict[str, Any]:
     """Execute pending candidates sequentially (or bounded parallel via Windows spawn pool), honoring budget & pause."""
     ws = hub.ws
@@ -1497,7 +1533,7 @@ def run_experiment_queue(
             if state["status"] == "paused":
                 stop_reason = "user_paused"
                 break
-            left = int(budget["max_solves"]) - state["budget_used"]["solves"]
+            left = int(budget["max_solves"]) - reserve_solves - state["budget_used"]["solves"]
             slots = int(budget["max_candidates"]) - state["budget_used"]["candidates_evaluated"]
             if time.perf_counter() >= deadline or min(slots, left) <= 0:
                 stop_reason = "budget_exhausted"
@@ -1514,8 +1550,7 @@ def run_experiment_queue(
                     break
                 cand = state["candidates"][cid]
                 # continuous can solve spread, compact and a mixed schedule.
-                solves = 3 if (cand["strategy"] == "continuous" and
-                               snapshot["process"].get("rules", {}).get("scheduler") == "dual_line") else 1
+                solves = solve_bound(snapshot, cand, sc)
                 if solves > left:
                     break
                 left -= solves
@@ -1524,7 +1559,7 @@ def run_experiment_queue(
                     pools[slot] = get_context("spawn").Pool(1)
                 launched = time.perf_counter()
                 job = pools[slot].apply_async(_worker_execute_attempt,
-                    (str(ws.root), spec, snapshot, cand, sc, seed))
+                    (str(ws.root), spec, snapshot, cand, sc, seed, hub.allow_external))
                 batch.append((cid, sc, seed, job, launched, _now_iso()))
             if not batch:
                 stop_reason = "budget_exhausted"
@@ -1539,6 +1574,9 @@ def run_experiment_queue(
                     pool = pools.pop(slot)
                     pool.terminate()
                     pool.join()
+                    if timeout and deadline < launched + float(budget["per_attempt_timeout_s"]):
+                        stop_reason = "budget_exhausted"
+                        continue
                     outcome = (dict(
                         attempt_id=f"att-{cid}-{sc}-s{seed}", candidate_id=cid, scenario_id=sc, seed=seed,
                         run_id=None, status="timeout" if timeout else "failed",
@@ -1582,11 +1620,12 @@ def _worker_execute_attempt(
     candidate: dict[str, Any],
     scenario_id: str,
     seed: int,
+    allow_external=False,
 ):
     """Top-level spawn-safe worker entrypoint for Windows multiprocessing."""
     from cad2sim.pipeline import Cad2SimHub
 
-    hub = Cad2SimHub(Path(project_root))
+    hub = Cad2SimHub(Path(project_root), allow_external=allow_external)
     return execute_single_attempt_pure(hub, spec, snapshot, candidate, scenario_id, seed)
 
 
@@ -1718,6 +1757,8 @@ def pause_experiment(hub, experiment_id: str, *, expected_version: int | None = 
         if expected_version is not None and state["version"] != expected_version:
             raise ExperimentError("实验版本冲突", status="conflict", code="version_conflict")
         _mutable(state)
+        if state["status"] in ("completed", "failed") and state.get("stop_reason") != "max_rounds":
+            raise ExperimentError("实验已结束，无法暂停", status="conflict")
         state["status"] = "paused"
         state["stop_reason"] = reason
         state["version"] += 1
@@ -1769,6 +1810,8 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
                 try:
                     handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
                 except OSError as exc:
+                    if exc.winerror == 5:
+                        raise ExperimentError("无法确认执行进程已退出", status="conflict", code="experiment_busy") from exc
                     if exc.winerror != 87:
                         raise
                 else:
@@ -1823,6 +1866,10 @@ def resume_experiment(hub, experiment_id: str, *, expected_version: int | None =
                         state["pending_candidates"].append(cid)
                     requeued.append(cid)
 
+        if not requeued and state["status"] in ("completed", "failed"):
+            raise ExperimentError("实验已结束，无待恢复任务", status="conflict")
+        for cid in set(requeued):
+            ws.write_json(edir / "candidates" / f"{cid}.json", state["candidates"][cid])
         state["budget_used"]["candidates_evaluated"] = len(state["finished_candidates"])
         state["status"] = "ready"
         if state.get("stop_reason") == "user_paused":
@@ -1902,7 +1949,7 @@ def propose_adoption(
         verify_attempt_files(ws, edir, record)
 
     # Check strategy availability
-    if not is_registered_strategy_or_extension(hub, cand["strategy"]):
+    if _local_strategy_changed(hub, cand) or not is_registered_strategy_or_extension(hub, cand["strategy"]):
         raise ExperimentError(
             f"候选所需策略 {cand['strategy']} 当前不可用或已缺失，无法采纳",
             status="failed",
@@ -1931,7 +1978,7 @@ def propose_adoption(
 
     # Build minimal object-level change list against current confirmed design & manifest
     cur_design = model.current_design(ws)
-    cur_rules = cur_design.get("rules") or {}
+    cur_rules = ((ws.read_ir("process") or {}).get("rules") or {}) | (cur_design.get("rules") or {})
     cur_params = ws.resolve_params()
     cur_manifest = ws.load_manifest()
     cur_strategy = cur_manifest.get("strategy", "fifo-default")
@@ -1954,11 +2001,12 @@ def propose_adoption(
         )
         allowed_keys.append("strategy.id")
 
-    # 2. Policy hooks (merged from strategy_params + rule_overrides -> design.rules)
+    settings = cand.get("strategy_params") or {}
+    old_settings = cur_manifest.get("strategy_params", {}) if cand["strategy"] == cur_strategy else {}
+    if settings != old_settings:
+        change_items.append(dict(op="set", target="strategy", field="params", old=old_settings, value=settings, unit="none"))
+        allowed_keys.append("strategy.params")
     effective_rule_updates: dict[str, Any] = {}
-    for k, v in (cand.get("strategy_params") or {}).items():
-        if k != "base_algorithm":
-            effective_rule_updates[k] = copy.deepcopy(v)
     for k, v in (cand.get("rule_overrides") or {}).items():
         effective_rule_updates[k] = copy.deepcopy(v)
 
@@ -2159,7 +2207,11 @@ def reproduce_candidate(
     sc = scenario_id or cand["scenarios"][0]
     sd = int(seed if seed is not None else cand["seeds"][0])
     aid = f"att-{candidate_id}-{sc}-s{sd}"
+    if sc not in cand["scenarios"]:
+        raise ExperimentError("该候选没有指定工况", code="invalid_input")
     orig_att = state["attempts"].get(aid)
+    if orig_att and orig_att.get("status") == "ok":
+        verify_attempt_files(ws, edir, orig_att)
 
     missing_items: list[str] = []
     warnings: list[str] = []
@@ -2314,6 +2366,7 @@ def reproduce_candidate(
     if persist and state["status"] != "archived":
         with ws.write_lock():
             _mutable(load_experiment_state(ws, experiment_id))
+            ws.write_json(edir / "artifacts" / f"reproduction-{aid}.json", manifest_doc)
             ws.write_json(edir / "reproduction.json", manifest_doc)
     return manifest_doc
 

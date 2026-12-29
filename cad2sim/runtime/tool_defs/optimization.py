@@ -113,6 +113,9 @@ class OptimizationHandlersMixin:
                 data={"valid": False, "strategy": strategy_id, "engine_mode": mode},
             )
 
+        if mode not in getattr(inst, "supported_engines", (mode,)):
+            return error_response("unsupported", f"{strategy_id} 不支持 {mode}", "unsupported_strategy_hook",
+                                  data={"valid": False, "supported": False, "engine_mode": mode})
         rule_ok, rule_reason = check_rule_hook_support(process)
         if not rule_ok:
             return error_response(

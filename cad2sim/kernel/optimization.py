@@ -94,6 +94,8 @@ def aggregate_candidate_summary(
     goals = list(spec.get("goal_constraints") or [])
     goal_eval_per_attempt: list[dict[str, Any]] = []
     feasible_attempts = 0
+    weights = {sc["scenario_id"]: float(sc.get("weight", 1)) for sc in spec["scenarios"]}
+    soft_penalty = 0.0
     for att in attempts:
         att_ok = att.get("status") == "ok" and att.get("physically_valid") == "pass"
         g_checks = []
@@ -113,7 +115,10 @@ def aggregate_candidate_summary(
                 }
             )
             if not passed:
-                att_ok = False
+                if g.get("hard", True):
+                    att_ok = False
+                else:
+                    soft_penalty += weights[att["scenario_id"]]
         if att_ok:
             feasible_attempts += 1
         goal_eval_per_attempt.append(
@@ -147,6 +152,7 @@ def aggregate_candidate_summary(
     per_scenario: dict[str, dict[str, Any]] = {}
     for mid in all_metric_ids:
         vals: list[float] = []
+        sample_weights = []
         unit = "unknown"
         direction = "info"
         missing_reasons: list[str] = []
@@ -160,6 +166,7 @@ def aggregate_candidate_summary(
             if v is None or isinstance(v, bool):
                 continue
             vals.append(float(v))
+            sample_weights.append(weights[a["scenario_id"]])
         if not vals:
             agg_metrics[mid] = {
                 "metric_id": mid,
@@ -176,7 +183,7 @@ def aggregate_candidate_summary(
                 "missing_reason": missing_reasons[0] if missing_reasons else "无有效实测样本（不填零）",
             }
         else:
-            mean_v = round(statistics.fmean(vals), 4)
+            mean_v = round(statistics.fmean(vals, weights=sample_weights), 4)
             std_v = round(statistics.pstdev(vals), 4) if len(vals) > 1 else 0.0
             worst_v = max(vals) if direction == "min" else min(vals)
             agg_metrics[mid] = {
@@ -240,7 +247,7 @@ def aggregate_candidate_summary(
             for a in ver_ok:
                 ok_g = a.get("business_feasible") != "fail" and all(
                     _check_goal_op(_metric_value_from_attempt(a, g["metric_id"])[0], g["op"], g["value"])
-                    for g in goals
+                    for g in goals if g.get("hard", True)
                 )
                 if ok_g:
                     ver_feas += 1
@@ -298,6 +305,7 @@ def aggregate_candidate_summary(
         "physically_valid": physically_valid,
         "business_feasible": business_feasible,
         "feasible_attempts": feasible_attempts,
+        "soft_penalty": soft_penalty,
         "total_attempts": total_expected,
         "missing_pairs": missing_pairs,
         "attempt_ids": [a["attempt_id"] for a in attempts],
@@ -357,8 +365,7 @@ def _dominates(
             # Missing measurement on `a` cannot dominate measured `b`
             return False
         if va is not None and vb is None:
-            # Cannot compare on an objective missing from `b` (do not assume vb is worse)
-            continue
+            return False
 
         comparable_count += 1
         fa, fb = float(va), float(vb)
@@ -422,7 +429,9 @@ def compute_pareto_front(
         "feasible_pareto_ids": feas_front,
         "infeasible_pareto_ids": infeas_front,
         "all_valid_pareto_ids": all_front,
-        "dominated_by": {**all_dom, **feas_dom, **infeas_dom},
+        "dominated_by": all_dom,
+        "feasible_dominated_by": feas_dom,
+        "infeasible_dominated_by": infeas_dom,
         "incomplete_comparison_candidates": [
             {
                 "candidate_id": s["candidate_id"],
@@ -507,6 +516,7 @@ def _lexicographic_sort_key(
     return (
         0 if summary.get("physically_valid") == "pass" else 1,
         0 if summary.get("business_feasible") == "pass" else 1,
+        summary.get("soft_penalty", 0.0),
         *vals,
         layer_rank,
         res_fp,
@@ -613,9 +623,9 @@ def compare_experiment(
     min_res_c = min(
         ranked_feasible,
         key=lambda s: (
-            0 if s["layer"] in ("baseline", "A_strategy") else 1,
+            (s["metrics"].get("total_agv_count") or {}).get("value") if
+            (s["metrics"].get("total_agv_count") or {}).get("value") is not None else float("inf"),
             _resource_footprint(s, base_params, base_rules),
-            (s["metrics"].get("total_agv_count") or {}).get("value") or 0,
             _lexicographic_sort_key(s, objectives, base_params, base_rules),
         ),
     ) if ranked_feasible else None
@@ -645,7 +655,7 @@ def compare_experiment(
         "min_resource_feasible": _rec_entry(
             "达标最省资源方案",
             min_res_c,
-            f"达标集中资源增量最小（{min_res_qual}）" if min_res_c else "已测试范围内未发现达标方案，不虚构最低达标配置",
+            f"达标集中车辆数最少，同车数时优先少改资源（{min_res_qual}）" if min_res_c else "已测试范围内未发现达标方案，不虚构最低达标配置",
             caveat=min_res_qual if min_res_c else None,
         ),
         "min_cost_feasible": _rec_entry(
@@ -664,7 +674,7 @@ def compare_experiment(
             f"按显式硬约束优先 + 用户目标优先级字典序（{priority_desc}），无隐含暗中赋权"
             if recommended_c
             else "无物理有效候选",
-            caveat=min_res_qual if (recommended_c and recommended_c["business_feasible"] == "pass") else "未达标，仅展示当前最优并需核对约束/资源瓶颈",
+            caveat="按目标优先级推荐" if (recommended_c and recommended_c["business_feasible"] == "pass") else "未达标，仅展示当前最优并需核对约束/资源瓶颈",
         ),
         "alternatives": [
             cid
@@ -1359,15 +1369,19 @@ def optimize_experiment(
             stagnated = int(sstate.get("no_improve_rounds", 0)) >= patience
         return stagnated, best_sc, any_feas
 
+    def _authorized(props):
+        allowed = spec["allowed_changes"]["layer_a_strategy"]["strategies"]
+        return [p for p in props if not allowed or p.get("strategy", spec["baseline"]["strategy"]) in allowed]
+
     # --- Round 0: Baseline Evaluation ---
     state = exp.load_experiment_state(ws, experiment_id)
     base_id = state["baseline_candidate_id"]
-    if state["candidates"][base_id]["status"] in ("queued", "proposed"):
-        exp.run_experiment_queue(hub, experiment_id, candidate_ids=[base_id], max_workers=1)
+    if state["pending_candidates"]:
+        exp.run_experiment_queue(hub, experiment_id, max_workers=workers, reserve_solves=reserve_ver)
         state = exp.load_experiment_state(ws, experiment_id)
 
     base_sum = aggregate_candidate_summary(spec, state, base_id)
-    if state["status"] == "paused" or (state.get("stop_reason") == "budget_exhausted" and base_id in state["pending_candidates"]):
+    if state["status"] == "paused" or (state.get("stop_reason") == "budget_exhausted" and state["pending_candidates"]):
         return {"experiment_id": experiment_id, "stop_reason": state["stop_reason"],
                 "status": exp.get_experiment_status(hub, experiment_id),
                 "comparison": compare_experiment(hub, experiment_id, persist=False)}
@@ -1423,10 +1437,10 @@ def optimize_experiment(
                 unexplored.append(f"受预算配额限制，Round 1 选取前 {r1_cap} 项高优先级单因素，未执行 {len(r1_props) - r1_cap} 项")
             to_prop = r1_props[:r1_cap]
             if to_prop:
-                pres = exp.propose_candidates(hub, experiment_id, to_prop)
+                pres = exp.propose_candidates(hub, experiment_id, _authorized(to_prop))
                 new_ids = [a["candidate_id"] for a in pres["accepted"]]
                 if new_ids:
-                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_ids, max_workers=workers)
+                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_ids, max_workers=workers, reserve_solves=reserve_ver)
                     if run_st.get("stop_reason") in ("budget_exhausted", "user_paused", "user_cancelled"):
                         stop_reason = run_st["stop_reason"]
                 stagnated, _, any_feas = _update_best_and_check_stagnation(1)
@@ -1462,10 +1476,10 @@ def optimize_experiment(
                 unexplored.append(f"受预算限制，Round 2 截断未执行 {len(r2_props) - rem_c} 项组合/细化候选")
             to_prop = r2_props[:rem_c]
             if to_prop:
-                pres = exp.propose_candidates(hub, experiment_id, to_prop)
+                pres = exp.propose_candidates(hub, experiment_id, _authorized(to_prop))
                 new_ids = [a["candidate_id"] for a in pres["accepted"]]
                 if new_ids:
-                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_ids, max_workers=workers)
+                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_ids, max_workers=workers, reserve_solves=reserve_ver)
                     if run_st.get("stop_reason") in ("budget_exhausted", "user_paused", "user_cancelled"):
                         stop_reason = run_st["stop_reason"]
                 stagnated, _, any_feas = _update_best_and_check_stagnation(2)
@@ -1521,10 +1535,10 @@ def optimize_experiment(
             to_prop = b_props[:rem_c]
             new_b_ids: list[str] = []
             if to_prop:
-                pres = exp.propose_candidates(hub, experiment_id, to_prop)
+                pres = exp.propose_candidates(hub, experiment_id, _authorized(to_prop))
                 new_b_ids = [a["candidate_id"] for a in pres["accepted"]]
                 if new_b_ids:
-                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_b_ids, max_workers=workers)
+                    run_st = exp.run_experiment_queue(hub, experiment_id, candidate_ids=new_b_ids, max_workers=workers, reserve_solves=reserve_ver)
                     if run_st.get("stop_reason") in ("budget_exhausted", "user_paused", "user_cancelled"):
                         stop_reason = run_st["stop_reason"]
 
@@ -1540,10 +1554,10 @@ def optimize_experiment(
                 min_feas_b = min(b_feas, key=lambda s: _resource_footprint(s, base_params, base_rules))
                 probes = _adjacent_smaller_resource_configs(spec, snapshot, best_a, min_feas_b, round_num=4)
                 if probes:
-                    p_res = exp.propose_candidates(hub, experiment_id, probes[: _remaining_cands(state)])
+                    p_res = exp.propose_candidates(hub, experiment_id, _authorized(probes[: _remaining_cands(state)]))
                     probe_ids = [a["candidate_id"] for a in p_res["accepted"]]
                     if probe_ids:
-                        exp.run_experiment_queue(hub, experiment_id, candidate_ids=probe_ids, max_workers=workers)
+                        exp.run_experiment_queue(hub, experiment_id, candidate_ids=probe_ids, max_workers=workers, reserve_solves=reserve_ver)
 
             stagnated, _, any_feas = _update_best_and_check_stagnation(3)
             space_exhausted = (not truncated) and (stop_reason is None) and (len(b_props) >= total_domain)
@@ -1569,7 +1583,7 @@ def optimize_experiment(
             )
 
     if not stop_reason:
-        stop_reason = "space_exhausted"
+        stop_reason = "max_rounds" if max_rounds <= 2 else "space_exhausted"
 
     return _finalize_optimization(hub, experiment_id, stop_reason, workers)
 
@@ -1609,9 +1623,19 @@ def _finalize_optimization(
                     aid = f"att-{cid}-{sc}-s{vsd}"
                     if aid in state["attempts"]:
                         continue
-                    if int(state["budget_used"].get("solves", 0)) >= budget_solves:
+                    left = budget_solves - int(state["budget_used"].get("solves", 0))
+                    wall = spec["budget"]["max_wall_seconds"] - state["budget_used"]["wall_seconds"]
+                    if left < exp.solve_bound(snapshot, cand, sc) or wall <= 0 or state["status"] == "paused":
                         break
-                    att, tr, aud, diag = exp.execute_single_attempt_pure(hub, spec, snapshot, cand, sc, vsd)
+                    from multiprocessing import TimeoutError as PoolTimeout, get_context
+                    with get_context("spawn").Pool(1) as pool:
+                        job = pool.apply_async(exp._worker_execute_attempt,
+                            (str(ws.root), spec, snapshot, cand, sc, vsd, hub.allow_external))
+                        try:
+                            att, tr, aud, diag = job.get(timeout=min(wall, spec["budget"]["per_attempt_timeout_s"]))
+                        except PoolTimeout:
+                            stop_reason = "budget_exhausted"
+                            break
                     state = exp.commit_attempt_result(ws, experiment_id, att, tr, aud, diag)
             if all(state["attempts"].get(f"att-{cid}-{sc}-s{sd}", {}).get("status") == "ok"
                    for sc in cand["scenarios"] for sd in ver_seeds):

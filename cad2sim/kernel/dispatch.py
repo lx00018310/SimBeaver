@@ -249,7 +249,7 @@ def schedule(layout, params, rules, topology, strategy, noise, *, strategy_obj=N
                 "lane_release_kit_ratio",
                 "lane_release_max_wait_s",
             ):
-                if k in hp and hp[k] is not None and k not in eff_rules:
+                if k in hp and hp[k] is not None and (k in (getattr(strategy_obj, "settings", None) or {}) or k not in eff_rules):
                     eff_rules[k] = hp[k]
         if hasattr(strategy_obj, "custom_hooks") and isinstance(strategy_obj.custom_hooks, dict):
             custom_hooks = dict(strategy_obj.custom_hooks)

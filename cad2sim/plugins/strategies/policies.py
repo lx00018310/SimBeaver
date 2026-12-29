@@ -648,7 +648,7 @@ class CompositePolicyStrategy(StrategyPlugin):
                 "agv_dispatch_policy": {"type": "string", "enum": list(AGV_DISPATCH_POLICIES)},
                 "lane_release_policy": {"type": "string", "enum": list(LANE_RELEASE_POLICIES)},
                 "lane_release_kit_ratio": {"type": "number", "minimum": 0.0, "maximum": 1.0},
-                "lane_release_max_wait_s": {"type": ["number", "null"], "minimum": 0.0},
+                "lane_release_max_wait_s": {"type": ["number", "null"], "exclusiveMinimum": 0.0},
                 "agv_aging_scale_s": {"type": "number", "exclusiveMinimum": 0.0},
                 "admission_weights": {
                     "type": "object",
@@ -709,6 +709,8 @@ class CompositePolicyStrategy(StrategyPlugin):
             return False, f"当前拓扑 {mode} 不支持 sku 拆垛缓存决策钩子（请求 {eff_sku}）"
         if eff_pal != "default" and not matrix["palletizer"]:
             return False, f"当前拓扑 {mode} 不支持 palletizer 码垛选位钩子（请求 {eff_pal}）"
+        if eff_agv == "wait_aging" and not mode.startswith("dual_line"):
+            return False, f"{mode} 不支持 wait_aging"
         if eff_agv != "default" and not matrix["agv_dispatch"]:
             return False, f"当前拓扑 {mode} 不支持 agv_dispatch 派单钩子（请求 {eff_agv}）"
         if eff_lane != "immediate" and not matrix["lane_release"]:
@@ -792,6 +794,8 @@ def check_rule_hook_support(process: dict[str, Any]) -> tuple[bool, str]:
 
 def strategy_code_digest(cls_or_obj: Any) -> str:
     """Compute a stable SHA-256 digest of a strategy implementation or declarative spec."""
+    if getattr(cls_or_obj, "declarative_digest", None):
+        return cls_or_obj.declarative_digest
     cls = cls_or_obj if isinstance(cls_or_obj, type) else cls_or_obj.__class__
     try:
         src = inspect.getsource(cls)
@@ -822,6 +826,7 @@ def list_all_strategies(hub) -> list[dict[str, Any]]:
             "builtin": bool(cls.manifest.builtin),
             "trusted": bool(cls.manifest.trusted),
         }
+        caps["supported_engines"] = list(getattr(cls, "supported_engines", caps["supported_engines"]))
         caps["status"] = st["status"]
         caps["code_digest"] = strategy_code_digest(cls)
         items.append(caps)
@@ -870,28 +875,55 @@ def is_registered_strategy_or_extension(hub, strategy_id: str) -> bool:
     return False
 
 
+def validate_settings(settings, schema):
+    import jsonschema
+    try:
+        jsonschema.validate(settings, schema or {"type": "object", "maxProperties": 0})
+    except jsonschema.ValidationError as exc:
+        raise StrategyViolationError(f"策略参数无效: {exc.message}") from exc
+
+
+def require_strategy_support(inst, layout, process, params):
+    mode = infer_engine_mode(process)
+    if mode not in getattr(inst, "supported_engines", (mode,)):
+        raise StrategyViolationError(f"{inst.manifest.id} 不支持 {mode}")
+    ok, reason = check_rule_hook_support(process)
+    if ok and hasattr(inst, "check_support"):
+        ok, reason = inst.check_support(layout, process, params)
+    if not ok:
+        raise StrategyViolationError(reason)
+
+
 def resolve_strategy_instance(
     hub,
     strategy_id: str,
     strategy_params: dict[str, Any] | None = None,
     *,
     process: dict[str, Any] | None = None,
+    frozen: dict | None = None,
 ):
     """Instantiate a registered or project-local declarative strategy with validation."""
     if not re.fullmatch(_STRATEGY_ID_RE_STR, strategy_id):
         raise StrategyViolationError("非法策略编号")
     if hub.registry.plugin_status(strategy_id)["status"] == "ready":
-        inst = hub.registry.get(strategy_id, settings=strategy_params or {})
-        return inst
+        cls = hub.registry._plugins[strategy_id]
+        if cls.manifest.kind != "strategy":
+            raise StrategyViolationError(f"{strategy_id} 不是策略插件")
+        validate_settings(strategy_params or {}, cls.manifest.settings_schema)
+        return hub.registry.get(strategy_id, settings=strategy_params or {})
     if hub is not None and hasattr(hub, "ws"):
         local_p = hub.ws.experiments_dir / "_strategies" / f"{strategy_id}.json"
-        if local_p.is_file():
-            spec = json.loads(local_p.read_text(encoding="utf-8"))
+        if strategy_id in frozen if frozen is not None else local_p.is_file():
+            spec = frozen[strategy_id] if frozen is not None else json.loads(local_p.read_text(encoding="utf-8"))
+            if spec.get("strategy_id") != strategy_id:
+                raise StrategyViolationError("策略文件与编号不匹配")
             if spec.get("execution_policy") != "declarative_dsl":
                 raise StrategyViolationError("仅支持声明式扩展，请重新核验历史策略")
             merged = dict(spec.get("policies") or {})
             merged.update(strategy_params or {})
+            validate_settings(merged, CompositePolicyStrategy.manifest.settings_schema)
             inst = CompositePolicyStrategy(settings=merged)
+            inst.declarative_digest = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
             inst.manifest = PluginManifest(
                 id=spec["strategy_id"],
                 name=spec.get("name", spec["strategy_id"]),
@@ -1083,6 +1115,9 @@ def distill_strategy_card(
             f"候选 {candidate_id} 的决策钩子实际改变次数为 0（仅改名未改变真实决策），拒绝提炼为新算法"
         )
 
+    snapshot = exp_mod.load_snapshot(ws, experiment_id, spec["snapshot_digest"])
+    for attempt in cand_atts:
+        exp_mod.verify_attempt_files(ws, exp_mod.experiment_dir(ws, experiment_id), attempt)
     card = {
         "capability_id": capability_id,
         "version": version,
@@ -1093,6 +1128,8 @@ def distill_strategy_card(
         "strategy_version": cand.get("strategy_version", "1.0.0"),
         "strategy_digest": cand.get("strategy_digest", ""),
         "strategy_params": copy.deepcopy(cand.get("strategy_params") or {}),
+        "rule_overrides": copy.deepcopy(cand.get("rule_overrides") or {}),
+        "policies": snapshot.get("strategies", {}).get(cand["strategy"], {}).get("policies", {}),
         "applicable_conditions": list(applicable_conditions),
         "non_applicable_conditions": list(non_applicable_conditions),
         "parameter_ranges": copy.deepcopy(parameter_ranges),
@@ -1107,9 +1144,9 @@ def distill_strategy_card(
             "negative_summary": copy.deepcopy(negative_case_evidence),
             "second_topology": copy.deepcopy(second_topology_evidence),
             "legacy_regression": True,
-            "missing_evidence": True,
-            "recovery": True,
-            "dependencies": True,
+            "missing_evidence": False,
+            "recovery": False,
+            "dependencies": snapshot.get("dependencies") == exp_mod.tool_runtime_version().get("dependencies"),
         },
         "synthetic_examples": list(synthetic_examples or []),
         "promotion_note": "本能力卡仅作为待人工评审的候选项保存于实验产物目录，未自动写入全局 catalog.json 或修改默认策略。",

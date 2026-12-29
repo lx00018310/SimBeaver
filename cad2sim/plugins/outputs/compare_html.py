@@ -66,7 +66,7 @@ def deliver_experiment_compare(
     spec = exp.load_experiment_spec(ws, experiment_id)
     state = exp.load_experiment_state(ws, experiment_id)
     snapshot = exp.load_snapshot(ws, experiment_id, spec["snapshot_digest"])
-    cmp = compare_experiment(hub, experiment_id, persist=True)
+    cmp = compare_experiment(hub, experiment_id, persist=state["status"] != "archived")
 
     # Order priority for embedding full 2.5D replays within byte budget
     priority_ids: list[str] = []

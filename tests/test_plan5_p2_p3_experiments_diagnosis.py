@@ -219,7 +219,7 @@ class TestPlan5P2P3ExperimentsAndDiagnosis(unittest.TestCase):
             att_files[0].write_text("{corrupt-json", encoding="utf-8")
 
             r_pause = cat.call_tool("pause_experiment", {"experiment_id": exp_id}, {"hub": hub})
-            self.assertEqual(r_pause["data"]["status"], "paused")
+            self.assertEqual(r_pause["status"], "conflict")
             r_res = cat.call_tool("resume_experiment", {"experiment_id": exp_id}, {"hub": hub})
             self.assertEqual(r_res["status"], "ok")
             self.assertEqual(len(r_res["data"]["quarantined_attempts"]), 1)

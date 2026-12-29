@@ -180,6 +180,9 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     no_op_count = 0
 
+    manifest = ws.load_manifest()
+    strategy_id = parent.get("strategy_after") or manifest.get("strategy", "fifo-default")
+    strategy_params = parent.get("strategy_params_after", manifest.get("strategy_params", {}))
     for item in payload["changes"]:
         op = item["op"]
         target = item["target"]
@@ -334,7 +337,7 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
             if op != "set" or field not in allowed_rule_fields:
                 return _conflict_resp(cur_rev, req_id, "unknown_field", f"不支持的规则字段或操作：{change_key}", change_key)
             rules_obj = new_design.setdefault("rules", {})
-            before = rules_obj.get(field)
+            before = rules_obj.get(field, ((ws.read_ir("process") or {}).get("rules") or {}).get(field))
             if "old" in item and before != item["old"]:
                 return _conflict_resp(
                     cur_rev,
@@ -359,6 +362,17 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
             )
 
         # 2c. Default simulation strategy target: target == "strategy", field == "id"
+        elif target == "strategy" and field == "params":
+            if op != "set" or not isinstance(item.get("value"), dict):
+                return _conflict_resp(cur_rev, req_id, "unknown_field", "策略参数应为对象", change_key)
+            if "old" in item and item["old"] != strategy_params:
+                return _conflict_resp(cur_rev, req_id, "old_value_mismatch", "策略参数已变化", change_key)
+            if strategy_params == item["value"]:
+                no_op_count += 1
+                continue
+            diff_items.append(dict(op=op, target=target, field=field, before=strategy_params,
+                                   after=item["value"], unit="none"))
+            strategy_params = item["value"]
         elif target == "strategy":
             if op != "set" or field != "id" or not isinstance(item.get("value"), str) or not item["value"].strip():
                 return _conflict_resp(cur_rev, req_id, "unknown_field", "strategy 目标仅支持 set field='id'", change_key)
@@ -366,7 +380,7 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
 
             if not is_registered_strategy_or_extension(hub, item["value"]):
                 return _conflict_resp(cur_rev, req_id, "strategy_not_found", f"目标策略不可用：{item['value']}", change_key)
-            cur_strat = parent.get("strategy_after") if parent else ws.load_manifest().get("strategy", "fifo-default")
+            cur_strat = strategy_id
             if "old" in item and cur_strat != item["old"]:
                 return _conflict_resp(
                     cur_rev,
@@ -378,6 +392,8 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
             if cur_strat == item["value"]:
                 no_op_count += 1
                 continue
+            strategy_id = item["value"]
+            strategy_params = {}
             diff_items.append(
                 {
                     "op": "set",
@@ -454,6 +470,9 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         active = ws.load_manifest().get("active_profile", "baseline")
         if active in ws.list_profiles():
             data["params"] = deep_merge(data["params"], ws.load_profile(active))
+        from cad2sim.plugins.strategies.policies import resolve_strategy_instance, require_strategy_support
+        strat = resolve_strategy_instance(hub, strategy_id, strategy_params)
+        require_strategy_support(strat, data["layout"], data["process"], data["params"])
         validation = hub.registry.safe_call("physics-validator", "before_simulate", data)
         if not validation["ok"]:
             raise ValueError(validation["issues"])
@@ -516,6 +535,7 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         "source_key": source,
         "design": checked_design,
         "strategy_after": strat_after,
+        "strategy_params_after": strategy_params,
         "diff": diff_items,
         "allowed_changes": sorted(allowed),
         "affected_runs": affected_runs,
@@ -543,6 +563,13 @@ def propose_change(hub, payload: dict[str, Any]) -> dict[str, Any]:
         "request_id": req_id,
     }
     return persist(resp, draft_record)
+
+
+def _set_strategy_params(manifest, settings):
+    if settings:
+        manifest["strategy_params"] = settings
+    else:
+        manifest.pop("strategy_params", None)
 
 
 def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
@@ -589,14 +616,17 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
                     "source": prev_conf.get("source"),
                     "design": prev_conf.get("design", {}),
                     "strategy": prev_strategy,
+                    "strategy_params": prev_manifest.get("strategy_params", {}),
                     "drawing": prev_conf.get("drawing"),
                     "summary": "Confirmed snapshot before change",
                     "change_diff": prev_conf.get("change_diff", []),
                 },
             )
         new_strategy = draft.get("strategy_after") or prev_strategy
-        if draft.get("strategy_after"):
+        new_params = draft.get("strategy_params_after", prev_manifest.get("strategy_params", {}))
+        if draft.get("strategy_after") or new_params != prev_manifest.get("strategy_params", {}):
             prev_manifest["strategy"] = new_strategy
+            _set_strategy_params(prev_manifest, new_params)
             ws.save_manifest(prev_manifest)
         eff_source = model.source_key(ws)
         new_rev = "rev-" + model.digest([eff_source, draft["design"], new_strategy, cur_rev, draft_id])[:12]
@@ -619,6 +649,7 @@ def confirm_change_draft(hub, draft_id: str) -> dict[str, Any]:
                 "source": eff_source,
                 "design": draft["design"],
                 "strategy": new_strategy,
+                "strategy_params": new_params,
                 "parent_strategy": prev_strategy,
                 "drawing": prev_conf.get("drawing"),
                 "change_diff": draft["diff"],
@@ -695,6 +726,7 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 m_sim.pop("reviewed_source", None)
                 m_sim.pop("name", None)
                 m_sim["strategy"] = cand_s
+                _set_strategy_params(m_sim, snap.get("strategy_params"))
                 if model.digest([m_sim, src_hashes]) == snap.get("source"):
                     restored_strategy = cand_s
                     source_matches = True
@@ -704,6 +736,7 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
         if restored_strategy:
             m = ws.load_manifest()
             m["strategy"] = restored_strategy
+            _set_strategy_params(m, snap.get("strategy_params"))
             ws.save_manifest(m)
         eff_source = model.source_key(ws)
         new_rev = "rev-" + model.digest([eff_source, snap["design"], restored_strategy, cur_rev, "restore", target_revision])[:12]
@@ -728,6 +761,7 @@ def restore_revision(hub, target_revision: str, request_id: str | None = None) -
                 "source": eff_source,
                 "design": snap["design"],
                 "strategy": restored_strategy,
+                "strategy_params": snap.get("strategy_params", {}),
                 "drawing": snap.get("drawing"),
                 "summary": f"Restored from {target_revision}",
             },

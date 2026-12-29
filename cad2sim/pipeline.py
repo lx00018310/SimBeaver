@@ -18,6 +18,7 @@ class Cad2SimHub:
     def __init__(self, project_dir, registry=None, *, allow_external=False):
         self.ws = ProjectWorkspace(project_dir)
         self.registry = registry or create_default_registry()
+        self.allow_external = allow_external
         if allow_external:
             self.registry.load_external_manifest(self.ws.root / "plugins.yml", allow_external=True)
 
@@ -309,7 +310,14 @@ class Cad2SimHub:
         if missing:
             raise ValueError("必要审查不可用 " + ", ".join(missing))
 
-        strategy = strategy_obj if strategy_obj is not None else self.registry.get(strategy_id, settings=strategy_params)
+        from cad2sim.plugins.strategies.policies import resolve_strategy_instance, require_strategy_support
+
+        if strategy_obj is None and strategy_params is None:
+            manifest = self.ws.load_manifest()
+            if strategy_id == manifest.get("strategy"):
+                strategy_params = manifest.get("strategy_params")
+        strategy = strategy_obj or resolve_strategy_instance(self, strategy_id, strategy_params, process=process)
+        require_strategy_support(strategy, layout, process, params)
         pre_bundle = dict(
             layout=layout,
             process=process,
@@ -352,7 +360,7 @@ class Cad2SimHub:
             )
 
         params_key = model.digest(params)
-        eff_run_id = run_id or ("run-" + model.digest([build_key or "", params_key, strategy_id, profile_name, ledger])[:12])
+        eff_run_id = run_id or ("run-" + model.digest([build_key or "", params_key, strategy_id, strategy_params, profile_name, ledger])[:12])
         trace.update(
             run_id=eff_run_id,
             model_revision=model_revision,
