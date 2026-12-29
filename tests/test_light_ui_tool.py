@@ -112,6 +112,23 @@ class TestLightUiTool(unittest.TestCase):
             self.assertEqual(chk["status"], "ok", chk)
             self.assertEqual(chk["data"]["validation"]["checked_tabs"], ["自动优化结论", "布局与参数核验"])
 
+    def test_compose_rejects_forbidden_blue_or_amber_accent(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out_file = Path(td) / "report_blue.html"
+            res = self.catalog.call_tool(
+                "compose_report_html",
+                {
+                    "output_path": str(out_file),
+                    "title": "违规强调色测试",
+                    "extra_css": ".custom-tag { color: #2563eb; background: #fffbeb; }",
+                    "sections": [{"title": "测试", "body_html": "<p>test</p>"}],
+                },
+                {},
+            )
+            self.assertEqual(res["status"], "failed")
+            self.assertEqual(res["issues"][0]["code"], "ui_contract_violation")
+            self.assertFalse(out_file.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

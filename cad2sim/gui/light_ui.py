@@ -1,8 +1,8 @@
 """CAD2Sim Light UI Programmatic Composer & Visual Contract Gate.
 
-Locks visual consistency (unified light palette, full-page vertical scroll,
-rounded rectangle section boxes, unified title emphasis & 4 semantic colors)
-while leaving content composition completely open to AI Agents.
+Locks visual consistency (unified light background, black primary text,
+ONLY green emphasis & red warning accents, full-page vertical scroll,
+rounded rectangle section boxes) while leaving content composition open.
 """
 
 from __future__ import annotations
@@ -23,21 +23,27 @@ _DARK_BG_PATTERN = re.compile(
     re.IGNORECASE,
 )
 
+# Banned non-green / non-red accent hex colors (blue, sky, amber, yellow, orange, purple)
+_FORBIDDEN_ACCENT_PATTERN = re.compile(
+    r"(?:#2563eb|#1d4ed8|#3b82f6|#0ea5e9|#60a5fa|#eff6ff|#bfdbfe|#d97706|#b45309|#f59e0b|#fbbf24|#fffbeb|#fde68a|#7c3aed|#9333ea)",
+    re.IGNORECASE,
+)
+
 LIGHT_PORTAL_CSS = """<style>
 *{box-sizing:border-box}
-body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#f4f6fa;color:#0f172a;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#f4f6fa;color:#111827;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
 header,nav{display:flex;align-items:center;gap:6px}
-header{padding:0 18px;background:#ffffff;border-bottom:1px solid #e2e8f0;flex:none;box-shadow:0 1px 2px rgba(15,23,42,.03)}
-strong{letter-spacing:.2px;margin-right:16px;color:#0f172a;font-size:15px}
-strong span{color:#2563eb}
+header{padding:0 18px;background:#ffffff;border-bottom:1px solid #e5e7eb;flex:none;box-shadow:0 1px 2px rgba(17,24,39,.03)}
+strong{letter-spacing:.2px;margin-right:16px;color:#111827;font-size:15px}
+strong span{color:#059669}
 nav{overflow:auto;scrollbar-width:thin;height:48px}
-button{background:transparent;white-space:nowrap;border:0;border-bottom:3px solid transparent;padding:0 14px;color:#475569;cursor:pointer;font:inherit;font-weight:500;height:100%;transition:.15s}
-button:hover{background:#f8fafc;color:#0f172a}
-button[aria-current]{color:#2563eb;border-bottom-color:#2563eb;background:#eff6ff;font-weight:700}
-code{margin-left:auto;white-space:nowrap;color:#64748b;background:#f1f5f9;padding:3px 9px;border-radius:6px;font-size:12px;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
+button{background:transparent;white-space:nowrap;border:0;border-bottom:3px solid transparent;padding:0 14px;color:#374151;cursor:pointer;font:inherit;font-weight:500;height:100%;transition:.15s}
+button:hover{background:#f8f9fb;color:#111827}
+button[aria-current]{color:#059669;border-bottom-color:#059669;background:#ecfdf5;font-weight:700}
+code{margin-left:auto;white-space:nowrap;color:#6b7280;background:#f3f4f6;padding:3px 9px;border-radius:6px;font-size:12px;max-width:26vw;overflow:hidden;text-overflow:ellipsis}
 main{flex:1;min-height:0;position:relative;background:#f4f6fa}
 iframe{display:block;border:none;width:100%;height:100%;background:#f4f6fa}
-#status{position:absolute;inset:0;background:#f4f6fa;color:#475569;display:grid;place-items:center;font-weight:500}
+#status{position:absolute;inset:0;background:#f4f6fa;color:#374151;display:grid;place-items:center;font-weight:500}
 #status[hidden]{display:none}
 @media(max-width:850px){header{padding:0 8px}code,strong{display:none}button{padding:0 10px}}
 </style>"""
@@ -293,6 +299,15 @@ def _check_single_html_page(html_text: str, label: str) -> list[dict[str, str]]:
                 "scope": label,
                 "code": "dark_background_forbidden",
                 "message": "检测到深色背景色值（如 #0c1422 / #0f172a / #1e3a8a），违反全站统一浅色规范。",
+            }
+        )
+    bad_accent = _FORBIDDEN_ACCENT_PATTERN.search(cleaned)
+    if bad_accent:
+        issues.append(
+            {
+                "scope": label,
+                "code": "forbidden_accent_color",
+                "message": f"检测到非绿/非红强调色 {bad_accent.group(0)}，违反黑字浅底仅允许绿/红双强调色规范。",
             }
         )
     if re.search(r'<body\b[^>]*\bclass=["\'][^"\']*\bdeck-mode\b', cleaned, flags=re.I):

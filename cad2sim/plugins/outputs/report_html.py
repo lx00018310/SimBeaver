@@ -24,9 +24,9 @@ class ReportHtmlPlugin(OutputPlugin):
         out_dir.mkdir(parents=True, exist_ok=True)
         k = trace["kpis"]
         bars = [
-            ("码垛机利用率", k["palletizer_utilization"], "#2563eb"),
-            ("拆垛机利用率", k["depalletizer_utilization"], "#0ea5e9"),
-            ("AGV 车队利用率", k["agv_utilization"], "#059669"),
+            ("码垛机利用率", k["palletizer_utilization"], "#059669"),
+            ("拆垛机利用率", k["depalletizer_utilization"], "#374151"),
+            ("AGV 车队利用率", k["agv_utilization"], "#10b981"),
         ]
         bar_html = "".join(
             f'<div class="bar-item"><div class="bar-top"><span><b>{lbl}</b></span><b>{val * 100:.1f}%</b></div>'
