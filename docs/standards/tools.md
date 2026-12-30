@@ -1,4 +1,4 @@
-# CAD2Sim 工具规范（Tool Standard）
+# SimBeaver 工具规范（Tool Standard）
 
 权威 Schema：`cad2sim/spec/tool.schema.json`、`cad2sim/spec/change.schema.json`、`cad2sim/spec/recipe.schema.json`。
 

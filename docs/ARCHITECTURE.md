@@ -1,4 +1,4 @@
-# CAD2Sim 架构设计与模块边界
+# SimBeaver 架构设计与模块边界
 
 ## 1. 模块分层与调用关系
 
@@ -46,4 +46,4 @@
 
 1. **参数覆盖优先级**（由低到高）：登记资料 → 确认设计 (`design.json`) → 命名工况 (`profiles/<name>.yml`) → 单次试算覆盖 (`overrides`)。单次试算不得污染基准。
 2. **版本与历史隔离**：原始资料只读登记；确认版本快照持久化在 `.cad2sim/history/revisions/`；运行轨迹持久化在 `.cad2sim/runs/`；临时核验页等可重建缓存归口于 `.cad2sim/cache/`，`.cad2sim/out/` 保留为内部暂存与非 HTML 结构化产物（如 `playback_payload.json`）；正式离线 HTML 统一通过原子发布入口写入工程根目录，并在 `.cad2sim/history/deliveries.json` 登记摘要与归属。
-3. **非目标边界**：不内置常驻 Web 建模工作台、不内置反向调用大模型 HTTP 客户端、不打包独立 Windows ZIP 软件发行包；全部建模决策与分析均由外部 AI Agent 组合调用 CAD2Sim Tools 完成。
+3. **非目标边界**：不内置常驻 Web 建模工作台、不内置反向调用大模型 HTTP 客户端、不打包独立 Windows ZIP 软件发行包；全部建模决策与分析均由外部 AI Agent 组合调用 SimBeaver Tools 完成。

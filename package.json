@@ -2,14 +2,15 @@
   "name": "cad2sim-dwg",
   "version": "0.1.0",
   "private": true,
-  "description": "Local Node.js runtime bridge for CAD2Sim binary DWG decoding and OpenFlow3D 1.0.0 discrete-event simulation.",
+  "description": "Local Node.js runtime bridge for SimBeaver binary DWG decoding and OpenFlow3D 1.0.0 discrete-event simulation.",
   "license": "MIT",
-  "homepage": "https://github.com/lx00018310/cad2sim2",
+  "homepage": "https://github.com/lx00018310/SimBeaver",
   "repository": {
     "type": "git",
-    "url": "https://github.com/lx00018310/cad2sim2.git"
+    "url": "https://github.com/lx00018310/SimBeaver.git"
   },
   "keywords": [
+    "simbeaver",
     "cad",
     "dwg",
     "libredwg",

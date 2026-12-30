@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="96" height="96" alt="CAD2Sim logo" />
+<img src="docs/assets/simbeaver-icon.png" width="136" height="136" alt="SimBeaver logo" />
 
-<h1>cad2sim</h1>
+<h1>SimBeaver</h1>
 
-<h3>Your CAD drawings. Real physics. Any AI agent.</h3>
+<h3>CAD-to-Simulation AI · Your CAD drawings. Real physics. Any AI agent.</h3>
 
 <p>
   <strong>Hand real DWG/DXF factory layouts, process specs, and order tables to Claude Code, Codex, Gemini, or any MCP agent.</strong><br/>
-  CAD2Sim builds 1:1 millimeter-accurate discrete-event simulations, runs independent quality audits,<br/>
+  SimBeaver builds 1:1 millimeter-accurate discrete-event simulations, runs independent quality audits,<br/>
   and outputs a single self-contained offline HTML report you can open in any browser.
 </p>
 
 <p>
-  <img src="docs/assets/badges.svg" alt="CAD2Sim v0.1.0 · Python 3.10+ · Node 20+ · 89 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
+  <img src="docs/assets/badges.svg" alt="SimBeaver v0.1.0 · Python 3.10+ · Node 20+ · 89 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
 </p>
 
 <p>
@@ -31,13 +31,13 @@
 
 ---
 
-## What is CAD2Sim?
+## What is SimBeaver?
 
-**CAD2Sim** is an open-source, local-first, **AI-agent-native CAD-to-Simulation toolkit** for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet engineering.
+**SimBeaver** (Python package & CLI: `cad2sim` / `simbeaver`) is an open-source, local-first, **AI-agent-native CAD-to-Simulation toolkit** for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet engineering.
 
-Instead of manually redrawing factory layouts inside heavyweight desktop simulation GUIs, you connect CAD2Sim to your AI coding agent via **CLI** or **stdio MCP**. The agent reads your actual AutoCAD **DWG/DXF** drawings, Excel order/SKU sheets, and Markdown/PPTX process specifications, verifies millimeter geometry and physics constraints with you, runs deterministic discrete-event simulations (Native DES or `openflow3d@1.0.0`), executes independent **Q01–Q09** audits, and produces a **single self-contained offline HTML report** (`cad2sim_offline.html`) with 2.5D/plan-view CAD overlay replay, KPIs, utilization charts, order traces, and audit evidence.
+Instead of manually redrawing factory layouts inside heavyweight desktop simulation GUIs, you connect SimBeaver to your AI coding agent via **CLI** or **stdio MCP**. The agent reads your actual AutoCAD **DWG/DXF** drawings, Excel order/SKU sheets, and Markdown/PPTX process specifications, verifies millimeter geometry and physics constraints with you, runs deterministic discrete-event simulations (Native DES or `openflow3d@1.0.0`), executes independent **Q01–Q09** audits, and produces a **single self-contained offline HTML report** (`cad2sim_offline.html`) with 2.5D/plan-view CAD overlay replay, KPIs, utilization charts, order traces, and audit evidence.
 
-## Why CAD2Sim?
+## Why SimBeaver?
 
 - **1:1 Millimeter CAD Grounding** — Stations, conveyors, and AGV/AMR paths are derived directly from source DWG/DXF coordinates with original linework overlay and top-down plan verification (`<= 0.1 px` projection check). No hand-drawn approximations or artificial rescaling.
 - **Built for AI Agents (CLI + stdio MCP)** — 89 schema-validated tools organized into 11 functional domains, with structured discovery (`find_tools`, `describe_tool`), constrained parameter edits (`change_propose` → `confirm_change`), layered diagnosis & optimization (`diagnose_run`, `create_experiment`, `optimize_experiment`, `compare_experiment`), and revision rollback. No always-on web server or built-in reverse LLM calls.
@@ -104,12 +104,12 @@ python -B -X utf8 -m cad2sim.cli tool call list_projects --args '{}'
 
 ### 3. Connect via stdio MCP (Claude Desktop, Claude Code, Codex, Cursor)
 
-Replace `<repo-root>` with your local path to `cad2sim` (defaults to `<repo-root>/workspaces`; override with `--dir` or `CAD2SIM_WORKSPACE_DIR`):
+Replace `<repo-root>` with your local path to this repository (defaults to `<repo-root>/workspaces`; override with `--dir` or `CAD2SIM_WORKSPACE_DIR`):
 
 ```json
 {
   "mcpServers": {
-    "cad2sim": {
+    "simbeaver": {
       "command": "<repo-root>/.venv/Scripts/python.exe",
       "args": ["-B", "-X", "utf8", "-m", "cad2sim.cli", "mcp"]
     }
@@ -177,16 +177,16 @@ python cad2sim/quality/check_exchange_view.py "<path-to-exchange.html>"
 
 ## Frequently Asked Questions
 
-**How is CAD2Sim different from traditional factory simulation software (e.g. FlexSim, Plant Simulation)?**
-Traditional discrete-event simulators require manual GUI modeling and proprietary licenses. CAD2Sim is a headless, schema-driven local toolkit designed specifically for AI agents to convert real DWG/DXF layouts and spreadsheets into audited 2.5D/3D simulations and single-file offline HTML deliverables.
+**How is SimBeaver different from traditional factory simulation software (e.g. FlexSim, Plant Simulation)?**
+Traditional discrete-event simulators require manual GUI modeling and proprietary licenses. SimBeaver is a headless, schema-driven local toolkit designed specifically for AI agents to convert real DWG/DXF layouts and spreadsheets into audited 2.5D/3D simulations and single-file offline HTML deliverables.
 
-**Does CAD2Sim require a web server, database, or cloud LLM API?**
-No. CAD2Sim runs 100% locally via CLI or stdio MCP with no resident web server and no built-in LLM API calls—your own AI agent (Claude, Codex, Gemini, etc.) orchestrates the tools directly.
+**Does SimBeaver require a web server, database, or cloud LLM API?**
+No. SimBeaver runs 100% locally via CLI or stdio MCP with no resident web server and no built-in LLM API calls—your own AI agent (Claude, Codex, Gemini, etc.) orchestrates the tools directly.
 
-**Can CAD2Sim read binary AutoCAD `.dwg` files as well as `.dxf`?**
+**Can SimBeaver read binary AutoCAD `.dwg` files as well as `.dxf`?**
 Yes. `.dxf` files are parsed natively in Python (`ezdxf`), and binary `.dwg` files are decoded locally via Node.js (`@mlightcad/libredwg-web`) after running `npm ci --ignore-scripts`.
 
-**How does CAD2Sim prevent AI hallucination in engineering calculations?**
+**How does SimBeaver prevent AI hallucination in engineering calculations?**
 Every layout, parameter, and rule must pass through explicit draft confirmation (`confirm_design`), deterministic kernel simulation, and independent post-run audits (`run_checks` Q01–Q09 + `geometry_check`). Missing evidence returns `unverified` instead of guessing, and any failed audit blocks formal delivery.
 
 **Where are real factory drawings and customer orders stored?**

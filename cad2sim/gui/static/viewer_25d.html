@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>CAD2Sim · 离线仿真全结果报告</title>
+<title>SimBeaver · 离线仿真全结果报告</title>
 <style>
 *{box-sizing:border-box}
 :root{
@@ -206,7 +206,7 @@ input[type=range]{accent-color:var(--green)}
 <header>
   <div class="brand">
     <svg width="26" height="28" viewBox="0 0 32 34" fill="none"><path d="M16 2 30 10 16 18 2 10Z" fill="#11a598"/><path d="M2 13 14.5 20v12L2 25Z" fill="#09766e"/><path d="M30 13 17.5 20v12L30 25Z" fill="#123c54"/></svg>
-    <span id="projectTitle">CAD2Sim</span>
+    <span id="projectTitle">SimBeaver</span>
   </div>
   <div class="meta">
     <span class="badge" id="modeLabel">仿真回放</span>
@@ -804,8 +804,8 @@ function renderOrders(){
 function renderAll(data){
   state=data
   const q=state.trace,k=q.kpis,g=state.geometry_check,ship=q.dispatch?.shipping
-  document.title=(state.project?.name||'CAD2Sim')+' · 离线仿真全结果报告'
-  $('projectTitle').textContent=state.project?.name||state.layout?.drawing||'CAD2Sim'
+  document.title=(state.project?.name||'SimBeaver')+' · 离线仿真全结果报告'
+  $('projectTitle').textContent=state.project?.name||state.layout?.drawing||'SimBeaver'
   $('modeLabel').textContent=ship?'专职车队 · 整车装运':modeNames[q.topology.mode]||q.topology.mode||'仿真'
   $('runMeta').textContent=[q.run_id||'离线快照',q.model_revision?'rev '+String(q.model_revision).slice(0,8):'',q.profile||'',q.strategy||''].filter(Boolean).join(' · ')
 

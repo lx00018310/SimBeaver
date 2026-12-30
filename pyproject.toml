@@ -5,11 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cad2sim"
 version = "0.1.0"
-description = "Local-first, AI-agent-native CAD-to-Simulation toolkit (CLI & stdio MCP): turn real DWG/DXF layouts, process specs, and order tables into 1:1 audited discrete-event logistics simulations and single-file offline HTML reports."
+description = "SimBeaver — Local-first, AI-agent-native CAD-to-Simulation toolkit (CLI & stdio MCP): turn real DWG/DXF layouts, process specs, and order tables into 1:1 audited discrete-event logistics simulations and single-file offline HTML reports."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
 keywords = [
+    "simbeaver",
     "cad",
     "dxf",
     "dwg",
@@ -49,14 +50,15 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/lx00018310/cad2sim2"
-Repository = "https://github.com/lx00018310/cad2sim2"
+Homepage = "https://github.com/lx00018310/SimBeaver"
+Repository = "https://github.com/lx00018310/SimBeaver"
 
 [tool.setuptools.package-data]
 cad2sim = ["gui/static/*", "plugins/inputs/*.mjs", "plugins/engines/*.mjs", "spec/*.json", "recipes/*.json", "templates/process/*.json"]
 
 [project.scripts]
 cad2sim = "cad2sim.cli:main"
+simbeaver = "cad2sim.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["cad2sim*"]

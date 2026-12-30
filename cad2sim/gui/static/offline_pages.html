@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CAD2Sim · 离线仿真</title>
+<title>SimBeaver · 离线仿真</title>
 <style>
 *{box-sizing:border-box}
 body{height:100dvh;margin:0;display:flex;flex-direction:column;background:#f4f6fa;color:#111827;font:14px -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -25,7 +25,7 @@ iframe[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header><strong>CAD<span>2</span>Sim</strong><nav aria-label="仿真页面"></nav><code></code></header>
+<header><strong>Sim<span>Beaver</span></strong><nav aria-label="仿真页面"></nav><code></code></header>
 <main><div id="status" role="status">正在打开仿真…</div></main>
 <script type="application/json" id="cad2sim-pages">__OFFLINE_PAGES__</script>
 <script>
@@ -50,7 +50,7 @@ async function openPage(){
   const ticket=++version
   current=item.id
   Array.from(nav.children).forEach((b,i)=>{if(item===pages[i])b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')})
-  document.title=item.title+' · CAD2Sim'
+  document.title=item.title+' · SimBeaver'
   document.querySelector('code').textContent=item.ref
   main.querySelector('iframe')?.remove()
   if(url) URL.revokeObjectURL(url)

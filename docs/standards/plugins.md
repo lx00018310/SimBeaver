@@ -1,4 +1,4 @@
-# CAD2Sim 插件规范（Plugin Standard）
+# SimBeaver 插件规范（Plugin Standard）
 
 权威 Schema：`cad2sim/spec/plugin.schema.json`。
 

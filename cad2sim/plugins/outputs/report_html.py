@@ -103,7 +103,7 @@ class ReportHtmlPlugin(OutputPlugin):
         )
 
         page = render_light_page(
-            title=f"CAD2Sim KPI 报告 · {trace.get('profile', 'baseline')}",
+            title=f"SimBeaver KPI 报告 · {trace.get('profile', 'baseline')}",
             subtitle=str(trace.get("strategy", "")),
             sections=sections,
         )

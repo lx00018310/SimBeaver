@@ -562,7 +562,7 @@ class ProjectWorkspace:
                     embedded = self._extract_embedded_html_bundle_meta(raw.decode("utf-8"))
                     data = sheet.read_bytes()
                     if embedded and VerificationGatePlugin.render(embedded) == data.decode("utf-8").replace("\r\n", "\n"):
-                        if b'CAD2Sim Verification Gate' not in raw:
+                        if b'SimBeaver Verification Gate' not in raw and b'CAD2Sim Verification Gate' not in raw:
                             info = dict(rec, kind="verification", filename=sheet.name,
                                         sha256=hashlib.sha256(data).hexdigest(), size_bytes=len(data))
                             pages["verification"] = (info, data)

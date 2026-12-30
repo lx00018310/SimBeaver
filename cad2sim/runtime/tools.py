@@ -247,7 +247,7 @@ class ToolCatalog(
         """Auto-generate docs/TOOLS.md directly from registered tool metadata."""
         grouped = self.list_tools_grouped()
         lines = [
-            "# CAD2Sim 工具目录（由已注册元数据自动生成）",
+            "# SimBeaver 工具目录（由已注册元数据自动生成）",
             "",
             f"> 本文件由 `cad2sim/runtime/tools.py` 与 `scripts/gen_tools_doc.py` 自动生成（共 **{grouped['total']}** 个已注册工具，按 **{len(grouped['categories'])}** 大功能域归类），禁止手抄第二套参数定义。",
             "",

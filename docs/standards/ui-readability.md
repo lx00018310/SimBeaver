@@ -1,4 +1,4 @@
-# CAD2Sim UI 可读性规范（黑字浅底 + 绿/红双强调色版）
+# SimBeaver UI 可读性规范（黑字浅底 + 绿/红双强调色版）
 
 > 本仓库内已固化为程序化工具 `compose_report_html`、`check_html_ui` 与 `cad2sim/gui/light_ui.py`、`cad2sim/gui/static/light_ui.css`。
 

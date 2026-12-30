@@ -92,7 +92,7 @@ def render_verification_deck_html(
         title="布局与参数核验",
         subtitle=title,
         sections=sections,
-        doc_title="CAD2Sim Verification Gate",
+        doc_title="SimBeaver Verification Gate",
     )
 
 

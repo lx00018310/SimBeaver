@@ -120,7 +120,7 @@ class TestCad2SimEndToEnd(unittest.TestCase):
         html_path = Path(out_html["html_path"])
         self.assertTrue(html_path.exists())
         html_text = html_path.read_text(encoding="utf-8")
-        self.assertIn("CAD2Sim Verification Gate", html_text)
+        self.assertIn("SimBeaver Verification Gate", html_text)
         for marker in ("#sec-stage", "KPI 总览与设备利用率", "独立质量审查、几何核验与需求台账", "订单执行明细", "生效参数", "window.__CAD2SIM_DATA__"):
             self.assertIn(marker, html_text)
         self.assertNotIn("/api/", html_text)

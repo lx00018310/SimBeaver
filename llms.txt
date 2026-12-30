@@ -1,10 +1,10 @@
-# CAD2Sim
+# SimBeaver
 
-> Open-source, local-first, AI-agent-native CAD-to-Simulation toolkit for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet discrete-event simulation (DES). Exposes 89 schema-validated tools via CLI and stdio MCP, enforces 1:1 millimeter CAD geometry grounding, independent Q01–Q09 quality audits, frozen-snapshot diagnosis & layered multi-objective optimization, and delivers single self-contained offline HTML reports directly at the project root.
+> Open-source, local-first, AI-agent-native CAD-to-Simulation toolkit (Python package: `cad2sim`) for intralogistics, warehousing, palletizing, conveyor routing, and AGV/AMR fleet discrete-event simulation (DES). Exposes 89 schema-validated tools via CLI and stdio MCP, enforces 1:1 millimeter CAD geometry grounding, independent Q01–Q09 quality audits, frozen-snapshot diagnosis & layered multi-objective optimization, and delivers single self-contained offline HTML reports directly at the project root.
 
 ## Core Facts
 
-- **Repository**: https://github.com/lx00018310/cad2sim2
+- **Repository**: https://github.com/lx00018310/SimBeaver
 - **License**: MIT
 - **Primary Interfaces**: CLI (`python -m cad2sim.cli doctor|tool|mcp`) and stdio JSON-RPC MCP (`python -m cad2sim.cli mcp`)
 - **Tool Surface**: 89 unified tools across 11 functional domains, backed by 14 JSON Schemas (`cad2sim/spec/*.schema.json`)

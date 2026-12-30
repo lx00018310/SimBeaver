@@ -1,4 +1,4 @@
-"""CAD2Sim Command-Line Interface for AI Agents (CLI / stdio MCP)."""
+"""SimBeaver Command-Line Interface for AI Agents (CLI / stdio MCP, package: cad2sim)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _default_workspace_dir() -> Path:
 def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="cad2sim",
-        description="CAD2Sim — 面向 AI Agent 的本地物流仿真工具包（主入口：doctor / tool / mcp）",
+        description="SimBeaver — 面向 AI Agent 的本地物流仿真工具包（CLI: cad2sim / simbeaver，主入口：doctor / tool / mcp）",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -36,7 +36,7 @@ def _main(argv: list[str] | None = None) -> int:
     p_doc = sub.add_parser("doctor", help="检查 Python、Node.js、DWG 解码器与引擎就绪状态")
     p_doc.add_argument("--dir", default=None)
 
-    p_tool = sub.add_parser("tool", help="列出、搜索、查看契约或调用全部 CAD2Sim 统一工具")
+    p_tool = sub.add_parser("tool", help="列出、搜索、查看契约或调用全部 SimBeaver 统一工具")
     p_tool.add_argument("action", choices=["list", "find", "describe", "call"])
     p_tool.add_argument("target", nargs="?", default="")
     p_tool.add_argument("--dir", default=None, help="工作区或单工程目录（默认指向仓内 workspaces/）")

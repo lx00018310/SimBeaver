@@ -1,19 +1,19 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" width="96" height="96" alt="CAD2Sim 标志" />
+<img src="docs/assets/simbeaver-icon.png" width="136" height="136" alt="SimBeaver 标志" />
 
-<h1>cad2sim</h1>
+<h1>SimBeaver</h1>
 
-<h3>你的 CAD 图纸。真实物理约束。任意 AI Agent。</h3>
+<h3>CAD-to-Simulation AI · 你的 CAD 图纸。真实物理约束。任意 AI Agent。</h3>
 
 <p>
   <strong>把真实的 DWG/DXF 工厂布局图、工艺说明与订单表交给 Claude Code、Codex、Gemini 或任意 MCP Agent。</strong><br/>
-  CAD2Sim 自动完成 1:1 毫米级离散事件仿真与独立质量审查，<br/>
+  SimBeaver 自动完成 1:1 毫米级离散事件仿真与独立质量审查，<br/>
   最终交付单个自包含离线 HTML 报告，双击浏览器即可查看全部结果。
 </p>
 
 <p>
-  <img src="docs/assets/badges.svg" alt="CAD2Sim v0.1.0 · Python 3.10+ · Node 20+ · 89 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
+  <img src="docs/assets/badges.svg" alt="SimBeaver v0.1.0 · Python 3.10+ · Node 20+ · 89 MCP Tools · MIT · Windows / macOS / Linux · CLI + stdio MCP" />
 </p>
 
 <p>
@@ -31,11 +31,11 @@
 
 ---
 
-## 什么是 CAD2Sim？
+## 什么是 SimBeaver？
 
-**CAD2Sim** 是一个开源、本地优先、**面向 AI Agent 设计的 CAD 物流离散事件仿真（DES）工具包**，适用于厂内物流、智能仓储、拆码垛、连续输送分流与 AGV/AMR 车队效率仿真。
+**SimBeaver**（底层 Python 包与命令行：`cad2sim` / `simbeaver`）是一个开源、本地优先、**面向 AI Agent 设计的 CAD 物流离散事件仿真（DES）工具包**，适用于厂内物流、智能仓储、拆码垛、连续输送分流与 AGV/AMR 车队效率仿真。
 
-不同于传统需要手工拖拽建模的桌面仿真软件，CAD2Sim 通过 **CLI** 与 **stdio MCP** 直接赋能你的 AI Agent：AI 读取真实 AutoCAD **DWG/DXF** 图纸、Excel 订单/SKU 表与工艺文档，与你核对毫米级几何与工艺规则后，驱动双引擎（原生 DES / `openflow3d@1.0.0`）执行确定性仿真，运行独立于引擎自报的 **Q01–Q09 质量审查**，并交付**单个自包含全结果离线 HTML**（`cad2sim_offline.html`）。
+不同于传统需要手工拖拽建模的桌面仿真软件，SimBeaver 通过 **CLI** 与 **stdio MCP** 直接赋能你的 AI Agent：AI 读取真实 AutoCAD **DWG/DXF** 图纸、Excel 订单/SKU 表与工艺文档，与你核对毫米级几何与工艺规则后，驱动双引擎（原生 DES / `openflow3d@1.0.0`）执行确定性仿真，运行独立于引擎自报的 **Q01–Q09 质量审查**，并交付**单个自包含全结果离线 HTML**（`cad2sim_offline.html`）。
 
 ## 核心特性
 
@@ -104,7 +104,7 @@ npm.cmd ci --ignore-scripts
 ```json
 {
   "mcpServers": {
-    "cad2sim": {
+    "simbeaver": {
       "command": "<repo-root>/.venv/Scripts/python.exe",
       "args": ["-B", "-X", "utf8", "-m", "cad2sim.cli", "mcp"]
     }
@@ -175,11 +175,11 @@ npm.cmd ci --ignore-scripts
 
 ## 常见问题（FAQ）
 
-**CAD2Sim 和 FlexSim、Plant Simulation 等传统仿真软件有什么区别？**
-传统离散事件仿真软件依赖人工 GUI 拖拽建模与商业授权；CAD2Sim 是专为 AI Agent 设计的无头本地工具包，通过 CLI/MCP 直接读取真实 DWG/DXF 图纸与业务表格，完成可复核的 2.5D/3D 仿真并输出单文件离线 HTML。
+**SimBeaver 和 FlexSim、Plant Simulation 等传统仿真软件有什么区别？**
+传统离散事件仿真软件依赖人工 GUI 拖拽建模与商业授权；SimBeaver 是专为 AI Agent 设计的无头本地工具包，通过 CLI/MCP 直接读取真实 DWG/DXF 图纸与业务表格，完成可复核的 2.5D/3D 仿真并输出单文件离线 HTML。
 
 **是否需要启动 Web 后台或配置云端大模型 API？**
-不需要。CAD2Sim 100% 本地运行，无常驻 Web 后台、无内置反向 LLM 调用，直接由你正在使用的 AI Agent（Claude、Codex、Gemini 等）驱动全部工具。
+不需要。SimBeaver 100% 本地运行，无常驻 Web 后台、无内置反向 LLM 调用，直接由你正在使用的 AI Agent（Claude、Codex、Gemini 等）驱动全部工具。
 
 **支持直接读取二进制 AutoCAD `.dwg` 图纸吗？**
 支持。`.dxf` 由 Python 原生解析（`ezdxf`），二进制 `.dwg` 通过本地 Node.js（`@mlightcad/libredwg-web`）离线解码。

@@ -1,4 +1,4 @@
-"""Project-scoped MCP stdio transport sharing CAD2Sim's unified validation path."""
+"""Project-scoped MCP stdio transport sharing SimBeaver's unified validation path."""
 
 import json
 import sys
@@ -81,7 +81,7 @@ MCP_TOOLS = [
 class McpServerPlugin(OutputPlugin):
     manifest = PluginManifest(
         id="cad2sim-mcp",
-        name="CAD2Sim MCP",
+        name="SimBeaver MCP",
         kind="output",
         version="2.0.0",
         entrypoint="cad2sim.plugins.outputs.mcp_server:McpServerPlugin",
@@ -162,7 +162,7 @@ def all_mcp_tools(registry=None):
     extra = [
         tool(
             "call_tool",
-            "Invoke any registered CAD2Sim tool by tool_id with JSON arguments.",
+            "Invoke any registered SimBeaver (cad2sim) tool by tool_id with JSON arguments.",
             dict(tool_id=STR, args={"type": "object"}),
             ["tool_id"],
         )
@@ -210,7 +210,7 @@ def handle(hub, req):
         reply["result"] = dict(
             protocolVersion=version if version in versions else versions[-1],
             capabilities=dict(tools={}),
-            serverInfo=dict(name="cad2sim", version="2.1.0"),
+            serverInfo=dict(name="SimBeaver", version="2.1.0"),
         )
     elif method == "ping":
         reply["result"] = {}

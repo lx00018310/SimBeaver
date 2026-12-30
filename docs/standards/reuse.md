@@ -1,4 +1,4 @@
-# CAD2Sim 能力沉淀与复用规范（Reuse Standard）
+# SimBeaver 能力沉淀与复用规范（Reuse Standard）
 
 权威 Schema：`cad2sim/spec/recipe.schema.json`、`cad2sim/spec/tool.schema.json`、`cad2sim/spec/check.schema.json`。
 

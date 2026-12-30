@@ -191,7 +191,7 @@ def render_light_page(
 
     light_css = load_light_ui_css()
     scrollspy_js = load_light_scrollspy_js()
-    page_title = html.escape(doc_title or f"{title} · CAD2Sim")
+    page_title = html.escape(doc_title or f"{title} · SimBeaver")
     sub_span = f'<span class="topbar-sub">{html.escape(subtitle)}</span>' if subtitle else ""
     extra_js_block = f"\n{extra_js}\n" if extra_js.strip() else ""
 
@@ -230,7 +230,7 @@ initDeoddScrollNav();{extra_js_block}
 def render_light_portal(
     pages: list[dict[str, Any]],
     *,
-    title: str = "CAD2Sim · 离线仿真",
+    title: str = "SimBeaver · 离线仿真",
 ) -> str:
     """Package multiple HTML tabs into a single-file offline portal with a unified light header."""
     if not pages:

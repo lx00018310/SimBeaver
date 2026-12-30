@@ -1,4 +1,4 @@
-# CAD2Sim 质量检查规范（Quality Standard）
+# SimBeaver 质量检查规范（Quality Standard）
 
 权威 Schema：`cad2sim/spec/check.schema.json`。
 
