@@ -61,6 +61,10 @@ class ProjectGit(unittest.TestCase):
         self.assertEqual(len(self.call("history")["history"]), 2)
         self.call("restore", ref="v1", new_project_id="副本")
         copy = self.root.parent / "副本"
+        self.assertEqual(git(copy, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(copy, "rev-parse", "v1"), head)
+        self.assertEqual(git(copy, "remote"), "")
+        self.assertEqual(self.git("rev-parse", "HEAD"), head2)
         self.assertEqual((copy / "sources/test.dwg").read_bytes(), b"binary\r\n\x00")
         self.assertEqual((copy / "design.json").read_text(), '{"n":1}')
         self.assertEqual((self.root / "design.json").read_text(), '{"n":2}')
@@ -71,6 +75,14 @@ class ProjectGit(unittest.TestCase):
         self.call("restore", fail=True, ref="v1", new_project_id="副本")
         self.call("restore", fail=True, ref="v1", new_project_id="../escape")
         self.call("restore", fail=True, ref="--help", new_project_id="new")
+
+        oid = self.git("show", "HEAD:sources/test.dwg").split("sha256:")[1].split()[0]
+        obj = self.root / ".git/lfs/objects" / oid[:2] / oid[2:4] / oid
+        obj.write_bytes(b"corrupted")
+        self.call("restore", fail=True, ref=head, new_project_id="损坏副本")
+        self.assertFalse((self.root.parent / "损坏副本").exists())
+        self.assertFalse(list(self.root.parent.glob(".restore-*")))
+        self.assertEqual((copy / "sources/test.dwg").read_bytes(), b"binary\r\n\x00")
 
     def test_parent_and_index_isolation(self):
         self.pm.create_project("other")

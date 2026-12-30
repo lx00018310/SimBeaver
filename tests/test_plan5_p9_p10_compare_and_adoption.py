@@ -149,13 +149,13 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
             # 5. Offline Playwright browser verification on Chinese + space path
             pw_py = _find_playwright_python()
             if pw_py:
-                proc = subprocess.run(
-                    [pw_py, "-B", "-X", "utf8", str(ROOT / "cad2sim" / "quality" / "check_compare_view.py"), str(cmp_path)],
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    timeout=90,
-                )
+                def check_page(path):
+                    return subprocess.run(
+                        [pw_py, "-B", "-X", "utf8", str(ROOT / "cad2sim" / "quality" / "check_compare_view.py"), str(path)],
+                        capture_output=True, text=True, encoding="utf-8", timeout=90,
+                    )
+
+                proc = check_page(cmp_path)
                 self.assertEqual(proc.returncode, 0, f"Playwright check failed: {proc.stderr}\n{proc.stdout}")
                 report = json.loads(proc.stdout)
                 self.assertTrue(report["ok"])
@@ -164,6 +164,14 @@ class TestPlan5P9P10CompareAndAdoption(unittest.TestCase):
                 self.assertEqual(report["js_errors"], 0)
                 self.assertIsNotNone(report["switched_candidate"])
                 self.assertEqual(report["excluded_displayed"], 1)
+
+                pages = unpack(cmp_path.read_bytes(), hub.ws.load_deliveries()[cmp_path.name])
+                comparison = pages[f"experiment-compare:{eid}"][1]
+                wrong_batch = Path(tmp) / "wrong-batch.html"
+                wrong_batch.write_bytes(comparison.replace(b'B${esc(cb.batch)}', b'B999'))
+                rejected = check_page(wrong_batch)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("批次下钻表编号或顺序不符", rejected.stderr)
 
     def test_p10_adoption_formal_verify_rollback_repro_and_negative_guards(self) -> None:
         with TemporaryDirectory() as tmp:

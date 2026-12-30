@@ -101,16 +101,9 @@ def restore(root, target, sha):
         raise ValueError("恢复必须使用新的同级工程编号")
     with tempfile.TemporaryDirectory(dir=root.parent, prefix=".restore-") as tmp:
         dest = Path(tmp) / "copy"
-        git(
-            root,
-            "clone",
-            "--local",
-            "--no-hardlinks",
-            "--no-checkout",
-            "--",
-            str(root),
-            str(dest),
-        )
+        bundle = Path(tmp) / "history.bundle"
+        git(root, "bundle", "create", str(bundle), "--branches", "--tags", "HEAD", sha)
+        git(root, "clone", "--no-checkout", "--", str(bundle), str(dest))
         git(dest, "remote", "remove", "origin")
         git(dest, "lfs", "install", "--local")
         objects = root / ".git/lfs/objects"
